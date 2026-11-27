@@ -12,12 +12,12 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Bell, Volume2, Shield, Lock, UserX, MessageCircle, ChevronRight, ChevronLeft, RotateCcw, Play, Smartphone, Eye, EyeOff, Trash2, Palette, Wifi, Check, HelpCircle, Info, Archive, LogOut, Activity, Copy, Share2, Camera, Monitor, Vibrate, BellOff, Phone, Video, Mic } from 'lucide-react';
 import api from '../api/api';
 import { useUserStore } from '../store/userStore';
-import { useThemeStore, PRESET_THEMES } from '../store/themeStore';
+import { ALL_SELECTABLE_THEMES, getThemeById, useThemeStore } from '../store/themeStore';
 import type { SparkleTheme } from '../store/themeStore';
 import AudioSessionManager from '../audio/managers/AudioSessionManager';
 import type { SoundTheme } from '../audio/settings/ThemeController';
 import type { SoundKey } from '../audio/managers/SoundManager';
-import { getAvatarUrl } from '../utils/imageUtils';
+import { getAvatarUrl, getMediaUrl } from '../utils/imageUtils';
 import { sanitizePartnerName } from '../utils/nameSanitizer';
 import { getDeviceSessionId } from '../utils/deviceSession';
 
@@ -544,7 +544,7 @@ export default function MessagesSettings() {
 
   // Global Chat Theme
   const [globalChatThemeId, setGlobalChatThemeId] = useState<string>(
-    user?.chat_theme || 'whatsapp_v5'
+    getThemeById(user?.chat_theme).id
   );
 
   const updateSetting = useCallback(
@@ -581,7 +581,7 @@ export default function MessagesSettings() {
       const lsp = user.last_seen_privacy || 'everyone';
       setLastSeenPrivacy(lsp);
       setActiveStatusEnabled(lsp !== 'no_one');
-      setGlobalChatThemeId(user.chat_theme || 'whatsapp_v5');
+      setGlobalChatThemeId(getThemeById(user.chat_theme).id);
       if (user.auto_download_media) setAutoDownloadMedia(user.auto_download_media);
       if (user.link_previews_enabled !== undefined)
         setLinkPreviewsEnabled(user.link_previews_enabled !== 0);
@@ -1907,8 +1907,7 @@ export default function MessagesSettings() {
   // ─────────────────────────────────────────────────────────────────────────
 
   const renderChatThemes = () => {
-    const currentGlobalTheme =
-      PRESET_THEMES.find(t => t.id === globalChatThemeId) || PRESET_THEMES[0];
+    const currentGlobalTheme = getThemeById(globalChatThemeId);
     return (
       <SubPage title="Chat Themes" onBack={goBack}>
         <div className="pb-24">
@@ -2785,28 +2784,46 @@ export default function MessagesSettings() {
           Sets the default theme for all conversations without a per-chat override.
         </p>
         <div className="mt-2">
-          {PRESET_THEMES.slice(0, 20).map((t, i) => (
-            <React.Fragment key={t.id}>
-              {i > 0 && <Divider />}
-              <button
-                type="button"
-                onClick={() => handleGlobalChatThemeChange(t)}
-                className="w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 transition-colors"
-              >
-                <div
-                  className="w-8 h-8 rounded-xl border border-white shadow-md shrink-0"
-                  style={{ background: t.colors.primary }}
-                />
-                <div className="text-left flex-1">
-                  <p className="text-sm font-semibold text-gray-900">{t.name}</p>
-                  <p className="text-xs text-gray-400">{t.category}</p>
-                </div>
-                {globalChatThemeId === t.id && <Check size={16} className="text-[#ff1493]" />}
-              </button>
-            </React.Fragment>
-          ))}
+          {ALL_SELECTABLE_THEMES.map((t, i) => {
+            const isVideo = t.wallpaperType === 'video';
+            const thumbnailUrl = getMediaUrl(
+              isVideo
+                ? t.wallpaperPosterUrl || '/assets/chat_wallpaper.png'
+                : t.wallpaperUrl
+            );
+            return (
+              <React.Fragment key={t.id}>
+                {i > 0 && <Divider />}
+                <button
+                  type="button"
+                  onClick={() => handleGlobalChatThemeChange(t)}
+                  className="w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 transition-colors"
+                >
+                  <div className="w-10 h-10 rounded-xl border border-white shadow-md shrink-0 overflow-hidden relative bg-gray-100">
+                    {thumbnailUrl ? (
+                      <>
+                        <img src={thumbnailUrl} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                        {isVideo && (
+                          <span className="absolute inset-0 m-auto h-5 w-5 rounded-full bg-black/60 flex items-center justify-center text-white">
+                            <Play size={11} fill="currentColor" className="ml-0.5" />
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <div className="w-full h-full" style={{ background: t.colors.primary }} />
+                    )}
+                  </div>
+                  <div className="text-left flex-1">
+                    <p className="text-sm font-semibold text-gray-900">{t.name}</p>
+                    <p className="text-xs text-gray-400">{t.category}</p>
+                  </div>
+                  {globalChatThemeId === t.id && <Check size={16} className="text-[#ff1493]" />}
+                </button>
+              </React.Fragment>
+            );
+          })}
           <div className="px-4 py-3 text-xs text-gray-400 text-center">
-            More themes available in individual chat settings.
+            Per-chat theme overrides take priority over this default.
           </div>
         </div>
       </SideSheet>

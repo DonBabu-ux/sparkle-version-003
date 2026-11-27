@@ -6,8 +6,8 @@
  */
 const express = require('express');
 const router = express.Router();
-const telegramBotService = require('../services/telegramBot.service');
-const logger = require('../utils/logger');
+const telegramBotService = require('../../services/telegramBot.service');
+const logger = require('../../utils/logger');
 
 // Webhook — receives messages from Telegram Bot API
 // No auth middleware: Telegram sends these; we validate by checking the bot token in URL
@@ -19,14 +19,13 @@ router.post('/webhook', async (req, res) => {
             return res.sendStatus(200); // Always 200 to Telegram, even for unrecognized events
         }
 
-        const msg = update.message || update.callback_query?.message;
-        const text = (msg?.text || '').trim();
-        const chatId = String(msg?.chat?.id || '');
-
-        if (text && chatId) {
-            // Async command handling — don't block the webhook response
-            telegramBotService.handleCommand(text, chatId).catch(e => {
-                logger.warn('[TelegramWebhook] Command handler error:', e.message);
+        if (update.callback_query) {
+            telegramBotService.handleCallbackQuery(update.callback_query).catch(e => {
+                logger.warn('[TelegramWebhook] Callback error:', e.message);
+            });
+        } else if (update.message) {
+            telegramBotService.handleMessage(update.message).catch(e => {
+                logger.warn('[TelegramWebhook] Message handler error:', e.message);
             });
         }
 

@@ -1,21 +1,13 @@
 import type { SparkleTheme } from '../../store/themeStore';
-import { useEffect } from 'react';
-import { getMediaUrl } from '../../utils/imageUtils';
+import { useEffect, useRef, useState } from 'react';
+import { App as CapApp } from '@capacitor/app';
+import { getMediaUrl, isVideoUrl } from '../../utils/imageUtils';
 import LiveAnimations from './LiveAnimations';
 
-/**
- * Chat wallpaper and the ambient animation layer above it.
- *
- * Extracted from pages/Messages.tsx together with the two module-level values
- * that exist only for it: preloadedWallpapers, a per-render guard so a wallpaper
- * is fetched once rather than every time the theme changes, and
- * lightenWallpaperUrl, which re-sizes Unsplash URLs to a phone-friendly width.
- */
-
 const preloadedWallpapers = new Set<string>();
+const FALLBACK_VIDEO_POSTER = '/assets/chat_wallpaper.png';
 
 function lightenWallpaperUrl(url: string): string {
-  // Unsplash honors width/quality params — cap at a phone-friendly size.
   if (url.includes('images.unsplash.com')) {
     const u = new URL(url);
     u.searchParams.set('w', '1080');
@@ -27,17 +19,117 @@ function lightenWallpaperUrl(url: string): string {
   return url;
 }
 
+function hasReducedMotionPreference(): boolean {
+  if (typeof window === 'undefined') return false;
+  const systemPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  let localPreference = false;
+  try {
+    localPreference = window.localStorage.getItem('sparkle_reduced_motion') === 'true';
+  } catch {
+    localPreference = false;
+  }
+  return systemPreference || localPreference;
+}
+
 const ChatBackground = ({ theme, mode = 'dark' }: { theme: SparkleTheme | null; mode?: 'light' | 'dark' }) => {
-  // Wallpapers live on our own server (/uploads/wallpapers) and are resolved
-  // through getMediaUrl so the native APK gets the absolute API origin.
-  const wallpaperUrl = theme?.wallpaperUrl ? getMediaUrl(lightenWallpaperUrl(theme.wallpaperUrl)) : null;
+  const wallpaperUrl = theme?.wallpaperUrl
+    ? getMediaUrl(lightenWallpaperUrl(theme.wallpaperUrl)) || null
+    : null;
+  const posterUrl = theme?.wallpaperPosterUrl
+    ? getMediaUrl(theme.wallpaperPosterUrl) || null
+    : null;
+  const isVideo = theme?.wallpaperType === 'video' || isVideoUrl(theme?.wallpaperUrl);
+  const effectivePosterUrl = posterUrl || FALLBACK_VIDEO_POSTER;
+  const [imageFailed, setImageFailed] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
+  const [posterFailed, setPosterFailed] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(hasReducedMotionPreference);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
-    if (!wallpaperUrl || preloadedWallpapers.has(wallpaperUrl)) return;
+    setImageFailed(false);
+    setVideoFailed(false);
+    setPosterFailed(false);
+  }, [wallpaperUrl, posterUrl]);
+
+  useEffect(() => {
+    if (!wallpaperUrl || isVideo || preloadedWallpapers.has(wallpaperUrl)) return;
     preloadedWallpapers.add(wallpaperUrl);
     const img = new Image();
     img.src = wallpaperUrl;
-  }, [wallpaperUrl]);
+  }, [wallpaperUrl, isVideo]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const updatePreference = () => setReducedMotion(hasReducedMotionPreference());
+    updatePreference();
+    mediaQuery.addEventListener?.('change', updatePreference);
+    window.addEventListener('storage', updatePreference);
+    return () => {
+      mediaQuery.removeEventListener?.('change', updatePreference);
+      window.removeEventListener('storage', updatePreference);
+    };
+  }, []);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    return () => {
+      if (!video) return;
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    };
+  }, [wallpaperUrl, reducedMotion, isVideo]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!isVideo || !video || reducedMotion) return;
+
+    let disposed = false;
+    let appListener: { remove: () => Promise<void> } | undefined;
+
+    const playVideo = () => {
+      if (disposed || reducedMotion || document.hidden) return;
+      void video.play().catch(() => undefined);
+    };
+    const pauseVideo = () => video.pause();
+    const handleVisibilityChange = () => {
+      if (document.hidden) pauseVideo();
+      else playVideo();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('blur', pauseVideo);
+    window.addEventListener('focus', playVideo);
+
+    CapApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) playVideo();
+      else pauseVideo();
+    }).then(handle => {
+      if (disposed) {
+        void handle.remove();
+      } else {
+        appListener = handle;
+      }
+    }).catch(() => undefined);
+
+    if (video.readyState >= 2) playVideo();
+
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('blur', pauseVideo);
+      window.removeEventListener('focus', playVideo);
+      void appListener?.remove();
+    };
+  }, [isVideo, reducedMotion, wallpaperUrl]);
+
+  const handleVideoCanPlay = () => {
+    const video = videoRef.current;
+    if (!video || reducedMotion || document.hidden) return;
+    void video.play().catch(() => undefined);
+  };
 
   const base = mode === 'light'
     ? (theme?.colors?.backgroundLight || '#f8e7ed')
@@ -51,6 +143,16 @@ const ChatBackground = ({ theme, mode = 'dark' }: { theme: SparkleTheme | null; 
     return <div className="absolute inset-0 z-0" style={{ backgroundColor: isDarkMode ? '#18181b' : '#f8e7ed' }} />;
   }
 
+  const mediaOpacity = theme.wallpaperOpacity ?? (isDarkMode ? 0.55 : 0.4);
+  const mediaFilter = theme.blurIntensity ? `blur(${theme.blurIntensity}px)` : undefined;
+  const mediaOverlay = theme.wallpaperOverlay ?? (
+    theme.darknessOverlay ? theme.darknessOverlay / 100 : undefined
+  );
+  const showImage = !!wallpaperUrl && !isVideo && !imageFailed;
+  const showVideo = !!wallpaperUrl && isVideo && !videoFailed && !reducedMotion;
+  const showPoster = !!wallpaperUrl && isVideo && (videoFailed || reducedMotion) && !posterFailed;
+  const showMedia = showImage || showVideo || showPoster;
+
   return (
     <div
       className="absolute inset-0 z-0 overflow-hidden pointer-events-none transition-all duration-700"
@@ -61,7 +163,6 @@ const ChatBackground = ({ theme, mode = 'dark' }: { theme: SparkleTheme | null; 
         contain: 'strict',
       }}
     >
-      {/* Base gradient — light in light mode, dark in dark mode */}
       <div
         className="absolute inset-0 transition-all duration-700"
         style={{
@@ -70,32 +171,94 @@ const ChatBackground = ({ theme, mode = 'dark' }: { theme: SparkleTheme | null; 
         }}
       />
 
-      {wallpaperUrl && (
-        <>
-          <div
-            className="absolute inset-0 z-0"
-            style={{
-              backgroundImage: `url(${wallpaperUrl})`,
-              backgroundSize: theme?.wallpaperStyle === 'tile' ? '350px' : (theme?.wallpaperStyle || 'cover'),
-              backgroundPosition: 'center',
-              backgroundRepeat: theme?.wallpaperStyle === 'tile' ? 'repeat' : 'no-repeat',
-              opacity: isDarkMode ? 0.55 : 0.4,
-            }}
-          />
-          {/* Readability scrim: heavy in dark mode, light wash in light mode so
-              bubble text and timestamps stay legible over any wallpaper */}
-          <div
-            className="absolute inset-0 z-0"
-            style={{
-              background: isDarkMode
-                ? 'linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0.6) 100%)'
-                : 'linear-gradient(180deg, rgba(255,255,255,0.6) 0%, rgba(255,255,255,0.75) 100%)',
-            }}
-          />
-        </>
+      {showImage && theme.wallpaperStyle === 'tile' && (
+        <div
+          className="absolute inset-0 z-0"
+          style={{
+            backgroundImage: `url(${JSON.stringify(wallpaperUrl)})`,
+            backgroundSize: '350px',
+            backgroundPosition: 'center',
+            backgroundRepeat: 'repeat',
+            opacity: mediaOpacity,
+            filter: mediaFilter,
+          }}
+        />
       )}
 
-      {/* Live Animations Layer */}
+      {showImage && theme.wallpaperStyle !== 'tile' && (
+        <img
+          src={wallpaperUrl || ''}
+          alt=""
+          aria-hidden="true"
+          decoding="async"
+          className="absolute inset-0 z-0 h-full w-full"
+          style={{
+            objectFit: theme.wallpaperStyle === 'contain' ? 'contain' : 'cover',
+            objectPosition: 'center',
+            opacity: mediaOpacity,
+            filter: mediaFilter,
+          }}
+          onError={() => setImageFailed(true)}
+        />
+      )}
+
+      {showVideo && (
+        <video
+          key={wallpaperUrl}
+          ref={videoRef}
+          src={wallpaperUrl || ''}
+          poster={effectivePosterUrl}
+          muted
+          loop
+          playsInline
+          autoPlay
+          preload="metadata"
+          controls={false}
+          disablePictureInPicture
+          tabIndex={-1}
+          aria-hidden="true"
+          className="absolute inset-0 z-0 h-full w-full"
+          style={{
+            objectFit: 'cover',
+            objectPosition: 'center',
+            opacity: mediaOpacity,
+            filter: mediaFilter,
+            pointerEvents: 'none',
+          }}
+          onCanPlay={handleVideoCanPlay}
+          onError={() => setVideoFailed(true)}
+        />
+      )}
+
+      {showPoster && (
+        <img
+          src={effectivePosterUrl}
+          alt=""
+          aria-hidden="true"
+          decoding="async"
+          className="absolute inset-0 z-0 h-full w-full object-cover"
+          style={{ opacity: mediaOpacity, filter: mediaFilter }}
+          onError={() => setPosterFailed(true)}
+        />
+      )}
+
+      {showMedia && (
+        <div
+          className="absolute inset-0 z-0"
+          style={mediaOverlay !== undefined
+            ? {
+                background: isDarkMode
+                  ? `rgba(0,0,0,${mediaOverlay})`
+                  : `rgba(255,255,255,${mediaOverlay})`,
+              }
+            : {
+                background: isDarkMode
+                  ? 'linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0.6) 100%)'
+                  : 'linear-gradient(180deg, rgba(255,255,255,0.6) 0%, rgba(255,255,255,0.75) 100%)',
+              }}
+        />
+      )}
+
       <LiveAnimations type={theme?.animationType} />
     </div>
   );

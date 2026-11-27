@@ -41,10 +41,15 @@ function encode(v) {
  * to stale L1 / their own error paths instead of buffering for seconds.
  */
 function makeTcpClient(url) {
+    let servername;
+    try {
+        servername = new URL(url).hostname;
+    } catch (_) {}
+    const isTls = typeof url === 'string' && url.startsWith('rediss://');
     const io = new IORedis(url, {
-        connectTimeout: 5000,
-        maxRetriesPerRequest: 1,
-        enableOfflineQueue: false,
+        connectTimeout: 10000,
+        enableOfflineQueue: true,
+        tls: isTls ? { servername } : undefined,
         retryStrategy(times) {
             return Math.min(times * 500, 15000);
         },

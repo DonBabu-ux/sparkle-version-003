@@ -1503,8 +1503,51 @@ export const CallProvider = ({ children }: { children: ReactNode }) => {
   );
 };
 
+const DEFAULT_CALL_CONTEXT: CallContextProps = {
+  mode: 'voice',
+  direction: 'outgoing',
+  state: 'idle',
+  partnerId: null,
+  partnerName: '',
+  partnerAvatar: null,
+  failureMessage: null,
+  callDuration: 0,
+  startCall: () => {},
+  acceptCall: () => {},
+  declineCall: () => {},
+  endCall: () => {},
+  toggleMute: () => {},
+  toggleSpeaker: () => {},
+  toggleBluetooth: () => {},
+  toggleCamera: () => {},
+  switchCamera: () => {},
+  isMuted: false,
+  isSpeakerOn: false,
+  isBluetoothOn: false,
+  isCameraOn: false,
+  isFrontCamera: true,
+  isRemoteMuted: false,
+  isRemoteCameraOn: false,
+  isMinimized: false,
+  setMinimized: () => {},
+  callHistory: [],
+  clearHistory: () => {},
+  remoteStream: null,
+  localStream: null,
+  availableAudioDevices: [],
+  selectedAudioDeviceId: null,
+  audioRoute: 'speaker',
+  selectAudioDevice: async () => {},
+  connectionQuality: 'unknown',
+  videoUpgradeRequested: false,
+  requestVideoUpgrade: () => {},
+  respondVideoUpgrade: () => {},
+  callWaiting: null,
+  acceptCallWaiting: () => {},
+  declineCallWaiting: () => {},
+};
+
 export const useCall = () => {
   const ctx = useContext(CallContext);
-  if (!ctx) throw new Error('useCall must be used within CallProvider');
-  return ctx;
+  return ctx || DEFAULT_CALL_CONTEXT;
 };

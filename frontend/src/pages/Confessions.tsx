@@ -533,10 +533,8 @@ export default function Confessions() {
                           return;
                         }
                         lastImageTapRef.current = { id: conf.confession_id, t: now };
-                        const { clientX, clientY } = e;
                         imageTapTimerRef.current = window.setTimeout(() => {
                           imageTapTimerRef.current = null;
-                          emitHeart(clientX, clientY);
                           setPreviewImage(conf.image_url!);
                           setPreviewConfessionId(conf.confession_id);
                         }, 280);

@@ -1025,17 +1025,16 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
                   <div className="flex items-center gap-2">
                     {currentStory.media_type === 'video' && (
                       <button
-                        onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); toggleVideoMute(); }}
+                        onClick={() => toggleVideoMute()}
                         aria-label={videoMuted ? 'Unmute story video' : 'Mute story video'}
                         className="text-white bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all"
                       >
                         {videoMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
                       </button>
                     )}
-                    <button onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); setContactSearch(''); setShowShareModal(true); }} className="text-white bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all" aria-label="Send this story to a contact"><Send size={18} /></button>
+<button onClick={() => { setContactSearch(''); setShowShareModal(true); }} className="text-white bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all" aria-label="Send this story to a contact"><Send size={18} /></button>
                     <button
-                      onClick={(e) => {
-                        emitHeart(e.clientX, e.clientY, 'v');
+                      onClick={() => {
                         handleShareWhatsAppStatus();
                       }}
                       aria-label="Share to WhatsApp status"
@@ -1043,13 +1042,13 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
                     >
                       {WA_LOGO}
                     </button>
-                    <button onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); void handleSaveStoryToDevice(); }} aria-label="Save this story to your device" disabled={currentStory.media_type === 'text'} className="text-white bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all disabled:opacity-40">
+<button onClick={() => { void handleSaveStoryToDevice(); }} aria-label="Save this story to your device" disabled={currentStory.media_type === 'text'} className="text-white bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all disabled:opacity-40">
                       <Download size={18} />
                     </button>
-                    <button onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); void openSaveToHighlight(); }} aria-label="Save this story to a highlight" className="text-white bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all">
+                    <button onClick={() => { void openSaveToHighlight(); }} aria-label="Save this story to a highlight" className="text-white bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all">
                       <Bookmark size={18} />
                     </button>
-                    <button onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); setShowOptionsSheet(true); }} className="text-white bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all" aria-label="More options">
+                    <button onClick={() => setShowOptionsSheet(true)} className="text-white bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all" aria-label="More options">
                       <MoreHorizontal size={20} />
                     </button>
                   </div>
@@ -1075,7 +1074,7 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
 
                    {!commentsDisabled && (
                      <button
-                       onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); setShowCommentModal(true); }}
+                       onClick={() => setShowCommentModal(true)}
                        className="self-start mb-1 active:opacity-70 transition-opacity"
                      >
                         <span className="text-[12px] font-medium text-white italic tracking-wide bg-neutral-900/90 border border-white/15 rounded-full px-4 py-1.5 inline-block">say something...</span>
@@ -1085,7 +1084,7 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
                    <div className="flex items-center w-full gap-3">
                      {!repliesDisabled && (
                        <div className="flex-1 relative">
-                         <input 
+<input 
                            type="text" 
                            value={replyText} 
                            onChange={(e) => setReplyText(e.target.value)} 
@@ -1101,11 +1100,10 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
                          />
                          {!messageSharingDisabled && replyText.trim() && (
                            <button 
-                             onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); handleSendStoryMessage(replyText); }} 
+                             onClick={() => handleSendStoryMessage(replyText)} 
                              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-primary"
                            >
                              <Send size={18} />
-                           </button>
                          )}
                        </div>
                      )}
@@ -1119,7 +1117,7 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
                          ✓ Sent
                        </motion.div>
                      )}
-                     <div className="flex items-center gap-2">
+<div className="flex items-center gap-2">
                        {currentStory.media_type === 'video' && (
                          <button
                            onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); toggleVideoMute(); }}
@@ -1137,7 +1135,7 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
                        </button>
                        {!sharingDisabled && (
                          <button 
-                           onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); setContactSearch(''); setShowShareModal(true); }} 
+                           onClick={() => { setContactSearch(''); setShowShareModal(true); }} 
                            className="text-white bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all"
                          >
                            <Share2 size={18} />

@@ -626,7 +626,6 @@ const ReelItem = React.memo(({
  
         <button className="flex flex-col items-center gap-0.5 group/btn" onClick={(e) => { 
           e.stopPropagation(); 
-          emitHeart(e.clientX, e.clientY, 'v');
           onOpenComments(moment.moment_id); 
         }}>
           <div className="w-12 h-12 flex items-center justify-center text-white transition-all group-hover/btn:scale-110">
@@ -639,7 +638,6 @@ const ReelItem = React.memo(({
  
         <button className="flex flex-col items-center gap-0.5 group/btn" onClick={(e) => { 
           e.stopPropagation(); 
-          emitHeart(e.clientX, e.clientY, 'v');
           onSave(moment.moment_id); 
         }}>
           <div className={clsx("w-12 h-12 flex items-center justify-center transition-all group-hover/btn:scale-110", moment.is_saved ? "text-amber-400" : "text-white")}>
@@ -651,8 +649,7 @@ const ReelItem = React.memo(({
         <button 
           onClick={(e) => { 
             e.stopPropagation(); 
-            emitHeart(e.clientX, e.clientY, 'v');
-            onShare(moment); 
+onShare(moment);
           }}
           className="w-12 h-12 flex items-center justify-center text-white transition-all hover:scale-110"
         >

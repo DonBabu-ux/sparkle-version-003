@@ -10,19 +10,20 @@ const telegramBotService = require('../../services/telegramBot.service');
 const logger = require('../../utils/logger');
 
 // Webhook — receives messages from Telegram Bot API
-// Authenticated via X-Telegram-Bot-Api-Secret-Token (TELEGRAM_WEBHOOK_SECRET),
-// constant-time compared; commands are gated to TELEGRAM_ADMIN_CHAT_ID only.
+// Authenticated via X-Telegram-Bot-Api-Secret-Token (TELEGRAM_WEBHOOK_SECRET) if configured,
+// constant-time compared; commands and UI actions are gated to admin only.
 router.post('/webhook', async (req, res) => {
     try {
         const crypto = require('crypto');
         const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
         const providedSecret = req.headers['x-telegram-bot-api-secret-token'];
-        const providedBuf = Buffer.from(String(providedSecret || ''));
-        const expectedBuf = Buffer.from(String(expectedSecret || ''));
-        if (!expectedSecret || providedBuf.length !== expectedBuf.length ||
-            !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
-            logger.warn('[TelegramWebhook] Rejected update: missing or invalid secret token');
-            return res.sendStatus(401);
+        if (expectedSecret) {
+            const providedBuf = Buffer.from(String(providedSecret || ''));
+            const expectedBuf = Buffer.from(String(expectedSecret || ''));
+            if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+                logger.warn('[TelegramWebhook] Rejected update: missing or invalid secret token');
+                return res.sendStatus(401);
+            }
         }
 
         const update = req.body;
@@ -31,21 +32,14 @@ router.post('/webhook', async (req, res) => {
             return res.sendStatus(200); // Always 200 to Telegram, even for unrecognized events
         }
 
-        const msg = update.message || update.callback_query?.message;
-        const text = (msg?.text || '').trim();
-        const chatId = String(msg?.chat?.id || '');
-        const adminChatId = process.env.TELEGRAM_ADMIN_CHAT_ID || process.env.TELEGRAM_ADMIN_ID;
-
-        if (text && chatId) {
-            // Commands leak internal telemetry - admin chat only.
-            if (adminChatId && String(chatId) === String(adminChatId)) {
-                // Async command handling - do not block the webhook response
-                telegramBotService.handleCommand(text, chatId).catch(e => {
-                    logger.warn('[TelegramWebhook] Command handler error:', e.message);
-                });
-            } else {
-                logger.warn('[TelegramWebhook] Ignored command from non-admin chat', chatId);
-            }
+        if (update.callback_query) {
+            telegramBotService.handleCallbackQuery(update.callback_query).catch(e => {
+                logger.warn('[TelegramWebhook] Callback error:', e.message);
+            });
+        } else if (update.message) {
+            telegramBotService.handleMessage(update.message).catch(e => {
+                logger.warn('[TelegramWebhook] Message handler error:', e.message);
+            });
         }
 
         res.sendStatus(200);

@@ -14,6 +14,7 @@ export interface ThemeColors {
 }
 
 export type AnimationType = 'none' | 'rain' | 'snow' | 'stars' | 'particles' | 'fireflies' | 'clouds' | 'lofi_cat';
+export type WallpaperMediaType = 'image' | 'video';
 
 export interface SparkleTheme {
   id: string;
@@ -22,6 +23,10 @@ export interface SparkleTheme {
   colors: ThemeColors;
   isDarkDefault: boolean;
   wallpaperUrl?: string; // Optional custom wallpaper
+  wallpaperType?: WallpaperMediaType;
+  wallpaperPosterUrl?: string;
+  wallpaperOpacity?: number;
+  wallpaperOverlay?: number;
   blurIntensity?: number; // 0 to 100
   darknessOverlay?: number; // 0 to 100
   animationType?: AnimationType;
@@ -123,6 +128,72 @@ export const PRESET_THEMES: SparkleTheme[] = [
   createTheme('solid_pink', 'Hot Pink', 'Solid', '#880E4F', '#C2185B', '#F06292', '#000000', '#FFFFFF', true, '#880E4F', '#212121', '#FFFFFF', '#FFFFFF'),
 ];
 
+export const DEFAULT_THEME = PRESET_THEMES[0];
+
+const createPersonalWallpaperTheme = (
+  id: string,
+  name: string,
+  wallpaperUrl: string,
+  wallpaperType: WallpaperMediaType,
+  wallpaperPosterUrl?: string
+): SparkleTheme => ({
+  id,
+  name,
+  category: 'My Wallpapers',
+  isDarkDefault: true,
+  wallpaperUrl,
+  wallpaperType,
+  wallpaperPosterUrl,
+  wallpaperStyle: 'cover',
+  wallpaperOpacity: wallpaperType === 'video' ? 0.78 : 0.86,
+  wallpaperOverlay: wallpaperType === 'video' ? 0.24 : 0.18,
+  blurIntensity: 0,
+  darknessOverlay: 0,
+  animationType: 'none',
+  colors: { ...DEFAULT_THEME.colors },
+});
+
+export const PERSONAL_WALLPAPER_THEMES: SparkleTheme[] = [
+  createPersonalWallpaperTheme('personal_0fc69247805846634757685da13d2def', 'Personal Photo 01', '/assets/wallpapers/personal/0fc69247805846634757685da13d2def.jpg', 'image'),
+  createPersonalWallpaperTheme('personal_170c9c74f7c79791b392b7a0daacf798', 'Personal Photo 02', '/assets/wallpapers/personal/170c9c74f7c79791b392b7a0daacf798.jpg', 'image'),
+  createPersonalWallpaperTheme('personal_17ad68e4466d38d38cf99abff66d627f', 'Personal Photo 03', '/assets/wallpapers/personal/17ad68e4466d38d38cf99abff66d627f.jpg', 'image'),
+  createPersonalWallpaperTheme('personal_28ede4345a9347b17748f5958f60fb14', 'Personal Photo 04', '/assets/wallpapers/personal/28ede4345a9347b17748f5958f60fb14.jpg', 'image'),
+  createPersonalWallpaperTheme('personal_36b2d904e3535759b3914afb5756179a', 'Personal Photo 05', '/assets/wallpapers/personal/36b2d904e3535759b3914afb5756179a.jpg', 'image'),
+  createPersonalWallpaperTheme('personal_390737e65a6511f574e3f96b43cb5f8d', 'Personal Photo 06', '/assets/wallpapers/personal/390737e65a6511f574e3f96b43cb5f8d.jpg', 'image'),
+  createPersonalWallpaperTheme('personal_43b09c66355ea3a082a372ab141185f1', 'Personal Photo 07', '/assets/wallpapers/personal/43b09c66355ea3a082a372ab141185f1.jpg', 'image'),
+  createPersonalWallpaperTheme('personal_467e9c3de56f843c9ad90f35881ff586', 'Personal Photo 08', '/assets/wallpapers/personal/467e9c3de56f843c9ad90f35881ff586.jpg', 'image'),
+  createPersonalWallpaperTheme('personal_4e6fd24a5bea0c3f07110a0403a521f4', 'Personal Photo 09', '/assets/wallpapers/personal/4e6fd24a5bea0c3f07110a0403a521f4.jpg', 'image'),
+  createPersonalWallpaperTheme('personal_6a45ab82b2c5ae5412b25125b37f519c', 'Personal Photo 10', '/assets/wallpapers/personal/6a45ab82b2c5ae5412b25125b37f519c.jpg', 'image'),
+  createPersonalWallpaperTheme('personal_720519956c10816031add7725fc28b35', 'Personal Photo 11', '/assets/wallpapers/personal/720519956c10816031add7725fc28b35.jpg', 'image'),
+  createPersonalWallpaperTheme('personal_8152ea3bc742580f5a7b7812c7c1e337', 'Personal Photo 12', '/assets/wallpapers/personal/8152ea3bc742580f5a7b7812c7c1e337.jpg', 'image'),
+  createPersonalWallpaperTheme('personal_8624a4892e4f62bb799daa5220273f51', 'Personal Photo 13', '/assets/wallpapers/personal/8624a4892e4f62bb799daa5220273f51.jpg', 'image'),
+  createPersonalWallpaperTheme('personal_96bf250c3b10a9de9c9b2ffd68af1a93', 'Personal Photo 14', '/assets/wallpapers/personal/96bf250c3b10a9de9c9b2ffd68af1a93.jpg', 'image'),
+  createPersonalWallpaperTheme('personal_a5d55763e663e1981dc5e17e2aa697ed', 'Personal Photo 15', '/assets/wallpapers/personal/a5d55763e663e1981dc5e17e2aa697ed.jpg', 'image'),
+  createPersonalWallpaperTheme('personal_e602afeb024a1260b7773f49107a3154', 'Personal Photo 16', '/assets/wallpapers/personal/e602afeb024a1260b7773f49107a3154.jpg', 'image'),
+  createPersonalWallpaperTheme('personal_VID_20261123_201538_791', 'Personal Video 01', '/assets/wallpapers/personal/VID_20261123_201538_791.mp4', 'video', '/assets/wallpapers/posters/VID_20261123_201538_791.png'),
+  createPersonalWallpaperTheme('personal_VID_20261123_201657_693', 'Personal Video 02', '/assets/wallpapers/personal/VID_20261123_201657_693.mp4', 'video', '/assets/wallpapers/posters/VID_20261123_201657_693.png'),
+  createPersonalWallpaperTheme('personal_VID_20261123_202033_836', 'Personal Video 03', '/assets/wallpapers/personal/VID_20261123_202033_836.mp4', 'video', '/assets/wallpapers/posters/VID_20261123_202033_836.png'),
+];
+
+export interface ThemeSelectorSection {
+  name: string;
+  themes: SparkleTheme[];
+}
+
+const existingThemes = PRESET_THEMES.slice(1);
+
+export const THEME_SELECTOR_SECTIONS: ThemeSelectorSection[] = [
+  { name: 'Default', themes: [DEFAULT_THEME] },
+  { name: 'My Wallpapers', themes: PERSONAL_WALLPAPER_THEMES },
+  { name: 'Sparkle Wallpapers', themes: existingThemes.filter(theme => !!theme.wallpaperUrl) },
+  { name: 'Colors & Other Themes', themes: existingThemes.filter(theme => !theme.wallpaperUrl) },
+];
+
+export const ALL_SELECTABLE_THEMES = THEME_SELECTOR_SECTIONS.flatMap(section => section.themes);
+
+export const getThemeById = (id?: string | null): SparkleTheme =>
+  ALL_SELECTABLE_THEMES.find(theme => theme.id === id) || DEFAULT_THEME;
+
 interface ThemeState {
   chatThemes: Record<string, SparkleTheme>; // Maps chatId -> full theme object
   customThemes: SparkleTheme[];
@@ -130,7 +201,7 @@ interface ThemeState {
   chatWordEffects: Record<string, WordEffect[]>; // Maps chatId -> array of effects
   chatNotificationSounds: Record<string, string>; // Maps chatId -> soundKey
   
-  getThemeForChat: (chatId: string) => SparkleTheme;
+  getThemeForChat: (chatId: string, fallbackTheme?: SparkleTheme) => SparkleTheme;
   setThemeForChat: (chatId: string, theme: SparkleTheme) => void;
   removeThemeForChat: (chatId: string) => void;
 
@@ -156,10 +227,11 @@ export const useThemeStore = create<ThemeState>()(
       chatWordEffects: {},
       chatNotificationSounds: {},
       
-      getThemeForChat: (chatId: string) => {
-        if (!chatId) return PRESET_THEMES[0];
+      getThemeForChat: (chatId: string, fallbackTheme?: SparkleTheme) => {
+        const fallback = fallbackTheme || DEFAULT_THEME;
+        if (!chatId) return fallback;
         const { chatThemes } = get();
-        return chatThemes[chatId] || PRESET_THEMES[0];
+        return chatThemes[chatId] || fallback;
       },
       
       setThemeForChat: (chatId: string, theme: SparkleTheme) => {

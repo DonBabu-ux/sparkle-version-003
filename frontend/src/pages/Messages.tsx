@@ -21,7 +21,7 @@ import Navbar from '../components/Navbar';
 import { useSocket } from '../hooks/useSocket';
 import { useNavigate, useSearchParams, useParams } from 'react-router-dom';
 import { useModalStore } from '../store/modalStore';
-import { useThemeStore } from '../store/themeStore';
+import { getThemeById, useThemeStore } from '../store/themeStore';
 import { MessageActionSheet, MessageMoreModal, FullEmojiPickerModal, ReactionDetailsSheet } from '../components/chat/MessageActionModals';
 import { useLongPress } from '../hooks/useLongPress';
 
@@ -1573,7 +1573,8 @@ export default function Messages() {
   }, [hiddenTabs, activeFilter]);
 
   const { getThemeForChat, getWordEffects } = useThemeStore();
-  const currentChatTheme = selectedChat ? getThemeForChat(selectedChat.chat_id) : null;
+  const globalChatTheme = getThemeById(user?.chat_theme);
+  const currentChatTheme = selectedChat ? getThemeForChat(selectedChat.chat_id, globalChatTheme) : null;
   
 
   const messagesEndRef = useRef<HTMLDivElement>(null);

@@ -6,8 +6,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { X, Search, Bell, Users, Image as ImageIcon, Pin, Volume2, Download, Share2, Clock, Eye, MoreHorizontal, Shield, Lock, MinusCircle, ShieldAlert, AlertTriangle, Trash2, ChevronLeft, Palette, Smile, ImagePlus, User, Edit3, Check, Sparkles, Send, Wand2, Play, RotateCcw, Copy, Globe, CheckCircle2, Link2, BarChart2, History } from 'lucide-react';
 import { sanitizePartnerName } from '../../utils/nameSanitizer';
-import { getAvatarUrl } from '../../utils/imageUtils';
-import { useThemeStore, PRESET_THEMES, type SparkleTheme } from '../../store/themeStore';
+import { getAvatarUrl, getMediaUrl, isVideoUrl } from '../../utils/imageUtils';
+import { useThemeStore, THEME_SELECTOR_SECTIONS, getThemeById, type SparkleTheme } from '../../store/themeStore';
 import { clsx } from 'clsx';
 import type { SoundKey } from '../../audio/managers/SoundManager';
 import AudioSessionManager from '../../audio/managers/AudioSessionManager';
@@ -17,6 +17,7 @@ import QRCode from 'react-qr-code';
 import { SharedContentExplorer } from './SharedContentExplorer';
 import { PinnedMessagesView } from './PinnedMessagesView';
 import { ChatSearchModal } from './ChatSearchModal';
+import ChatBackground from './ChatBackground';
 import PrivacySettingsModal from './PrivacySettingsModal';
 import { useModalA11y } from '../../hooks/useModalA11y';
 import { useUserStore } from '../../store/userStore';
@@ -73,6 +74,7 @@ const generateEncryptionKeys = (chatId: string) => {
 
 export default function ChatSettingsModal({ chat, onClose, onNavigateProfile, initialView }: ChatSettingsModalProps) {
   const navigate = useNavigate();
+  const user = useUserStore((state) => state.user);
   const [view, setView] = useState<'main' | 'customize' | 'preview_theme' | 'ai_generator' | 'custom_photo' | 'nicknames' | 'media' | 'pinned' | 'search_chat' | 'share_contact' | 'create_group' | 'word_emoji_picker' | 'notifications_sounds' | 'encryption_verification' | 'disappearing_selector'>(initialView || 'main');
   const [customizeTab, setCustomizeTab] = useState<'themes' | 'reaction' | 'words'>('themes');
 
@@ -340,26 +342,23 @@ export default function ChatSettingsModal({ chat, onClose, onNavigateProfile, in
 
   // Theming state
   const { setThemeForChat, getThemeForChat, getQuickReaction, setQuickReaction, addWordEffect, removeWordEffect, getWordEffects } = useThemeStore();
-  const currentTheme = getThemeForChat(chat.chat_id || chat.id);
+  const globalTheme = getThemeById(user?.chat_theme);
+  const currentTheme = getThemeForChat(chat.chat_id || chat.id, globalTheme);
   const quickReaction = getQuickReaction(chat.chat_id || chat.id);
   const wordEffects = getWordEffects(chat.chat_id || chat.id);
   
   const [previewTheme, setPreviewTheme] = useState<SparkleTheme | null>(null);
 
-  // Group themes by category
-  const categories = useMemo(() => {
-    const cats = new Set(PRESET_THEMES.map(t => t.category));
-    return Array.from(cats).map(cat => ({
-      name: cat,
-      themes: PRESET_THEMES.filter(t => t.category === cat)
-    }));
-  }, []);
-
   const handleApplyTheme = () => {
-    if (previewTheme) {
-      setThemeForChat(chat.chat_id || chat.id, previewTheme);
-      setView('main');
-    }
+    if (!previewTheme) return;
+    setThemeForChat(chat.chat_id || chat.id, previewTheme);
+    setPreviewTheme(null);
+    setView('main');
+  };
+
+  const handleCancelTheme = () => {
+    setPreviewTheme(null);
+    setView('customize');
   };
 
   const handleSaveWordEffect = () => {
@@ -901,41 +900,20 @@ export default function ChatSettingsModal({ chat, onClose, onNavigateProfile, in
                       </button>
                     </div>
                     
-                    {categories.map((cat) => (
-                      <div key={cat.name} className="mb-8">
-                        <h3 className="text-xs font-bold text-white/50 uppercase tracking-widest mb-4 px-1">{cat.name}</h3>
+                    {THEME_SELECTOR_SECTIONS.map((section) => (
+                      <div key={section.name} className="mb-8">
+                        <h3 className="text-xs font-bold text-white/50 uppercase tracking-widest mb-4 px-1">{section.name}</h3>
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                          {cat.themes.map((theme) => (
-                            <div 
-                              key={theme.id} 
-                              className="flex flex-col gap-2 cursor-pointer group"
-                              onClick={() => {
+                          {section.themes.map((theme) => (
+                            <ThemeThumbnail
+                              key={theme.id}
+                              theme={theme}
+                              selected={currentTheme?.id === theme.id}
+                              onSelect={() => {
                                 setPreviewTheme(theme);
                                 setView('preview_theme');
                               }}
-                            >
-                            <div className={clsx(
-                                "relative aspect-[2/3] rounded-[4px] overflow-hidden transition-all group-hover:scale-105 group-active:scale-95 border",
-                                currentTheme?.id === theme.id ? "border-[#ff1493] shadow-[0_0_10px_rgba(255,20,147,0.2)]" : "border-white/5 group-hover:border-white/20"
-                              )}>
-                                {theme.wallpaperUrl ? (
-                                  <img src={theme.wallpaperUrl} className="w-full h-full object-cover" />
-                                ) : (
-                                  <div className="w-full h-full" style={{ background: `linear-gradient(135deg, ${theme.colors.backgroundDark}, ${theme.colors.backgroundLight})` }} />
-                                )}
-                                <div className="absolute inset-x-0 bottom-0 p-2 flex justify-end">
-                                  <div className="w-6 h-6 rounded-full border-2 border-white/20" style={{ background: theme.colors.chatBubbleSent }} />
-                                </div>
-                                {currentTheme?.id === theme.id && (
-                                  <div className="absolute inset-0 bg-black/40 flex items-center justify-center backdrop-blur-sm">
-                                    <div className="w-8 h-8 bg-[#ff1493] rounded-full flex items-center justify-center text-white shadow-lg">
-                                      <Check size={16} strokeWidth={3} />
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                              <span className={clsx("text-[11px] font-semibold text-center line-clamp-1 px-1", currentTheme?.id === theme.id ? "text-[#ff1493]" : "text-white/80")}>{theme.name}</span>
-                            </div>
+                            />
                           ))}
                         </div>
                       </div>
@@ -1061,27 +1039,14 @@ export default function ChatSettingsModal({ chat, onClose, onNavigateProfile, in
             </motion.div>
           ) : view === 'preview_theme' && previewTheme ? (
             <motion.div key="preview_theme" initial={{ x: 20, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: 20, opacity: 0 }} className="flex flex-col h-full relative overflow-hidden bg-[#18181b]">
-              {/* Fake Live Background for Preview */}
               <div className="absolute inset-0 z-0">
-                {!previewTheme.wallpaperUrl ? (
-                  <div className="absolute inset-0" style={{ background: `linear-gradient(135deg, ${previewTheme.colors.backgroundDark}, ${previewTheme.colors.backgroundLight})` }} />
-                ) : (
-                  <>
-                    <div className="absolute inset-0" style={{ 
-                      backgroundImage: `url(${previewTheme.wallpaperUrl})`, 
-                      backgroundSize: 'cover', backgroundPosition: 'center',
-                      filter: `blur(${previewTheme.blurIntensity || 2}px)`, transform: 'scale(1.05)'
-                    }} />
-                    <div className="absolute inset-0" style={{ backgroundColor: `rgba(0,0,0,${(previewTheme.darknessOverlay ?? 40) / 100})` }} />
-                  </>
-                )}
-                <LiveAnimations type={previewTheme.animationType} />
+                <ChatBackground theme={previewTheme} mode="dark" />
               </div>
 
               {/* Fake Chat Header */}
               <header className="h-[60px] bg-black/40 backdrop-blur-xl border-b border-white/5 px-4 flex items-center justify-between z-10">
                 <div className="flex items-center gap-3">
-                  <button onClick={() => setView('customize')} className="text-white p-2"><ChevronLeft size={24} /></button>
+                  <button onClick={handleCancelTheme} className="text-white p-2"><ChevronLeft size={24} /></button>
                   <img src={getAvatarUrl(chat.partner_avatar, displayPartnerName)} className="w-[36px] h-[36px] rounded-full object-cover" />
                   <div>
                     <h3 className="text-sm font-bold text-white leading-tight">{displayPartnerName}</h3>
@@ -1123,7 +1088,7 @@ export default function ChatSettingsModal({ chat, onClose, onNavigateProfile, in
 
               {/* Apply Bar */}
               <div className="absolute bottom-0 inset-x-0 p-4 bg-[#18181b] z-20 flex gap-4 pb-safe">
-                <button onClick={() => setView('customize')} className="flex-1 py-4 rounded-2xl bg-white/10 text-white font-bold text-sm">Cancel</button>
+                <button onClick={handleCancelTheme} className="flex-1 py-4 rounded-2xl bg-white/10 text-white font-bold text-sm">Cancel</button>
                 <button onClick={handleApplyTheme} className="flex-[2] py-4 rounded-2xl bg-[#ff1493] text-white font-bold text-sm shadow-[0_0_20px_rgba(255,20,147,0.4)]">Apply Theme</button>
               </div>
             </motion.div>
@@ -2048,12 +2013,56 @@ export default function ChatSettingsModal({ chat, onClose, onNavigateProfile, in
   );
 }
 
-const LiveAnimations = ({ type }: { type: any }) => {
-  if (!type || type === 'none') return null;
-  if (type === 'snow') return <div className="absolute inset-0 pointer-events-none opacity-60"><div className="w-full h-full bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] animate-[snow_10s_linear_infinite]" /></div>;
-  if (type === 'rain') return <div className="absolute inset-0 pointer-events-none opacity-40"><div className="w-full h-full bg-[url('https://www.transparenttextures.com/patterns/diagonal-stripes.png')] animate-[rain_0.5s_linear_infinite]" /></div>;
-  return <div className="absolute inset-0 pointer-events-none bg-white/5 animate-pulse" />;
-};
+function ThemeThumbnail({ theme, selected, onSelect }: { theme: SparkleTheme; selected: boolean; onSelect: () => void }) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const isVideo = theme.wallpaperType === 'video' || isVideoUrl(theme.wallpaperUrl);
+  const thumbnailSource = isVideo
+    ? getMediaUrl(theme.wallpaperPosterUrl || '/assets/chat_wallpaper.png')
+    : getMediaUrl(theme.wallpaperUrl);
+
+  return (
+    <button type="button" onClick={onSelect} className="flex flex-col gap-2 cursor-pointer group text-left focus:outline-none">
+      <div className={clsx(
+        "relative aspect-[2/3] rounded-[4px] overflow-hidden transition-all group-hover:scale-105 group-active:scale-95 border",
+        selected ? "border-[#ff1493] shadow-[0_0_10px_rgba(255,20,147,0.2)]" : "border-white/5 group-hover:border-white/20"
+      )}>
+        {thumbnailSource && !imageFailed ? (
+          <img
+            src={thumbnailSource}
+            alt={theme.name}
+            loading="lazy"
+            decoding="async"
+            className="w-full h-full object-cover"
+            onError={() => setImageFailed(true)}
+          />
+        ) : (
+          <div className="w-full h-full" style={{ background: `linear-gradient(135deg, ${theme.colors.backgroundDark}, ${theme.colors.backgroundLight})` }} />
+        )}
+        {isVideo && (
+          <>
+            <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-white backdrop-blur-sm">
+              <Play size={10} fill="currentColor" /> Video
+            </span>
+            <span className="absolute inset-0 m-auto h-10 w-10 rounded-full bg-black/55 flex items-center justify-center text-white backdrop-blur-sm">
+              <Play size={18} fill="currentColor" className="ml-0.5" />
+            </span>
+          </>
+        )}
+        <div className="absolute inset-x-0 bottom-0 p-2 flex justify-end">
+          <div className="w-6 h-6 rounded-full border-2 border-white/20" style={{ background: theme.colors.chatBubbleSent }} />
+        </div>
+        {selected && (
+          <div className="absolute inset-0 bg-black/40 flex items-center justify-center backdrop-blur-sm">
+            <div className="w-8 h-8 bg-[#ff1493] rounded-full flex items-center justify-center text-white shadow-lg">
+              <Check size={16} strokeWidth={3} />
+            </div>
+          </div>
+        )}
+      </div>
+      <span className={clsx("text-[11px] font-semibold text-center line-clamp-1 px-1", selected ? "text-[#ff1493]" : "text-white/80")}>{theme.name}</span>
+    </button>
+  );
+}
 
 function Section({ title, children }: { title: string, children: React.ReactNode }) {
   return (

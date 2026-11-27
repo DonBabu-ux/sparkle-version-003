@@ -251,8 +251,6 @@ class TelegramBotService {
                 reply_markup: { inline_keyboard: [[{ text: '🔙 Back to Users', callback_data: 'u:l:0:all' }]] }
             });
         }
-            });
-        }
 
         const u = rows[0];
         const [posts] = await pool.query('SELECT COUNT(*) as cnt FROM posts WHERE user_id = ?', [userId]);

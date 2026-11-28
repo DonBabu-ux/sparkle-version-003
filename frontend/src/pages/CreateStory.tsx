@@ -2262,8 +2262,8 @@ export default function CreateStory() {
                   <StickerRenderer
                     stickers={stickers}
                     isEditing={true}
-                    onDelete={(id) => setStickers(stickers.filter(s => s.id !== id))}
-                    onUpdate={(id, updates) => setStickers(stickers.map(s => s.id === id ? { ...s, ...updates } : s))}
+                    onDelete={(id) => setStickers(prev => prev.filter(s => s.id !== id))}
+                    onUpdate={(id, updates) => setStickers(prev => prev.map(s => s.id === id ? { ...s, ...updates } : s))}
                     onEdit={(sticker) => {
                       if (!isInteractiveStickerType(sticker.type)) return;
                       setStickerEditTarget({ id: sticker.id, type: sticker.type });

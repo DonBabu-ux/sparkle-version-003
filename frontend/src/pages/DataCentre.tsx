@@ -89,12 +89,15 @@ export default function DataCentre() {
     }, []);
 
     const toggleCategory = (id: string) => {
-        if (selectedCategories.includes(id)) {
-            if (selectedCategories.length === 1) return; // Must keep at least one
-            setSelectedCategories(selectedCategories.filter(c => c !== id));
-        } else {
-            setSelectedCategories([...selectedCategories, id]);
-        }
+        // Functional updates: clicking two chips in one tick must not undo the
+        // first toggle.
+        setSelectedCategories(prev => {
+            if (prev.includes(id)) {
+                if (prev.length === 1) return prev; // Must keep at least one
+                return prev.filter(c => c !== id);
+            }
+            return [...prev, id];
+        });
     };
 
     const handleSelectAll = () => {

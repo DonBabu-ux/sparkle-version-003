@@ -53,7 +53,7 @@ const ArchiveModal: React.FC<ArchiveModalProps> = ({ isOpen, onClose }) => {
     if (!await confirmDialog('Delete this story from your archive forever?')) return;
     try {
       await api.delete(`/stories/${storyId}`);
-      setStories(stories.filter(s => s.id !== storyId));
+      setStories(prev => prev.filter(s => s.id !== storyId));
       setSelectedStory(null);
     } catch (err) {
       logger.error('Failed to delete story:', err);

@@ -13,21 +13,17 @@ const fs = require('fs');
 const path = require('path');
 
 const frontendDir = path.resolve(__dirname, '..');
-const isWindows = process.platform === 'win32';
 
-// npx resolves node_modules/.bin; spawn the local vite binary directly so we
-// never depend on npx being on PATH.
-const viteBin = path.join(
-  frontendDir,
-  'node_modules',
-  '.bin',
-  isWindows ? 'vite.cmd' : 'vite'
-);
+// Spawn Vite's JS entry through the current Node binary instead of the
+// `.bin/vite.cmd` shim: the shim needs a shell on Windows, and a shell mangles
+// the path when the checkout lives under a folder with spaces ("...BABU DON").
+// Running `node node_modules/vite/bin/vite.js` needs no shell at all, so the
+// path is passed through verbatim on every platform.
+const viteBin = path.join(frontendDir, 'node_modules', 'vite', 'bin', 'vite.js');
 
-const result = spawnSync(viteBin, ['build'], {
+const result = spawnSync(process.execPath, [viteBin, 'build'], {
   cwd: frontendDir,
   stdio: 'inherit',
-  shell: isWindows, // .cmd shims need a shell on Windows
   env: { ...process.env, VITE_PWA_DISABLE: 'true' },
 });
 
@@ -79,4 +75,17 @@ function verifyNoPwaArtifacts() {
   console.log('\x1b[32m[BUILD CHECK] No service-worker/PWA artifacts in dist.\x1b[0m');
 }
 
+// `public/sw.js` is a legacy web-only push handler. Vite copies the public
+// folder verbatim, so it lands in dist even when the PWA plugin is disabled
+// (the web build overwrites it with the generated Workbox service worker).
+// The WebView never registers it, and shipping it would put a service worker
+// back into the APK bundle — exactly what the check below forbids.
+function removeLegacyServiceWorker() {
+  const legacy = path.join(frontendDir, 'dist', 'sw.js');
+  if (!fs.existsSync(legacy)) return;
+  fs.unlinkSync(legacy);
+  console.log('\x1b[32m[BUILD CHECK] Removed legacy public/sw.js from dist.\x1b[0m');
+}
+
+removeLegacyServiceWorker();
 verifyNoPwaArtifacts();

@@ -13,6 +13,7 @@ const cookieParser = require('cookie-parser');
 const morgan = require('morgan');
 const compression = require('compression');
 require('dotenv').config();
+require('dotenv').config({ path: path.resolve(__dirname, '.env') });
 // Validate the environment before anything else runs, so a missing or
 // placeholder key stops the boot rather than surfacing as a mid-request
 // failure (SPARKLE_IDENTITY_BLOOM_HMAC_SECRET was absent until now and

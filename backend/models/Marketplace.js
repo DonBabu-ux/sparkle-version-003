@@ -37,7 +37,7 @@ async function attachListingMedia(listings) {
     }
 
     for (const listing of listings) {
-        listing.media_url = firstByListing[listing.listing_id] || listing.image_url || '/images/default-listing.jpg';
+        listing.media_url = firstByListing[listing.listing_id] || listing.image_url || '/uploads/defaults/no-image.png';
     }
     return listings;
 }

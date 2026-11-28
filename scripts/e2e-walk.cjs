@@ -86,19 +86,44 @@ const dedupe = (arr) => [...new Set(arr)];
 
 async function createAccount() {
     const stamp = Date.now();
+    const creds = {
+        name: 'QA Tester', username: `qatest${stamp}`,
+        email: `qatest${stamp}@sparkle.local`,
+        password: 'WalkTest2026!', user_type: 'student',
+    };
     const res = await fetch(`${API}/api/auth/signup`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            name: 'QA Tester', username: `qatest${stamp}`,
-            email: `qatest${stamp}@sparkle.local`,
-            password: 'WalkTest2026!', user_type: 'student',
-        }),
+        body: JSON.stringify(creds),
     });
     const json = await res.json().catch(() => ({}));
     if (!json.token || !json.user) throw new Error(`signup failed: ${JSON.stringify(json).slice(0, 200)}`);
-    return { token: json.token, user: json.user };
+    return { token: json.token, user: json.user, creds };
 }
+
+// The access token lives 15 minutes; a full walk takes longer. Re-login and
+// re-inject so a mid-walk expiry never masquerades as an auth bug.
+async function reauth() {
+    const res = await fetch(`${API}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: QA_ACCOUNT.creds.username, password: QA_ACCOUNT.creds.password }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!json.token) throw new Error('reauth failed');
+    QA_ACCOUNT.token = json.token;
+    await page.evaluate((a) => {
+        const raw = localStorage.getItem('CapacitorStorage.user-storage');
+        const state = raw ? JSON.parse(raw).state : {};
+        state.token = a.token;
+        state.refreshToken = json.refreshToken || state.refreshToken;
+        state.isAuthenticated = true;
+        localStorage.setItem('CapacitorStorage.user-storage', JSON.stringify({ state, version: 0 }));
+    }, { token: json.token });
+}
+
+let QA_ACCOUNT = null;
+let page = null;
 
 async function auditPage(page, route, viewport, idx) {
     const consoleErrors = [];
@@ -233,6 +258,7 @@ async function auditPage(page, route, viewport, idx) {
     const routes = routeArg ? routeArg.split('=')[1].split(',') : quick ? ROUTES.slice(0, 6) : ROUTES;
 
     const servers = noServers ? [] : await startServers();
+    const startedServers = servers.length > 0;
     const browser = await playwright.chromium.launch({ headless: true, args: ['--no-sandbox'] });
 
     // Element-level error collector, installed before any app code runs.
@@ -245,8 +271,8 @@ async function auditPage(page, route, viewport, idx) {
     const page = await ctx.newPage();
 
     try {
-        const acct = await createAccount();
-        console.log(`[e2e] QA account: ${acct.user.username}`);
+        QA_ACCOUNT = await createAccount();
+        console.log(`[e2e] QA account: ${QA_ACCOUNT.user.username}`);
 
         await page.goto(APP + '/login', { waitUntil: 'domcontentloaded' });
         await page.evaluate((a) => {
@@ -258,18 +284,25 @@ async function auditPage(page, route, viewport, idx) {
             // Capacitor Preferences on web uses this prefixed key.
             localStorage.setItem('CapacitorStorage.user-storage', JSON.stringify({ state, version: 0 }));
             localStorage.setItem('sparkle_device_id', 'qa-device');
-        }, acct);
+        }, QA_ACCOUNT);
 
-        const profileRoute = '/profile/' + acct.user.username;
+        const profileRoute = '/profile/' + QA_ACCOUNT.user.username;
         const results = [];
         let idx = 0;
         for (const vp of VIEWPORTS) {
             await page.setViewportSize({ width: vp.width, height: vp.height });
             for (const route of [...routes, profileRoute]) {
                 idx += 1;
+                if (idx % 10 === 0) { await reauth().catch(() => {}); }
                 process.stdout.write(`[e2e] ${vp.name} ${route} … `);
                 try {
-                    const r = await auditPage(page, route, vp, idx);
+                    let r = await auditPage(page, route, vp, idx);
+                    // A mid-walk token expiry bounces to /login — recover and
+                    // re-audit once so it is not reported as an auth bug.
+                    if (r.bouncedToLogin) {
+                        await reauth().catch(() => {});
+                        r = await auditPage(page, route, vp, idx);
+                    }
                     results.push(r);
                     const flags = [
                         r.bouncedToLogin && 'BOUNCED-TO-LOGIN',
@@ -316,7 +349,9 @@ async function auditPage(page, route, viewport, idx) {
         console.log(`[e2e] report: ${REPORT}`);
     } finally {
         await browser.close().catch(() => {});
-        killProcs(servers);
+        // Only kill servers we started ourselves; a developer's own dev
+        // servers must survive a walk.
+        if (startedServers) killProcs(servers);
     }
 })().catch((e) => {
     console.error('[e2e] fatal:', e && e.stack ? e.stack.split('\n').slice(0, 4).join('\n') : e);

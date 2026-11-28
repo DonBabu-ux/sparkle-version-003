@@ -76,18 +76,24 @@ const destroyRegistryRows = async (rows) => {
 // 1. saved_posts whose post row no longer exists (no FK cascade there)
 const sweepOrphanSavedPosts = async () => {
     try {
+        // saved_posts has a composite PK (post_id, user_id) — no surrogate id column
         const [orphans] = await pool.query(
-            `SELECT sp.id FROM saved_posts sp
+            `SELECT sp.post_id, sp.user_id FROM saved_posts sp
              WHERE NOT EXISTS (SELECT 1 FROM posts p WHERE p.post_id = sp.post_id)
              LIMIT ?`,
             [SWEEP_BATCH]
         );
         if (orphans.length === 0) return;
 
-        const ids = orphans.map((r) => r.id);
-        for (let i = 0; i < ids.length; i += DELETE_CHUNK) {
-            const chunk = ids.slice(i, i + DELETE_CHUNK);
-            const [del] = await pool.query('DELETE FROM saved_posts WHERE id IN (?)', [chunk]);
+        for (let i = 0; i < orphans.length; i += DELETE_CHUNK) {
+            const chunk = orphans.slice(i, i + DELETE_CHUNK);
+            // Build a multi-row WHERE (post_id, user_id) IN ((...),(...)...)
+            const placeholders = chunk.map(() => '(?,?)').join(',');
+            const values = chunk.flatMap((r) => [r.post_id, r.user_id]);
+            const [del] = await pool.query(
+                `DELETE FROM saved_posts WHERE (post_id, user_id) IN (${placeholders})`,
+                values
+            );
             if (del.affectedRows > 0) {
                 console.log(`[Residue Job] Removed ${del.affectedRows} orphan saved_posts rows.`);
             }

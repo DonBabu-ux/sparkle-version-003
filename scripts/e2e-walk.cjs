@@ -32,15 +32,14 @@ const VIEWPORTS = [
     { name: 'laptop', width: 1440, height: 900 },
 ];
 
-const ROUTES = [
-    '/dashboard', '/explore', '/moments', '/search', '/messages',
-    '/messages/settings', '/notifications', '/settings', '/settings/security',
-    '/settings/blocked', '/confessions', '/events', '/clubs', '/connect',
-    '/polls', '/streams', '/skill-market', '/memories', '/lost-found',
-    '/help', '/wallet/history', '/hub', '/marketplace', '/groups',
-    '/moments/studio', '/marketplace/sell', '/search/history', '/wishlist',
-    '/settings/accounts', '/sparkly', '/gallery',
-];
+// Route inventory lives in scripts/e2e-route-inventory.json — the same file
+// the drift-guard test (frontend/src/__tests__/e2eRouteCoverage.test.ts)
+// checks against App.tsx, so "the walker covers every page" is a tested
+// fact rather than a memory.
+const INVENTORY = JSON.parse(fs.readFileSync(path.join(__dirname, 'e2e-route-inventory.json'), 'utf8'));
+const ROUTES = INVENTORY.staticRoutes;
+const ADMIN_ROUTES = INVENTORY.adminOnlyRoutes || [];
+const DYNAMIC = INVENTORY.dynamicRoutes || [];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -124,6 +123,9 @@ async function reauth() {
 
 let QA_ACCOUNT = null;
 let page = null;
+
+// ── dynamic route resolution (shared with tests/e2e-route-resolver.test.js) ──
+const { resolveDynamic } = require('./e2e-route-resolver.cjs');
 
 async function auditPage(page, route, viewport, idx) {
     const consoleErrors = [];
@@ -287,11 +289,33 @@ async function auditPage(page, route, viewport, idx) {
         }, QA_ACCOUNT);
 
         const profileRoute = '/profile/' + QA_ACCOUNT.user.username;
+
+        // Id-bearing routes are resolved from the live API; anything with no
+        // data behind it (a brand-new account has no orders, chats or
+        // listings) is reported as skipped rather than silently dropped.
+        let planned = [...(routeArg ? routes : ROUTES), profileRoute];
+        if (!routeArg && INVENTORY.catchAllRoute) planned.push(INVENTORY.catchAllRoute);
+        let skippedDynamic = [];
+        if (!routeArg) {
+            const placeholders = {
+                $username: QA_ACCOUNT.user.username,
+                $userId: String(QA_ACCOUNT.user.user_id || QA_ACCOUNT.user.id || ''),
+            };
+            for (const entry of DYNAMIC) {
+                const out = await resolveDynamic(entry, placeholders, { apiBase: API, token: QA_ACCOUNT.token });
+                planned.push(...out.walked);
+                skippedDynamic.push(...out.skipped);
+            }
+            planned = [...new Set(planned)];
+        }
+        console.log(`[e2e] plan: ${planned.length} routes` +
+            (skippedDynamic.length ? `, unresolved (no data): ${skippedDynamic.join(', ')}` : ''));
+
         const results = [];
         let idx = 0;
         for (const vp of VIEWPORTS) {
             await page.setViewportSize({ width: vp.width, height: vp.height });
-            for (const route of [...routes, profileRoute]) {
+            for (const route of planned) {
                 idx += 1;
                 if (idx % 10 === 0) { await reauth().catch(() => {}); }
                 process.stdout.write(`[e2e] ${vp.name} ${route} … `);
@@ -329,6 +353,13 @@ async function auditPage(page, route, viewport, idx) {
             r.overflowing || r.interactions?.length);
         const lines = ['# E2E Walkthrough Report', ''];
         lines.push(`Routes: ${results.length} (${VIEWPORTS.map((v) => v.name).join(' + ')}). Pages with findings: ${bad.length}.`, '');
+        if (!routeArg) {
+            lines.push(`Coverage: ${planned.length} planned routes${
+                skippedDynamic.length
+                    ? `; unresolved (no data): ${[...new Set(skippedDynamic)].join(', ')}`
+                    : '; every inventory route resolved'
+            }; admin-only (not walked): ${ADMIN_ROUTES.join(', ') || 'none'}.`, '');
+        }
         for (const r of bad) {
             lines.push(`## ${r.viewport} ${r.route}`);
             if (r.bouncedToLogin) lines.push('- **Bounced to /login**');

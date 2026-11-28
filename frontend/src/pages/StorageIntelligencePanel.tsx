@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Database, HardDrive, Trash2, Shield, Activity, RefreshCw } from 'lucide-react';
 import api from '../api/api';
+import { showError, showSuccess } from '../utils/toast';
 import { logger } from '../utils/logger';
 
 interface StorageStats {
@@ -37,8 +38,12 @@ export default function StorageIntelligencePanel() {
         try {
             await api.post('/admin/media/cleanup');
             await fetchStats();
+            showSuccess('Cleanup run complete.');
         } catch (err) {
+            // A failed cleanup that says nothing leaves an admin assuming the
+            // reclaim worked.
             logger.error('Failed cleanup', err);
+            showError('Cleanup failed. Try again.');
         } finally {
             setCleaning(false);
         }

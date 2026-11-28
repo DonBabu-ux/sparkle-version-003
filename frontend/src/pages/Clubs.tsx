@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Users, Plus, MapPin, X, Camera, Image as ImageIcon, Search } from 'lucide-react';
 import api from '../api/api';
 import { useUserStore } from '../store/userStore';
+import { showError } from '../utils/toast';
 import { logger } from '../utils/logger';
 import Skeleton from '../components/ui/Skeleton';
 
@@ -56,7 +57,9 @@ export default function Clubs() {
       const clubId = res.data.club_id || res.data.clubId;
       if (clubId) navigate(`/clubs/${clubId}`);
     } catch (err) {
+      // Without a message the modal just closes its spinner and sits there.
       logger.error('Create club error:', err);
+      showError('Could not create the club. Please try again.');
     } finally {
       setCreating(false);
     }

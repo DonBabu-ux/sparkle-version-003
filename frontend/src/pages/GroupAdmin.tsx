@@ -5,6 +5,7 @@ import type { Group } from '../types/group';
 import { Shield, ArrowLeft, Check, X, Users, Sparkles, AlertCircle } from 'lucide-react';
 import { getAvatarUrl } from '../utils/imageUtils';
 import Skeleton from '../components/ui/Skeleton';
+import { showError } from '../utils/toast';
 import { logger } from '../utils/logger';
 
 interface GroupRequest {
@@ -55,7 +56,10 @@ export default function GroupAdmin() {
       await api.post(`/groups/requests/${requestId}/${action}`);
       setRequests(prev => prev.filter(r => r.request_id !== requestId));
     } catch (err) {
+      // The request stays in the list, so without a message the admin just
+      // sees a click that did nothing.
       logger.error(`${action} failed:`, err);
+      showError(`Could not ${action} this request. Try again.`);
     }
   };
 

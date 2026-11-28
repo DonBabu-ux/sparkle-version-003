@@ -131,6 +131,12 @@ export default function DataCentre() {
                     text: res.data.message || 'Export job queued successfully. We will email you once your file is ready.'
                 });
                 await fetchHistory();
+            } else {
+                // A 200 that did not queue anything must not read as success.
+                setStatusMessage({
+                    type: 'error',
+                    text: res.data?.message || res.data?.error || 'Export could not be queued. Try again.'
+                });
             }
         } catch (err: any) {
             setStatusMessage({

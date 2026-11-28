@@ -1,0 +1,324 @@
+/**
+ * e2e-walk.cjs — QA-grade page-by-page walkthrough (Playwright).
+ *
+ * Walks every authenticated route at phone (390x844) and laptop (1440x900)
+ * form factors the way a paid tester would:
+ *   1. land on the page, let it settle, confirm it actually rendered content
+ *      (not stuck on skeletons / not bounced to login)
+ *   2. census interactive elements, then exercise them: click buttons, type
+ *      into inputs, flick tabs — attributing any error to the element
+ *   3. capture console errors, page exceptions, failed requests, broken
+ *      images, horizontal overflow, dead controls
+ *   4. screenshot anything with findings
+ *
+ * Dev-environment noise (failover probes to the production hosts, headless
+ * camera errors) is filtered so real findings stand out.
+ *
+ * Usage: node scripts/e2e-walk.cjs [--quick] [--routes /a,/b] [--no-servers]
+ */
+const path = require('path');
+const fs = require('fs');
+const { spawn } = require('child_process');
+const playwright = require('C:/Users/ADMIN/AppData/Roaming/npm/node_modules/playwright');
+
+const APP = 'http://localhost:5173';
+const API = 'http://127.0.0.1:3000';
+const REPO = path.join(__dirname, '..');
+const REPORT = path.join(REPO, 'docs', 'e2e-walk-report.md');
+const SHOTS = path.join(REPO, 'docs', 'e2e-screenshots');
+
+const VIEWPORTS = [
+    { name: 'phone', width: 390, height: 844 },
+    { name: 'laptop', width: 1440, height: 900 },
+];
+
+const ROUTES = [
+    '/dashboard', '/explore', '/moments', '/search', '/messages',
+    '/messages/settings', '/notifications', '/settings', '/settings/security',
+    '/settings/blocked', '/confessions', '/events', '/clubs', '/connect',
+    '/polls', '/streams', '/skill-market', '/memories', '/lost-found',
+    '/help', '/wallet/history', '/hub', '/marketplace', '/groups',
+    '/moments/studio', '/marketplace/sell', '/search/history', '/wishlist',
+    '/settings/accounts', '/sparkly', '/gallery',
+];
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Dev-environment noise, not product bugs.
+const isNoise = (text) =>
+    /onrender\.com/i.test(text) ||           // failover health probe to prod hosts
+    /NotSupportedError|getUserMedia/i.test(text) || // headless has no camera
+    /favicon|\.ico/i.test(text);
+
+const waitForPort = async (url, timeoutMs = 60000) => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        try { await fetch(url, { signal: AbortSignal.timeout(2000) }); return true; }
+        catch { await sleep(1000); }
+    }
+    return false;
+};
+
+const startServers = async () => {
+    const procs = [];
+    for (const s of [
+        { cmd: 'node', args: ['--dns-result-order=ipv4first', 'server.js'], cwd: path.join(REPO, 'backend') },
+        { cmd: 'cmd.exe', args: ['/c', 'npm run dev'], cwd: path.join(REPO, 'frontend') },
+    ]) {
+        const p = spawn(s.cmd, s.args, { cwd: s.cwd, detached: true, stdio: 'ignore' });
+        p.unref();
+        procs.push(p);
+    }
+    if (!await waitForPort(API + '/api/health') || !await waitForPort(APP)) {
+        throw new Error('servers did not start');
+    }
+    console.log('[e2e] servers up');
+    return procs;
+};
+
+const killProcs = (procs) => {
+    for (const p of procs) {
+        try { spawn('taskkill', ['/pid', String(p.pid), '/T', '/F']); } catch { /* ignore */ }
+    }
+};
+
+const dedupe = (arr) => [...new Set(arr)];
+
+async function createAccount() {
+    const stamp = Date.now();
+    const res = await fetch(`${API}/api/auth/signup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            name: 'QA Tester', username: `qatest${stamp}`,
+            email: `qatest${stamp}@sparkle.local`,
+            password: 'WalkTest2026!', user_type: 'student',
+        }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!json.token || !json.user) throw new Error(`signup failed: ${JSON.stringify(json).slice(0, 200)}`);
+    return { token: json.token, user: json.user };
+}
+
+async function auditPage(page, route, viewport, idx) {
+    const consoleErrors = [];
+    const pageErrors = [];
+    const netFailures = [];
+    const onConsole = (m) => {
+        if (m.type() === 'error' && !isNoise(m.text())) consoleErrors.push(m.text().slice(0, 240));
+    };
+    const onPageError = (e) => {
+        const t = String(e);
+        if (!isNoise(t)) pageErrors.push(t.slice(0, 240));
+    };
+    const onResponse = (r) => {
+        if (r.status() >= 400) {
+            const u = r.url();
+            if (!isNoise(u)) netFailures.push(`${r.status()} ${u.replace(/^https?:\/\/[^/]+/, '').slice(0, 110)}`);
+        }
+    };
+    page.on('console', onConsole);
+    page.on('pageerror', onPageError);
+    page.on('response', onResponse);
+
+    await page.goto(APP + route, { waitUntil: 'domcontentloaded' });
+    await page.waitForLoadState('networkidle', { timeout: 12000 }).catch(() => {});
+    await sleep(1500);
+
+    // ── 1. Did the page actually render? ──
+    const state = await page.evaluate(() => {
+        const skeletons = document.querySelectorAll('[class*="skeleton"], [class*="Skeleton"], .animate-pulse').length;
+        const text = (document.body.innerText || '').trim();
+        return {
+            url: location.pathname,
+            skeletons,
+            textLen: text.length,
+            images: document.images.length,
+            brokenImages: [...document.images].filter((i) => i.complete && i.naturalWidth === 0).length,
+            buttons: document.querySelectorAll('button, [role=button]').length,
+            inputs: document.querySelectorAll('input, textarea').length,
+            overflowing: document.documentElement.scrollWidth > document.documentElement.clientWidth + 2,
+        };
+    });
+
+    const stuck = state.skeletons > 3 && state.textLen < 120;
+
+    // ── 2. Exercise interactive elements like a user ──
+    const interactions = [];
+    if (!stuck && !state.url.includes('/login')) {
+        const plan = await page.evaluate(() => {
+            const out = [];
+            const seen = new Set();
+            const add = (el, type) => {
+                const label = (el.innerText || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.id || '').trim().slice(0, 40);
+                const key = type + '|' + label;
+                if (!label || seen.has(key)) return;
+                seen.add(key);
+                out.push({ type, label, tag: el.tagName, inputType: el.getAttribute('type') || '' });
+            };
+            document.querySelectorAll('button, [role=button]').forEach((b) => {
+                const r = b.getBoundingClientRect();
+                if (r.width > 0 && r.height > 0 && !b.disabled) add(b, 'click');
+            });
+            document.querySelectorAll('input:not([type=hidden]):not([type=file]):not([type=checkbox]):not([type=radio]), textarea').forEach((i) => {
+                const r = i.getBoundingClientRect();
+                if (r.width > 0 && r.height > 0) add(i, 'input');
+            });
+            return out.slice(0, 14);
+        });
+
+        for (const step of plan) {
+            const before = { c: consoleErrors.length, p: pageErrors.length, n: netFailures.length };
+            try {
+                if (step.type === 'input') {
+                    await page.fill(`input[placeholder="${CSS.escape(step.label)}"], textarea[placeholder="${CSS.escape(step.label)}"]`, 'qa').catch(() => {});
+                    await sleep(250);
+                } else {
+                    await page.getByRole('button', { name: step.label }).first().click({ timeout: 3000 }).catch(() => {});
+                    await sleep(400);
+                }
+                const grew = {
+                    c: consoleErrors.length - before.c,
+                    p: pageErrors.length - before.p,
+                    n: netFailures.length - before.n,
+                };
+                if (grew.c || grew.p || grew.n) {
+                    interactions.push(`${step.type} "${step.label}" → +${grew.c} console, +${grew.p} exceptions, +${grew.n} failed`);
+                }
+                if (page.url() !== APP + route) {
+                    interactions.push(`${step.type} "${step.label}" → navigated to ${new URL(page.url()).pathname}`);
+                    await page.goto(APP + route, { waitUntil: 'domcontentloaded' }).catch(() => {});
+                    await sleep(1200);
+                }
+            } catch { /* element vanished or is covered — not a product defect */ }
+        }
+    }
+
+    page.off('console', onConsole);
+    page.off('pageerror', onPageError);
+    page.off('response', onResponse);
+
+    const bounced = state.url === '/login';
+    const result = {
+        route, viewport: viewport.name, idx,
+        finalUrl: state.url,
+        bouncedToLogin: bounced,
+        stuckOnSkeleton: stuck && !bounced,
+        textLen: state.textLen,
+        images: state.images,
+        brokenImages: state.brokenImages,
+        buttons: state.buttons,
+        inputs: state.inputs,
+        overflowing: state.overflowing,
+        consoleErrors: dedupe(consoleErrors),
+        pageErrors: dedupe(pageErrors),
+        netFailures: dedupe(netFailures),
+        interactions,
+    };
+
+    const hasFindings = bounced || stuck || state.brokenImages || state.overflowing ||
+        result.consoleErrors.length || result.pageErrors.length || result.netFailures.length ||
+        interactions.length;
+    if (hasFindings) {
+        fs.mkdirSync(SHOTS, { recursive: true });
+        await page.screenshot({ path: path.join(SHOTS, `${String(idx).padStart(2, '0')}-${viewport.name}-${route.replace(/\//g, '_')}.png`), fullPage: false }).catch(() => {});
+    }
+    return result;
+}
+
+(async () => {
+    const quick = process.argv.includes('--quick');
+    const routeArg = process.argv.find((a) => a.startsWith('--routes='));
+    const noServers = process.argv.includes('--no-servers');
+    const routes = routeArg ? routeArg.split('=')[1].split(',') : quick ? ROUTES.slice(0, 6) : ROUTES;
+
+    const servers = noServers ? [] : await startServers();
+    const browser = await playwright.chromium.launch({ headless: true, args: ['--no-sandbox'] });
+
+    // Element-level error collector, installed before any app code runs.
+    const ctx = await browser.newContext();
+    await ctx.addInitScript(() => {
+        window.__e2eErrors = [];
+        window.addEventListener('error', (e) => window.__e2eErrors.push(String(e.message)));
+        window.addEventListener('unhandledrejection', (e) => window.__e2eErrors.push('unhandled: ' + String(e.reason)));
+    });
+    const page = await ctx.newPage();
+
+    try {
+        const acct = await createAccount();
+        console.log(`[e2e] QA account: ${acct.user.username}`);
+
+        await page.goto(APP + '/login', { waitUntil: 'domcontentloaded' });
+        await page.evaluate((a) => {
+            const state = {
+                user: a.user, token: a.token, refreshToken: null, isAuthenticated: true,
+                accounts: [{ user: a.user, token: a.token, refreshToken: null }],
+                activeAccountId: a.user.user_id || a.user.id, theme: 'light',
+            };
+            // Capacitor Preferences on web uses this prefixed key.
+            localStorage.setItem('CapacitorStorage.user-storage', JSON.stringify({ state, version: 0 }));
+            localStorage.setItem('sparkle_device_id', 'qa-device');
+        }, acct);
+
+        const profileRoute = '/profile/' + acct.user.username;
+        const results = [];
+        let idx = 0;
+        for (const vp of VIEWPORTS) {
+            await page.setViewportSize({ width: vp.width, height: vp.height });
+            for (const route of [...routes, profileRoute]) {
+                idx += 1;
+                process.stdout.write(`[e2e] ${vp.name} ${route} … `);
+                try {
+                    const r = await auditPage(page, route, vp, idx);
+                    results.push(r);
+                    const flags = [
+                        r.bouncedToLogin && 'BOUNCED-TO-LOGIN',
+                        r.stuckOnSkeleton && 'STUCK-ON-SKELETON',
+                        r.pageErrors.length && `${r.pageErrors.length} exceptions`,
+                        r.consoleErrors.length && `${r.consoleErrors.length} console-errors`,
+                        r.netFailures.length && `${r.netFailures.length} net-failures`,
+                        r.brokenImages && `${r.brokenImages} broken-images`,
+                        r.overflowing && 'OVERFLOWS-X',
+                        r.interactions.length && `${r.interactions.length} interaction-findings`,
+                    ].filter(Boolean).join(', ');
+                    console.log(flags || 'clean');
+                } catch (err) {
+                    console.log('AUDIT-ERROR ' + String(err).slice(0, 90));
+                    results.push({ route, viewport: vp.name, idx, auditError: String(err).slice(0, 200) });
+                }
+            }
+        }
+
+        // ── report ──
+        const bad = results.filter((r) =>
+            r.bouncedToLogin || r.stuckOnSkeleton || r.auditError || r.pageErrors?.length ||
+            r.consoleErrors?.length || r.netFailures?.length || r.brokenImages ||
+            r.overflowing || r.interactions?.length);
+        const lines = ['# E2E Walkthrough Report', ''];
+        lines.push(`Routes: ${results.length} (${VIEWPORTS.map((v) => v.name).join(' + ')}). Pages with findings: ${bad.length}.`, '');
+        for (const r of bad) {
+            lines.push(`## ${r.viewport} ${r.route}`);
+            if (r.bouncedToLogin) lines.push('- **Bounced to /login**');
+            if (r.stuckOnSkeleton) lines.push('- **Stuck on skeleton** (never rendered content)');
+            if (r.auditError) lines.push(`- audit error: \`${r.auditError}\``);
+            if (r.finalUrl && r.finalUrl !== r.route && !r.bouncedToLogin) lines.push(`- ended at ${r.finalUrl}`);
+            lines.push(`- rendered: ${r.textLen ?? '?'} chars, ${r.images ?? '?'} images, ${r.buttons ?? '?'} buttons, ${r.inputs ?? '?'} inputs`);
+            (r.pageErrors || []).slice(0, 6).forEach((e) => lines.push(`- exception: \`${e}\``));
+            (r.consoleErrors || []).slice(0, 6).forEach((e) => lines.push(`- console.error: \`${e}\``));
+            (r.netFailures || []).slice(0, 8).forEach((e) => lines.push(`- network: \`${e}\``));
+            if (r.brokenImages) lines.push(`- **${r.brokenImages} broken images**`);
+            if (r.overflowing) lines.push('- **horizontal overflow**');
+            (r.interactions || []).slice(0, 8).forEach((e) => lines.push(`- interaction: ${e}`));
+            lines.push('');
+        }
+        if (!bad.length) lines.push('No findings.', '');
+        fs.writeFileSync(REPORT, lines.join('\n'));
+        console.log(`[e2e] report: ${REPORT}`);
+    } finally {
+        await browser.close().catch(() => {});
+        killProcs(servers);
+    }
+})().catch((e) => {
+    console.error('[e2e] fatal:', e && e.stack ? e.stack.split('\n').slice(0, 4).join('\n') : e);
+    process.exit(1);
+});

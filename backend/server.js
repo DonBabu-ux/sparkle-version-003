@@ -479,7 +479,15 @@ if (require.main === module || process.env.SPARKLE_ROOT_ENTRY) {
     });
     
     let listenAttempts = 0;
-    const MAX_LISTEN_ATTEMPTS = 5;
+    // In watch mode (node --watch) the old process gets SIGTERM but the OS
+    // port linger can last 1–2s. Give it up to 10 retries × 500ms = 5s before
+    // giving up. Outside watch mode (production) keep the original 5-attempt
+    // cap so an already-running server is detected quickly.
+    const isWatchMode = process.env.npm_lifecycle_script?.includes('--watch') ||
+        process.argv.some(a => a === '--watch') ||
+        typeof process.__watch === 'boolean';
+    const MAX_LISTEN_ATTEMPTS = isWatchMode ? 10 : 5;
+    const RETRY_INTERVAL_MS  = isWatchMode ? 500 : 1000;
     server.on('error', (e) => {
         if (e.code === 'EADDRINUSE') {
             listenAttempts += 1;
@@ -492,11 +500,11 @@ if (require.main === module || process.env.SPARKLE_ROOT_ENTRY) {
                 logger.error(`Find the owner with: netstat -ano | findstr :${PORT}`);
                 process.exit(1);
             }
-            logger.error(`Port ${PORT} is in use, retrying in 1s... (attempt ${listenAttempts}/${MAX_LISTEN_ATTEMPTS})`);
+            logger.error(`Port ${PORT} is in use, retrying in ${RETRY_INTERVAL_MS}ms... (attempt ${listenAttempts}/${MAX_LISTEN_ATTEMPTS})`);
             setTimeout(() => {
                 server.close();
                 server.listen(PORT, '0.0.0.0');
-            }, 1000);
+            }, RETRY_INTERVAL_MS);
         } else {
             logger.error('Server error:', e);
         }
@@ -504,18 +512,31 @@ if (require.main === module || process.env.SPARKLE_ROOT_ENTRY) {
 }
 
 // GRACEFUL SHUTDOWN HANDLER
+// node --watch sends SIGTERM to the old process before spawning the new one.
+// We MUST close the HTTP server synchronously so the port is released before
+// the new instance starts trying to bind. server.close() stops accepting new
+// connections but waits for in-flight ones to drain — that's too slow for a
+// watch restart. We call server.closeAllConnections() (Node ≥18) to force-drop
+// keep-alive sockets immediately, then wait up to 2 s for any truly in-flight
+// requests before hard-exiting. The force-exit timeout is kept short (3s) so
+// the port is reliably free before node --watch retries.
 const shutdown = (signal) => {
     logger.info(`🔴 ${signal} received: Closing server gracefully...`);
+    // Drop keep-alive sockets immediately so the port is released fast
+    // (required for node --watch restarts; harmless in production).
+    if (typeof server.closeAllConnections === 'function') {
+        server.closeAllConnections();
+    }
     server.close(() => {
         logger.info('✅ Server closed. Releasing resources.');
         process.exit(0);
     });
     
-    // Force exit after 5s if server.close is hanging
+    // Force exit after 3s — short enough that node --watch can rebind in time.
     setTimeout(() => {
         logger.error('⚠️ Could not close connections in time, forcing shut down.');
         process.exit(1);
-    }, 5000);
+    }, 3000);
 };
 
 process.on('SIGINT', () => shutdown('SIGINT'));

@@ -153,9 +153,11 @@ export default function CreateGroup() {
                     </div>
                  </div>
 
-                 <button
-                   type="submit"
-                   disabled={loading}
+<button
+                    type="submit"
+                    // An empty name returns early in the handler, so a click on
+                    // an unfilled form did nothing at all. Gate it instead.
+                    disabled={loading || !formData.name.trim()}
                    style={{ width: '100%', height: '56px', background: '#ff1493', color: '#fff', borderRadius: '18px', fontWeight: 800, fontSize: '14px', border: 'none', cursor: 'pointer', boxShadow: '0 8px 28px rgba(255,20,147,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', fontStyle: 'normal', textTransform: 'none', opacity: loading ? 0.6 : 1, transition: 'all 0.2s' }}
                  >
                    {loading ? (

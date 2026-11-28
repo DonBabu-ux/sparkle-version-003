@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import api from '../api/api';
 import Spinner from '../components/ui/Spinner';
 import { logger } from '../utils/logger';
-import { showInfo, showSuccess } from '../utils/toast';
+import { showError, showInfo, showSuccess } from '../utils/toast';
 import { promptDialog } from '../store/dialogStore';
 import IdentityVerificationModal from '../components/modals/IdentityVerificationModal';
 
@@ -491,7 +491,10 @@ function MarketplaceSupportView() {
       showSuccess('Ticket submitted successfully!');
       setMode('options');
     } catch (err) {
+      // The form sat there doing nothing, so a user with a stuck checkout had
+      // no way to tell whether their ticket reached anyone.
       logger.error(err);
+      showError('Could not submit your ticket. Please try again.');
     } finally {
       setLoading(false);
     }

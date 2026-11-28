@@ -77,6 +77,9 @@ const MentionInput: React.FC<MentionInputProps> = ({
   const [showPanel, setShowPanel] = useState(false);
   const { options: suggestions, loading } = useMentionSearch(mentionQuery, { followingsOnBareAt: true });
   const inputRef = useRef<HTMLInputElement>(null);
+  // Set while selectMention rewrites the value, so the @-detection effect
+  // ignores the rewrite it caused.
+  const skipDetectionRef = useRef(false);
 
   // Fetch reply-target profile to pin at top
   useEffect(() => {
@@ -102,6 +105,10 @@ const MentionInput: React.FC<MentionInputProps> = ({
   }, [mentionQuery]);
 
   useEffect(() => {
+    if (skipDetectionRef.current) {
+      skipDetectionRef.current = false;
+      return;
+    }
     // Only detect if the last character typed or the current cursor context is a mention trigger
     const beforeCursor = value.slice(0, cursorPos);
     const match = beforeCursor.match(/@(\w*)$/);
@@ -131,7 +138,17 @@ const MentionInput: React.FC<MentionInputProps> = ({
   const selectMention = (username: string) => {
     const before = value.slice(0, cursorPos - mentionQuery.length);
     const after = value.slice(cursorPos);
-    onChange(`${before}@${username} ${after}`);
+    // One separator, never two: if the user already typed the space that
+    // follows the token, keep theirs.
+    const separator = after.length === 0 || !/\s/.test(after[0]) ? ' ' : '';
+    const next = `${before}@${username}${separator}${after}`;
+    const caret = before.length + username.length + 1 + separator.length;
+    onChange(next);
+    setCursorPos(caret);
+    // The caret now sits past the inserted token, but the detection effect
+    // still sees the "@name" we just wrote and would reopen the panel. Consume
+    // that one run instead of letting it fire.
+    skipDetectionRef.current = true;
     setMentionQuery('');
     setShowPanel(false);
     setTimeout(() => inputRef.current?.focus(), 50);

@@ -64,7 +64,10 @@ export default function ShareModal({ onClose, contentUrl }: ShareModalProps) {
   };
 
   const handleSavePost = async () => {
-    if (!post && !isAnonymous) return;
+    // Saving is keyed on the post id. Anonymous confessions open this sheet
+    // without one, and the isAnonymous flag carried no id to save against —
+    // falling through reported "Saved" while nothing was stored.
+    if (!post) return;
     try {
       if (post) await api.post(`/posts/${post.post_id}/save`);
       setIsSaved(true);

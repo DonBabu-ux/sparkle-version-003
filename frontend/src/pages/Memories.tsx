@@ -64,7 +64,7 @@ export default function Memories() {
                     onClick={() => setPreviewImage(memories[0])}
                   >
                     <img
-                      src={memories[0].media_url || '/uploads/posts/default.png'}
+                      src={memories[0].media_url || '/uploads/defaults/no-image.png'}
                       className="w-full h-full object-cover group-hover/img:scale-105 transition-transform duration-300"
                       alt=""
                     />
@@ -102,7 +102,7 @@ export default function Memories() {
                     onClick={() => setPreviewImage(memory)}
                   >
                     <div className="relative h-48 overflow-hidden">
-                      <img src={memory.media_url || '/uploads/posts/default.png'} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" alt="" />
+                      <img src={memory.media_url || '/uploads/defaults/no-image.png'} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" alt="" />
                       <div className="absolute top-3 right-3 bg-black/60 px-2.5 py-1 rounded-full text-white text-[11px] font-semibold">
                         {new Date(memory.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                       </div>
@@ -163,7 +163,7 @@ export default function Memories() {
 
           <div className="relative z-10 w-full max-w-5xl h-full flex flex-col items-center justify-center gap-8" onClick={e => e.stopPropagation()}>
             <img
-              src={previewImage.media_url || '/uploads/posts/default.png'}
+              src={previewImage.media_url || '/uploads/defaults/no-image.png'}
               alt="Memory"
               className="max-w-full max-h-[75vh] object-contain rounded-2xl animate-scale-in"
             />

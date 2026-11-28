@@ -439,7 +439,7 @@ export default function ListingDetail() {
               <div key={group.group_id} className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="w-12 h-12 rounded bg-marketplace-bg overflow-hidden">
-                    <img src={group.icon_url || '/uploads/groups/default.png'} className="w-full h-full object-cover" alt={group.name} />
+                    <img src={group.icon_url || '/uploads/avatars/no-profile.png'} className="w-full h-full object-cover" alt={group.name} />
                   </div>
                   <div>
                     <h4 className="font-semibold text-[15px] text-marketplace-text line-clamp-1 leading-tight">{group.name}</h4>

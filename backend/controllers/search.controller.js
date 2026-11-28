@@ -508,7 +508,7 @@ const getDiscovery = async (req, res) => {
             status: 'success', 
             data: { 
                 creators: [], 
-                groups: [{ id: 'g1', title: 'Sparkle Global', image: '/uploads/groups/default.png', subtitle: '99k Members' }],
+                groups: [{ id: 'g1', title: 'Sparkle Global', image: '/uploads/avatars/no-profile.png', subtitle: '99k Members' }],
                 historyUpdates: [{
                     user_id: 'mock-1',
                     username: 'sparkle_team',

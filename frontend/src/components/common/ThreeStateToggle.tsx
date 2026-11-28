@@ -38,6 +38,7 @@ export const ThreeStateToggle: React.FC<ThreeStateToggleProps> = ({
     >
       <button
         type="button"
+        disabled={disabled}
         onClick={() => onChange(null)}
         className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
           currentSelection === 'default'
@@ -50,6 +51,7 @@ export const ThreeStateToggle: React.FC<ThreeStateToggleProps> = ({
 
       <button
         type="button"
+        disabled={disabled}
         onClick={() => onChange(true)}
         className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
           currentSelection === 'on'
@@ -62,6 +64,7 @@ export const ThreeStateToggle: React.FC<ThreeStateToggleProps> = ({
 
       <button
         type="button"
+        disabled={disabled}
         onClick={() => onChange(false)}
         className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
           currentSelection === 'off'

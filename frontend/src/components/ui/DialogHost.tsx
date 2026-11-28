@@ -14,6 +14,9 @@ export const DialogHost: React.FC = () => {
   const confirmRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // Initialise the input once per dialog. Depends on the dialog identity
+  // alone: including `value` here re-ran this effect on every keystroke and
+  // line ~19 reset the input back to its default mid-typing.
   useEffect(() => {
     if (!pending) return;
     setValue(pending.kind === 'prompt' ? (pending.defaultValue ?? '') : '');
@@ -21,21 +24,29 @@ export const DialogHost: React.FC = () => {
       if (pending.kind === 'prompt') inputRef.current?.focus();
       else confirmRef.current?.focus();
     }, 30);
+    return () => window.clearTimeout(t);
+  }, [pending]);
+
+  // Keyboard handling reads the live value through a ref, so it stays
+  // registered without depending on `value` (which would re-register on
+  // every keystroke and risk missing the Enter that submits).
+  const valueRef = useRef('');
+  valueRef.current = value;
+
+  useEffect(() => {
+    if (!pending) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
         settleDialog(pending.kind === 'confirm' ? false : null);
       }
       if (e.key === 'Enter' && pending.kind === 'prompt') {
-        settleDialog(value);
+        settleDialog(valueRef.current);
       }
     };
     window.addEventListener('keydown', onKey, true);
-    return () => {
-      window.clearTimeout(t);
-      window.removeEventListener('keydown', onKey, true);
-    };
-  }, [pending, value]);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [pending]);
 
   const isConfirm = pending?.kind === 'confirm';
 

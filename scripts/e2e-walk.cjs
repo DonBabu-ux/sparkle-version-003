@@ -47,7 +47,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const isNoise = (text) =>
     /onrender\.com/i.test(text) ||           // failover health probe to prod hosts
     /NotSupportedError|getUserMedia/i.test(text) || // headless has no camera
-    /favicon|\.ico/i.test(text);
+    /favicon|\.ico/i.test(text) ||
+    /net::ERR_ABORTED/i.test(text);          // the walker navigating away aborts in-flight requests
 
 const waitForPort = async (url, timeoutMs = 60000) => {
     const deadline = Date.now() + timeoutMs;
@@ -138,15 +139,25 @@ async function auditPage(page, route, viewport, idx) {
         const t = String(e);
         if (!isNoise(t)) pageErrors.push(t.slice(0, 240));
     };
-    const onResponse = (r) => {
+const onResponse = (r) => {
         if (r.status() >= 400) {
             const u = r.url();
             if (!isNoise(u)) netFailures.push(`${r.status()} ${u.replace(/^https?:\/\/[^/]+/, '').slice(0, 110)}`);
         }
     };
-    page.on('console', onConsole);
-    page.on('pageerror', onPageError);
+
+    // A request that never produced a response (CORS-blocked, DNS failure,
+    // connection refused) logs "net::ERR_FAILED" with no status, so the
+    // console message alone cannot name the resource. Capture the URL here.
+    const onRequestFailed = (req) => {
+        const u = req.url();
+        if (isNoise(u)) return;
+        const why = req.failure()?.errorText || 'ERR_FAILED';
+        netFailures.push(`${why} ${u.slice(0, 110)}`);
+    };
+
     page.on('response', onResponse);
+    page.on('requestfailed', onRequestFailed);
 
     await page.goto(APP + route, { waitUntil: 'domcontentloaded' });
     await page.waitForLoadState('networkidle', { timeout: 12000 }).catch(() => {});
@@ -224,6 +235,7 @@ async function auditPage(page, route, viewport, idx) {
     page.off('console', onConsole);
     page.off('pageerror', onPageError);
     page.off('response', onResponse);
+    page.off('requestfailed', onRequestFailed);
 
     const bounced = state.url === '/login';
     const result = {

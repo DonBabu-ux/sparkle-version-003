@@ -83,6 +83,9 @@ export default function MarketplaceOrder() {
       if (res.data.success) {
         setSuccess(true);
         setTimeout(() => navigate('/marketplace/orders'), 2000);
+      } else {
+        // The buyer is left staring at an enabled button with no feedback.
+        showError(res.data.message || 'Could not send your request. Try again.');
       }
     } catch (err: any) {
       showError(err.response?.data?.message || 'Failed to send request');

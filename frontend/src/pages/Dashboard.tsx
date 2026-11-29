@@ -281,7 +281,7 @@ const posts = orderedPostIds.map(id => postsById[id]);
 
       <main className="flex-1 p-4 md:p-8 relative z-10 max-w-[1400px] mx-auto w-full pt-[calc(3.5rem+var(--safe-area-inset-top))] md:pt-8 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-8">
         <div className="grid grid-cols-1 xl:grid-cols-[1fr_360px] gap-5 md:gap-6 items-start">
-          <section className="flex flex-col gap-1.5">
+          <section className="flex flex-col gap-0.5">
         <div className="bg-[#fdf8fa] dark:bg-zinc-800 rounded-none md:rounded-2xl shadow-sm p-4 animate-fade-in border-t-2 border-b border-l-0 border-r-0 border-[#e6d8e1] dark:border-zinc-700 md:border md:border-[#e6d8e1] md:dark:border-zinc-700 -mx-4 md:mx-0 w-[calc(100%+2rem)] md:w-auto">
           <div className="flex gap-4 items-center mb-4">
             <img src={getAvatarUrl(user?.avatar_url, user?.username)} className="w-11 h-11 rounded-full object-cover border border-[#e6d8e1] dark:border-zinc-700 shadow-sm" alt="" />
@@ -319,8 +319,8 @@ const posts = orderedPostIds.map(id => postsById[id]);
           </div>
         </div>
             {/* STORIES - GENIUS RING & BADGE IMPLEMENTATION (Requirement) */}
-            <div className="animate-fade-in -mx-4 md:mx-0 w-[calc(100%+2rem)] md:w-auto pb-1.5 border-b border-[#e6d8e1]/80 dark:border-zinc-700/70">
-              <div className="flex gap-1.5 overflow-x-auto py-0 pr-4 md:pr-0 no-scrollbar">
+            <div className="animate-fade-in pb-0.5 border-b border-[#e6d8e1] dark:border-zinc-700/80">
+              <div className="flex gap-1.5 overflow-x-auto py-0 no-scrollbar">
                 {/* Add Story Card — 128×260 */}
                 {(() => {
                   // Derive own story group from already-fetched stories
@@ -342,7 +342,7 @@ const posts = orderedPostIds.map(id => postsById[id]);
                           ? navigate(`/stories/${user?.user_id || user?.id}`, { state: { userStoryGroup: myStoryGroup } })
                           : navigate('/afterglow/create')
                       }
-                      className="flex-shrink-0 w-[128px] h-[260px] bg-white dark:bg-zinc-900 rounded-l-none rounded-r-xl md:rounded-xl shadow-lg cursor-pointer group relative overflow-hidden transition-all hover:brightness-95 active:scale-[0.98] border border-l-0 md:border-l border-black/5 dark:border-white/10"
+                      className="flex-shrink-0 w-[128px] h-[260px] bg-white dark:bg-zinc-900 rounded-xl shadow-lg cursor-pointer group relative overflow-hidden transition-all hover:brightness-95 active:scale-[0.98] border border-black/5 dark:border-white/10"
                     >
                       <div className="h-[196px] w-full overflow-hidden relative">
                         <img

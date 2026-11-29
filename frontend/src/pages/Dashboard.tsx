@@ -319,8 +319,8 @@ const posts = orderedPostIds.map(id => postsById[id]);
           </div>
         </div>
             {/* STORIES - GENIUS RING & BADGE IMPLEMENTATION (Requirement) */}
-            <div className="animate-fade-in">
-              <div className="flex gap-1.5 overflow-x-auto py-0 no-scrollbar">
+            <div className="animate-fade-in -mx-4 md:mx-0 w-[calc(100%+2rem)] md:w-auto pb-1.5 border-b border-[#e6d8e1]/80 dark:border-zinc-700/70">
+              <div className="flex gap-1.5 overflow-x-auto py-0 pr-4 md:pr-0 no-scrollbar">
                 {/* Add Story Card — 128×260 */}
                 {(() => {
                   // Derive own story group from already-fetched stories
@@ -342,7 +342,7 @@ const posts = orderedPostIds.map(id => postsById[id]);
                           ? navigate(`/stories/${user?.user_id || user?.id}`, { state: { userStoryGroup: myStoryGroup } })
                           : navigate('/afterglow/create')
                       }
-                      className="flex-shrink-0 w-[128px] h-[260px] bg-white dark:bg-zinc-900 rounded-xl shadow-lg cursor-pointer group relative overflow-hidden transition-all hover:brightness-95 active:scale-[0.98] border border-black/5 dark:border-white/10"
+                      className="flex-shrink-0 w-[128px] h-[260px] bg-white dark:bg-zinc-900 rounded-l-none rounded-r-xl md:rounded-xl shadow-lg cursor-pointer group relative overflow-hidden transition-all hover:brightness-95 active:scale-[0.98] border border-l-0 md:border-l border-black/5 dark:border-white/10"
                     >
                       <div className="h-[196px] w-full overflow-hidden relative">
                         <img

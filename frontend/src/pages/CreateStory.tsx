@@ -1793,64 +1793,6 @@ export default function CreateStory() {
               </motion.div>
           )}
 
-          {/* Drafts sheet â€” resumes a saved editor session */}
-          <AnimatePresence>
-              {showDraftsSheet && (
-                  <motion.div
-                      key="drafts-sheet"
-                      initial={{ y: '100%' }}
-                      animate={{ y: 0 }}
-                      exit={{ y: '100%' }}
-                      transition={{ type: 'spring', bounce: 0, duration: 0.4 }}
-                      className="absolute inset-x-0 bottom-0 top-16 z-[650] bg-[#fdf8fa] dark:bg-zinc-800 rounded-t-[40px] px-6 pt-6 pb-10 flex flex-col"
-                      role="dialog"
-                      aria-label="Story drafts"
-                  >
-                      <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-[#e6d8e1] dark:bg-zinc-700" />
-                      <div className="flex items-center justify-between mb-6">
-                          <h2 className="text-lg font-bold text-[#18181b] dark:text-zinc-100">Drafts</h2>
-                          <button onClick={() => setShowDraftsSheet(false)} aria-label="Close drafts" className="w-10 h-10 rounded-full bg-[#f0e5ec] dark:bg-zinc-700 flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-[#ede3e9] dark:hover:bg-zinc-600 transition-colors"><X size={20} /></button>
-                      </div>
-                      <div className="flex-1 overflow-y-auto no-scrollbar">
-                          {draftRecords.length === 0 ? (
-                              <p className="text-center text-sm text-slate-600 dark:text-zinc-300 mt-16">
-                                  No drafts yet â€” compose a story, then tap â€œSave draftâ€.
-                              </p>
-                          ) : (
-                              <div className="flex flex-col gap-3">
-                                  {draftRecords.map((draft) => (
-                                      <div key={draft.draft_id} className="flex items-center gap-3 p-3 rounded-2xl bg-[#f6eef3] dark:bg-zinc-900">
-                                          <div className="w-12 h-12 rounded-2xl bg-[#f0e5ec] dark:bg-zinc-700 flex items-center justify-center shrink-0">
-                                              <Film size={20} className="text-[#ff1493]" />
-                                          </div>
-                                          <div className="flex-1 min-w-0">
-                                              <p className="text-sm font-semibold text-[#18181b] dark:text-zinc-100 truncate">{draft.title || 'Story draft'}</p>
-                                              <p className="text-xs text-slate-600 dark:text-zinc-300">
-                                                  {(draft.metadata?.pages?.length ?? 0)} page(s) Â· {new Date(draft.updated_at).toLocaleDateString()}
-                                              </p>
-                                          </div>
-                                          <button
-                                              onClick={() => handleResumeDraft(draft.draft_id)}
-                                              className="h-10 px-5 rounded-full bg-[#ff1493] hover:bg-[#ff2d87] text-white text-sm font-semibold active:scale-95 transition-all"
-                                          >
-                                              Resume
-                                          </button>
-                                          <button
-                                              onClick={() => handleDeleteDraft(draft.draft_id)}
-                                              aria-label={`Delete draft ${draft.title || ''}`}
-                                              className="w-10 h-10 rounded-full bg-[#f0e5ec] dark:bg-zinc-700 flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-[#ede3e9] dark:hover:bg-zinc-600 transition-colors"
-                                          >
-                                              <X size={16} />
-                                          </button>
-                                      </div>
-                                  ))}
-                              </div>
-                          )}
-                      </div>
-                  </motion.div>
-              )}
-          </AnimatePresence>
-
           {/* 2. TEXT STORY PHASE */}
           {phase === 'text_story' && (
               <motion.div key="text_story" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-[500] flex flex-col" style={{ background: PALETTES[activePalette].bg }}>
@@ -2601,6 +2543,65 @@ export default function CreateStory() {
 
           {phase === 'template_picker' && (
               <motion.div key="templates" initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} className="absolute inset-0 bg-[#f8e7ed] dark:bg-zinc-900 text-[#18181b] dark:text-zinc-100 z-[300] flex flex-col"><div className="p-4 md:p-6 flex items-center justify-between bg-[#f8e7ed] dark:bg-zinc-900 sticky top-0 z-10 border-b border-[#ede3e9] dark:border-zinc-900"><button onClick={() => setPhase('entry')} className="p-2 -ml-2 rounded-full text-slate-600 dark:text-zinc-300 hover:bg-[#ede3e9] dark:hover:bg-zinc-700 transition-colors"><ChevronLeft size={28} strokeWidth={2} /></button><h2 className="text-lg font-bold text-[#18181b] dark:text-zinc-100">Templates</h2><button onClick={() => setPhase('camera')} className="w-11 h-11 bg-[#ff1493] hover:bg-[#ff2d87] text-white rounded-full flex items-center justify-center shadow-sm active:scale-90 transition-colors"><Plus size={22} strokeWidth={2.5} /></button></div><div className="flex-1 overflow-y-auto no-scrollbar pb-20"><div className="p-4 md:p-6"><h3 className="text-sm font-semibold text-slate-600 dark:text-zinc-300 mb-4 px-1">Essential stickers</h3><div className="grid grid-cols-2 gap-3"><button onClick={() => handleTemplateSelect({ prompt: 'Ask me anything', count: '5k' })} className="template-mini-card bg-[#fdf8fa] dark:bg-zinc-800 border border-[#e6d8e1] dark:border-zinc-700 text-[#ff1493]"><Smile size={24} /><span>Add yours</span></button><button onClick={() => setShowStickerPicker(true)} className="template-mini-card bg-[#fdf8fa] dark:bg-zinc-800 border border-[#e6d8e1] dark:border-zinc-700 text-[#ff1493]"><Sparkles size={24} /><span>Stickers</span></button></div></div><div className="p-4 md:p-6 bg-[#f6eef3] dark:bg-zinc-900"><h3 className="text-sm font-semibold text-slate-600 dark:text-zinc-300 mb-4 px-1 flex items-center gap-2"><TrendingUp size={16} /> Trending prompts</h3><div className="flex flex-col gap-4">{TEMPLATE_PROMPTS.map(p => (<button key={p.id} onClick={() => handleTemplateSelect(p)} className="w-full bg-[#fdf8fa] dark:bg-zinc-800 p-6 rounded-3xl border border-[#e6d8e1] dark:border-zinc-700 hover:border-[#ff1493] active:scale-[0.98] transition-colors flex flex-col items-center text-center"><p className="text-lg font-semibold mb-4 text-[#18181b] dark:text-zinc-100 leading-tight">{p.prompt}</p><div className="px-4 py-1.5 bg-[#f0e5ec] dark:bg-zinc-700 rounded-full"><span className="text-xs font-semibold text-[#ff1493]">Add yours</span></div></button>))}</div></div></div></motion.div>
+          )}
+      </AnimatePresence>
+
+
+      {/* Drafts sheet â€” resumes a saved editor session */}
+      <AnimatePresence>
+          {showDraftsSheet && (
+              <motion.div
+                  key="drafts-sheet"
+                  initial={{ y: '100%' }}
+                  animate={{ y: 0 }}
+                  exit={{ y: '100%' }}
+                  transition={{ type: 'spring', bounce: 0, duration: 0.4 }}
+                  className="absolute inset-x-0 bottom-0 top-16 z-[650] bg-[#fdf8fa] dark:bg-zinc-800 rounded-t-[40px] px-6 pt-6 pb-10 flex flex-col"
+                  role="dialog"
+                  aria-label="Story drafts"
+              >
+                  <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-[#e6d8e1] dark:bg-zinc-700" />
+                  <div className="flex items-center justify-between mb-6">
+                      <h2 className="text-lg font-bold text-[#18181b] dark:text-zinc-100">Drafts</h2>
+                      <button onClick={() => setShowDraftsSheet(false)} aria-label="Close drafts" className="w-10 h-10 rounded-full bg-[#f0e5ec] dark:bg-zinc-700 flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-[#ede3e9] dark:hover:bg-zinc-600 transition-colors"><X size={20} /></button>
+                  </div>
+                  <div className="flex-1 overflow-y-auto no-scrollbar">
+                      {draftRecords.length === 0 ? (
+                          <p className="text-center text-sm text-slate-600 dark:text-zinc-300 mt-16">
+                              No drafts yet â€” compose a story, then tap â€œSave draftâ€.
+                          </p>
+                      ) : (
+                          <div className="flex flex-col gap-3">
+                              {draftRecords.map((draft) => (
+                                  <div key={draft.draft_id} className="flex items-center gap-3 p-3 rounded-2xl bg-[#f6eef3] dark:bg-zinc-900">
+                                      <div className="w-12 h-12 rounded-2xl bg-[#f0e5ec] dark:bg-zinc-700 flex items-center justify-center shrink-0">
+                                          <Film size={20} className="text-[#ff1493]" />
+                                      </div>
+                                      <div className="flex-1 min-w-0">
+                                          <p className="text-sm font-semibold text-[#18181b] dark:text-zinc-100 truncate">{draft.title || 'Story draft'}</p>
+                                          <p className="text-xs text-slate-600 dark:text-zinc-300">
+                                              {(draft.metadata?.pages?.length ?? 0)} page(s) Â· {new Date(draft.updated_at).toLocaleDateString()}
+                                          </p>
+                                      </div>
+                                      <button
+                                          onClick={() => handleResumeDraft(draft.draft_id)}
+                                          className="h-10 px-5 rounded-full bg-[#ff1493] hover:bg-[#ff2d87] text-white text-sm font-semibold active:scale-95 transition-all"
+                                      >
+                                          Resume
+                                      </button>
+                                      <button
+                                          onClick={() => handleDeleteDraft(draft.draft_id)}
+                                          aria-label={`Delete draft ${draft.title || ''}`}
+                                          className="w-10 h-10 rounded-full bg-[#f0e5ec] dark:bg-zinc-700 flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-[#ede3e9] dark:hover:bg-zinc-600 transition-colors"
+                                      >
+                                          <X size={16} />
+                                      </button>
+                                  </div>
+                              ))}
+                          </div>
+                      )}
+                  </div>
+              </motion.div>
           )}
       </AnimatePresence>
 

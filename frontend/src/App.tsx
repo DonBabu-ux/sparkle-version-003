@@ -63,6 +63,7 @@ import { clearAdminSession } from './api/api';
 const StorageIntelligencePanel = lazyWithRetry(() => import('./pages/StorageIntelligencePanel'));
 const PostDetail = lazyWithRetry(() => import('./pages/PostDetail'));
 const StoryViewer = lazyWithRetry(() => import('./pages/StoryViewer'));
+const StoryViewerPreview = lazyWithRetry(() => import('./pages/StoryViewerPreview'));
 const GroupDetail = lazyWithRetry(() => import('./pages/GroupDetail'));
 const CreateGroup = lazyWithRetry(() => import('./pages/CreateGroup'));
 const GroupAdmin = lazyWithRetry(() => import('./pages/GroupAdmin'));
@@ -578,6 +579,7 @@ function App() {
                     <Route path="/messages/:targetId" element={isAuthenticated ? <Messages /> : <Navigate to="/login" />} />
                     <Route path="/messages/settings" element={isAuthenticated ? <MessagesSettings /> : <Navigate to="/login" />} />
                     <Route path="/stories/:userId" element={isAuthenticated ? <StoryViewer /> : <Navigate to="/login" />} />
+                    <Route path="/story-preview" element={<StoryViewerPreview />} />
 
 
                     {/* ── Phase 2: Social & Community ── */}

@@ -69,15 +69,22 @@ interface UserStoryGroup {
   stories: Story[];
 }
 
-export default function StoryViewer() {
+export interface StoryViewerPreviewData {
+  group: UserStoryGroup;
+  viewers: any[];
+  isOwner: boolean;
+  comments?: any[];
+}
+
+export default function StoryViewer({ previewData }: { previewData?: StoryViewerPreviewData } = {}) {
   const { userId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
   const { user: currentUser } = useUserStore();
 
-  // Pre-populate from Router state or in-memory cache for instant open
+  // Pre-populate from previewData, Router state, or in-memory cache for instant open
   const preloaded: UserStoryGroup | null =
-    location.state?.userStoryGroup ?? storyCache.get(userId || '') ?? null;
+    previewData?.group ?? location.state?.userStoryGroup ?? storyCache.get(userId || '') ?? null;
   
   const [userStories, setUserStories] = useState<UserStoryGroup | null>(preloaded);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -121,7 +128,9 @@ export default function StoryViewer() {
   // Owner detection: setUser replacements (profile/avatar edits) may keep only `id`,
   // so fall back like chatStore does. Declared before the viewers derived state.
   const myId = currentUser?.user_id || currentUser?.id;
-  const isOwner = !!myId && !!userStories && String(myId) === String(userStories.user_id);
+  const isOwner = previewData
+    ? previewData.isOwner
+    : !!myId && !!userStories && String(myId) === String(userStories.user_id);
   
   // Sheet & Modal States
   const [showViewersSheet, setShowViewersSheet] = useState(false);
@@ -219,6 +228,11 @@ export default function StoryViewer() {
   }, [userId, preloadedGroup]);
 
   useEffect(() => {
+    if (previewData) {
+      setUserStories(previewData.group);
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     const fetchStories = async () => {
       const userGroup = await loadActiveStories();
@@ -255,7 +269,7 @@ export default function StoryViewer() {
     };
     fetchStories();
     return () => { cancelled = true; };
-  }, [userId, navigate, preloadedGroup, loadActiveStories]);
+  }, [userId, navigate, preloadedGroup, loadActiveStories, previewData]);
 
   useEffect(() => {
     // Owners always track the visible story (inline view stack follows it);
@@ -264,6 +278,10 @@ export default function StoryViewer() {
   }, [showViewersSheet, currentIndex, isOwner]);
 
   useEffect(() => {
+    if (previewData) {
+      setStoryComments(previewData.comments ?? []);
+      return;
+    }
     if (userStories?.stories[currentIndex]) {
         const currentId = userStories.stories[currentIndex].story_id;
         // Owners never mark their own stories as viewed — otherwise you appear
@@ -276,7 +294,7 @@ export default function StoryViewer() {
            .then(res => setStoryComments(res.data))
            .catch(() => setStoryComments([]));
     }
-  }, [currentIndex, userStories, isOwner]);
+  }, [currentIndex, userStories, isOwner, previewData]);
 
   useEffect(() => {
     if (storyComments.length === 0) return;
@@ -300,6 +318,10 @@ export default function StoryViewer() {
   }, [storyComments, currentIndex, userStories, isOwner]);
 
   useEffect(() => {
+    if (previewData) {
+      setViewers(previewData.viewers);
+      return;
+    }
     // Owners: keep viewers loaded for the current story so the inline
     // "View Activity" avatar stack is populated without opening the sheet.
     // Non-owners only need them when the sheet is open.
@@ -308,7 +330,7 @@ export default function StoryViewer() {
            .then(res => setViewers(Array.isArray(res.data) ? res.data : []))
            .catch(() => setViewers([]));
     }
-  }, [showViewersSheet, viewerIndex, userStories, isOwner]);
+  }, [showViewersSheet, viewerIndex, userStories, isOwner, previewData]);
 
   useEffect(() => {
     if (showShareModal) {
@@ -527,6 +549,17 @@ export default function StoryViewer() {
 
   const handleLike = async (e?: any) => {
     if (e && e.clientX) emitHeart(e.clientX, e.clientY, 'v');
+    if (previewData && userStories) {
+      const nextLiked = !currentStory.is_liked;
+      const updatedStories = [...userStories.stories];
+      updatedStories[currentIndex] = {
+        ...currentStory,
+        is_liked: nextLiked,
+        like_count: nextLiked ? (currentStory.like_count || 0) + 1 : Math.max(0, (currentStory.like_count || 1) - 1),
+      };
+      setUserStories({ ...userStories, stories: updatedStories });
+      return;
+    }
     try {
       const res = await api.post(`/stories/${currentStory.story_id}/like`);
       const updatedStories = [...userStories.stories];
@@ -536,6 +569,15 @@ export default function StoryViewer() {
   };
 
   const handlePostComment = async (text: string) => {
+    if (previewData) {
+      setStoryComments((prev) => [
+        ...prev,
+        { id: `preview-${Date.now()}`, username: 'you', text, created_at: new Date().toISOString() },
+      ]);
+      setShowCommentModal(false);
+      setReplyText('');
+      return;
+    }
     try {
       await api.post(`/stories/${currentStory.story_id}/comments`, { text });
       const commentsRes = await api.get(`/stories/${currentStory.story_id}/comments`);
@@ -670,6 +712,13 @@ export default function StoryViewer() {
 
   const handleSendStoryMessage = async (text: string) => {
     if (!text.trim()) return;
+    if (previewData) {
+      setReplyText('');
+      setReplySent(true);
+      showSuccess(`Preview: sent "${text}"`);
+      setTimeout(() => setReplySent(false), 2000);
+      return;
+    }
     try {
       await api.post('/messages/send', {
         partnerId: userStories.user_id,

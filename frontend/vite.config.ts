@@ -20,9 +20,15 @@ export default defineConfig({
         enabled: false
       },
       workbox: {
-        // Main bundle is ~5.2 MB; must exceed it or `vite build` fails and
-        // the app shell never reaches precache (broke Android sync too).
-        maximumFileSizeToCacheInBytes: 7500000,
+        // Only the app shell and shared vendor chunks should be precached.
+        // Route-level chunks (Moments ~700 kB, Messages ~685 kB, the moments
+        // showcase ~916 kB) are visited far less often than the shell and were
+        // being pulled down in the background on top of it — 8.1 MB of precache
+        // before the user had asked for a single one. Oversized route chunks are
+        // skipped here and fetched on demand at navigation time instead.
+        maximumFileSizeToCacheInBytes: 500000,
+        // Decorative wallpapers are large and not needed for a usable shell.
+        globIgnores: ['**/chat_wallpaper*.png', '**/no-profile.png'],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp}'],
         runtimeCaching: [
           {
@@ -112,8 +118,15 @@ export default defineConfig({
         target: 'http://127.0.0.1:3000',
         changeOrigin: true,
         secure: false,
-        proxyTimeout: 10000,
-        timeout: 10000,
+        // The backend's database is remote: measured round-trips are 1-8s with
+        // spikes past 10s, so the old 10s limit was killing in-flight responses
+        // and the browser saw them as ERR_EMPTY_RESPONSE (confirmed on
+        // /api/security/alerts/unacknowledged and /api/security/available-factors,
+        // which failed at 10.0-10.02s, exactly this limit). 30s tolerates a slow
+        // query; the error handler below still answers fast when the backend is
+        // genuinely down.
+        proxyTimeout: 30000,
+        timeout: 30000,
         configure: (proxy) => {
           proxy.on('error', (err, _req, res) => {
             console.warn('[Vite Proxy] Backend not ready:', err.message);

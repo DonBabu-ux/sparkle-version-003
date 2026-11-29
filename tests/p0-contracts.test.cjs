@@ -214,12 +214,31 @@ test('confessions hide author identity from public APIs', () => {
     assert.match(controller, /Confession\.findById\(req\.params\.id\)/);
 });
 
-test('login/session tokens are rotated and revoked on logout', () => {
+test('a signed-in session survives token renewal, and only logout ends it', () => {
     const service = read('backend/services/auth.service.js');
-    assert.match(service, /expiresIn: '15m'/);
-    assert.match(service, /expiresAt\.setDate\(expiresAt\.getDate\(\) \+ 30\)/);
-    assert.match(service, /DELETE FROM refresh_tokens WHERE token = \?/);
-    assert.match(service, /account_status/);
+    // The short access token stays short: it bounds the damage if one leaks.
+    assert.match(service, /ACCESS_TOKEN_TTL: '15m'/);
+    // The refresh token is long-lived so an account stays signed in for months.
+    assert.match(service, /REFRESH_TOKEN_TTL_DAYS: 180/);
+
+    // Renewal must NOT kill the refresh token it was handed. Rotation used to
+    // DELETE the presented token, which made any stale copy (a second tab, or a
+    // page that navigated before the rotated token was persisted) fatal and
+    // logged the user out. Assert on the refresh method body specifically so the
+    // prohibition cannot be satisfied by an unrelated DELETE elsewhere in the file.
+    const refreshMethod = service.slice(
+        service.indexOf('async refreshAccessToken'),
+        service.indexOf('async trackLoginActivity'),
+    );
+    assert.match(refreshMethod, /return \{ accessToken, refreshToken: oldRefreshToken \}/);
+    assert.doesNotMatch(refreshMethod, /DELETE FROM refresh_tokens/);
+    // Renewing slides the window, so an actively-used session never hits the ceiling.
+    assert.match(refreshMethod, /UPDATE refresh_tokens SET expires_at = \?/);
+    // A terminated account can never renew back in.
+    assert.match(refreshMethod, /account_status/);
+
+    // Logout is the terminal event: every token for the user is revoked, not just
+    // the one presented, so a stale device cannot renew into an ended session.
     const controller = read('backend/controllers/auth.controller.js');
     assert.match(controller, /DELETE FROM refresh_tokens WHERE user_id = \?/);
     assert.match(controller, /httpOnly: true/);
@@ -227,6 +246,11 @@ test('login/session tokens are rotated and revoked on logout', () => {
     const page = read('frontend/src/api/api.ts');
     assert.match(page, /useUserStore\.getState\(\)\.token/);
     assert.match(page, /localStorage\.getItem\('sparkle_device_id'\)/);
+
+    // Renewal happens ahead of expiry, not after a 401 has already been served.
+    const keepAlive = read('frontend/src/hooks/useSessionKeepAlive.ts');
+    assert.match(keepAlive, /visibilitychange/);
+    assert.match(keepAlive, /ensureFreshAccessToken/);
 });
 
 test('wallet deposit verification is owner-scoped and uses safe-integer minor units', () => {

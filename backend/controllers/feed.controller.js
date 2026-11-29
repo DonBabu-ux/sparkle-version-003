@@ -501,6 +501,7 @@ const getStories = async (req, res) => {
                 is_liked: parseInt(s.is_liked) === 1,
                 is_viewed: parseInt(s.is_viewed) === 1,
                 comments_enabled: s.comments_enabled === null || s.comments_enabled === undefined ? 1 : !!s.comments_enabled,
+                audience: s.audience || 'public',
                 // Rich media metadata for premium card display
                 thumbnail_url: getSafeMediaUrl(s.thumbnail_url),
                 width: s.width || null,
@@ -532,6 +533,7 @@ const getStories = async (req, res) => {
         for (const g of groups) {
             g.unviewed_count = g.stories.filter(st => !st.is_viewed).length;
             g.is_fully_viewed = g.unviewed_count === 0;
+            g.has_close_friends = g.stories.some(st => st.audience === 'close_friends');
         }
 
         // BATCH 3: this key was only ever read — write it now (60s TTL) so the

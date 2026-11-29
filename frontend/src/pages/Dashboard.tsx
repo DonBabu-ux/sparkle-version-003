@@ -19,10 +19,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import type { User } from '../types/user';
 import { getAvatarUrl } from '../utils/imageUtils';
 import { useUploadStore } from '../store/uploadStore';
-import { CloudUpload, RefreshCw, X as XIcon } from 'lucide-react';
+import { CloudUpload, RefreshCw, X as XIcon, User as UserIcon, VolumeX, Ban } from 'lucide-react';
 import { useUploadNotificationStore } from '../components/notifications/UploadNotificationCenter';
 import { logger } from '../utils/logger';
-import { showError } from '../utils/toast';
+import { showError, showSuccess } from '../utils/toast';
 import { validateFiles } from '../utils/fileValidation';
 
 interface StoryItem {
@@ -33,6 +33,7 @@ interface StoryItem {
   duration?: number | null;
   caption?: string;
   created_at?: string;
+  audience?: string;
 }
 
 interface StoryGroup {
@@ -42,6 +43,7 @@ interface StoryGroup {
   avatar_url?: string;
   is_fully_viewed?: boolean;
   unviewed_count?: number;
+  has_close_friends?: boolean;
   stories: StoryItem[];
 }
 
@@ -119,6 +121,8 @@ const posts = orderedPostIds.map(id => postsById[id]);
   const [ , setLoadingMore ] = useState(false);
   const [ , setHasMore ] = useState(true);
   const [ , setHiddenPostIds ] = useState<string[]>([]);
+  const [storyContextMenu, setStoryContextMenu] = useState<StoryGroup | null>(null);
+  const storyLongPressTimer = useRef<any>(null);
   const offsetRef = useRef<number>(0);
   const lastSyncTime = useRef<number>(Date.now());
   const isInitialMount = useRef(true);
@@ -353,11 +357,11 @@ const posts = orderedPostIds.map(id => postsById[id]);
                         />
                         {/* Story ring overlay if own story exists */}
                         {myStoryGroup && (
-                          <div className="absolute inset-0 border-[3px] border-purple-500 rounded-t-xl pointer-events-none shadow-[0_0_12px_rgba(168,85,247,0.5)]" />
+                          <div className="absolute inset-0 border-[3px] border-[#ff1493] rounded-t-xl pointer-events-none shadow-[0_0_12px_rgba(255,20,147,0.5)]" />
                         )}
                       </div>
                       <div className="h-[64px] w-full flex flex-col items-center justify-end pb-3.5 relative bg-white dark:bg-zinc-800">
-                        <div className={`absolute top-[-20px] w-10 h-10 ${myStoryGroup ? 'bg-purple-500' : 'bg-primary'} rounded-full border-4 border-white dark:border-[#27272a] flex items-center justify-center text-white shadow-xl z-10`}>
+                        <div className={`absolute top-[-20px] w-10 h-10 ${myStoryGroup ? 'bg-[#ff1493]' : 'bg-[#ff1493]'} rounded-full border-4 border-white dark:border-[#27272a] flex items-center justify-center text-white shadow-xl z-10`}>
                           <Plus size={24} strokeWidth={4} />
                         </div>
                         <span className="text-[11px] font-black uppercase tracking-widest text-[#18181b] dark:text-white">
@@ -482,7 +486,32 @@ const posts = orderedPostIds.map(id => postsById[id]);
                       return (
                         <div
                           key={group.user_id}
-                          onClick={() => navigate(`/stories/${group.user_id}`, { state: { userStoryGroup: group } })}
+                          onClick={() => {
+                            if (storyLongPressTimer.current === null) return;
+                            navigate(`/stories/${group.user_id}`, { state: { userStoryGroup: group } });
+                          }}
+                          onMouseDown={() => {
+                            storyLongPressTimer.current = setTimeout(() => {
+                              storyLongPressTimer.current = null;
+                              setStoryContextMenu(group);
+                            }, 500);
+                          }}
+                          onMouseUp={() => {
+                            if (storyLongPressTimer.current) {
+                              clearTimeout(storyLongPressTimer.current);
+                            }
+                          }}
+                          onTouchStart={() => {
+                            storyLongPressTimer.current = setTimeout(() => {
+                              storyLongPressTimer.current = null;
+                              setStoryContextMenu(group);
+                            }, 500);
+                          }}
+                          onTouchEnd={() => {
+                            if (storyLongPressTimer.current) {
+                              clearTimeout(storyLongPressTimer.current);
+                            }
+                          }}
                           className="flex-shrink-0 w-[128px] h-[260px] rounded-xl shadow-lg cursor-pointer relative overflow-hidden group transition-all hover:brightness-90 active:scale-[0.98]"
                         >
                           {/* Background preview — thumbnail → media_url → placeholder */}
@@ -526,16 +555,20 @@ const posts = orderedPostIds.map(id => postsById[id]);
                             }}
                           >
                             <div className="w-10 h-10 rounded-full relative cursor-pointer">
-                              {/* Gradient ring */}
+                              {/* Clean story ring: Close friends green / Unviewed pink / Viewed grey */}
                               <div
-                                className={`absolute inset-[-3px] rounded-full p-[2.5px] shadow-md ${
-                                  unviewed > 0 ? 'story-ring-unviewed' : 'story-ring-viewed'
+                                className={`absolute inset-[-3px] rounded-full p-[2.5px] shadow-sm ${
+                                  group.has_close_friends
+                                    ? 'story-ring-close-friends shadow-[0_0_8px_rgba(16,185,129,0.5)]'
+                                    : unviewed > 0
+                                    ? 'story-ring-unviewed shadow-[0_0_8px_rgba(255,20,147,0.5)]'
+                                    : 'story-ring-viewed'
                                 }`}
                               >
                                 <div className="w-full h-full rounded-full bg-transparent" />
                               </div>
-                              {/* White border separator */}
-                              <div className="absolute inset-[-1px] rounded-full border-2 border-white shadow-sm" />
+                              {/* Border separator */}
+                              <div className="absolute inset-[-1px] rounded-full border-2 border-white dark:border-zinc-900 shadow-sm" />
                               {/* Avatar image */}
                               <img
                                 src={getAvatarUrl(group.avatar_url, group.username)}
@@ -547,7 +580,9 @@ const posts = orderedPostIds.map(id => postsById[id]);
                                 <motion.div
                                   initial={{ scale: 0 }}
                                   animate={{ scale: 1 }}
-                                  className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 bg-primary text-white text-[10px] font-black rounded-full border-2 border-white dark:border-black flex items-center justify-center shadow-lg z-20"
+                                  className={`absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 ${
+                                    group.has_close_friends ? 'bg-emerald-500' : 'bg-[#ff1493]'
+                                  } text-white text-[10px] font-black rounded-full border-2 border-white dark:border-black flex items-center justify-center shadow-lg z-20`}
                                 >
                                   {unviewed}
                                 </motion.div>
@@ -740,6 +775,82 @@ const posts = orderedPostIds.map(id => postsById[id]);
           </aside>
         </div>
       </main>
+
+      {/* Story Contextual Long-press Sheet */}
+      <AnimatePresence>
+        {storyContextMenu && (
+          <div
+            className="fixed inset-0 z-[600] flex items-end justify-center bg-black/60 backdrop-blur-sm"
+            onClick={() => setStoryContextMenu(null)}
+          >
+            <motion.div
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ type: 'spring', damping: 28, stiffness: 300 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg bg-[#141418] border-t border-white/10 rounded-t-[28px] p-6 pb-8 shadow-2xl flex flex-col gap-4 text-white"
+            >
+              <div className="w-10 h-1 bg-white/20 rounded-full mx-auto" />
+              
+              <div className="flex items-center gap-3.5 pb-3 border-b border-white/10">
+                <img
+                  src={getAvatarUrl(storyContextMenu.avatar_url, storyContextMenu.username)}
+                  className="w-12 h-12 rounded-full object-cover border border-white/15"
+                  alt=""
+                />
+                <div className="flex-1 min-w-0">
+                  <h4 className="text-sm font-bold truncate text-white">
+                    {storyContextMenu.user_name || storyContextMenu.username}
+                  </h4>
+                  <p className="text-xs text-zinc-400 truncate">@{storyContextMenu.username}</p>
+                </div>
+                <button
+                  onClick={() => setStoryContextMenu(null)}
+                  className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white"
+                >
+                  <XIcon size={18} />
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <button
+                  onClick={() => {
+                    const u = storyContextMenu.username;
+                    setStoryContextMenu(null);
+                    navigate(`/profile/${u}`);
+                  }}
+                  className="w-full h-12 px-4 rounded-2xl bg-white/5 hover:bg-white/10 flex items-center gap-3 text-sm font-semibold text-white transition-all active:scale-[0.98]"
+                >
+                  <UserIcon size={18} className="text-[#ff1493]" />
+                  <span>View profile</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    const targetId = storyContextMenu.user_id;
+                    const uname = storyContextMenu.username;
+                    setStoryContextMenu(null);
+                    setStories(prev => prev.filter(g => g.user_id !== targetId));
+                    showSuccess(`Muted @${uname}'s stories`);
+                  }}
+                  className="w-full h-12 px-4 rounded-2xl bg-white/5 hover:bg-white/10 flex items-center gap-3 text-sm font-semibold text-zinc-300 transition-all active:scale-[0.98]"
+                >
+                  <VolumeX size={18} className="text-zinc-400" />
+                  <span>Mute stories</span>
+                </button>
+              </div>
+
+              <button
+                onClick={() => setStoryContextMenu(null)}
+                className="w-full h-11 rounded-2xl bg-white/5 text-zinc-400 hover:text-white text-xs font-semibold transition-all mt-1"
+              >
+                Cancel
+              </button>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       <style>{`
         .no-scrollbar::-webkit-scrollbar { display: none; }

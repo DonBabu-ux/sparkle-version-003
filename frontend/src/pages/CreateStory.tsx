@@ -245,7 +245,14 @@ export default function CreateStory() {
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [deviceMedia, setDeviceMedia] = useState<DeviceMediaItem[]>(sessionDeviceMediaCache);
+  const [galleryFilterTab, setGalleryFilterTab] = useState<'all' | 'photos' | 'videos'>('all');
   const deviceFilesInputRef = useRef<HTMLInputElement>(null);
+
+  const displayedMedia = useMemo(() => {
+    if (galleryFilterTab === 'photos') return deviceMedia.filter((m) => !m.isVideo);
+    if (galleryFilterTab === 'videos') return deviceMedia.filter((m) => m.isVideo);
+    return deviceMedia;
+  }, [deviceMedia, galleryFilterTab]);
 
   // â”€â”€ Device gallery (MediaStore) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   // The grid is filled from the phone's own media library: no "Load media"
@@ -1604,12 +1611,33 @@ export default function CreateStory() {
                               </button>
                           </div>
                       )}
+                      {/* Filter Tabs: All / Photos / Videos */}
+                      <div className="flex items-center gap-2 mb-4 overflow-x-auto no-scrollbar">
+                        {[
+                          { id: 'all', label: 'All' },
+                          { id: 'photos', label: 'Photos' },
+                          { id: 'videos', label: 'Videos' },
+                        ].map((tab) => (
+                          <button
+                            key={tab.id}
+                            onClick={() => setGalleryFilterTab(tab.id as any)}
+                            className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all ${
+                              galleryFilterTab === tab.id
+                                ? 'bg-[#ff1493] text-white shadow-md'
+                                : 'bg-[#f0e5ec] dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-[#ede3e9] dark:hover:bg-zinc-700'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+
                       <div className="grid grid-cols-3 gap-3">
                           <button onClick={() => { setPhase('camera'); setMode('story'); }} className="row-span-2 col-span-1 rounded-3xl bg-[#fdf8fa] dark:bg-zinc-800 flex flex-col items-center justify-center gap-3 border-2 border-dashed border-[#e6d8e1] dark:border-zinc-700 hover:border-[#ff1493] transition-colors">
                               <Camera size={32} strokeWidth={2} className="text-[#ff1493]" />
                                <span className="text-sm font-semibold text-slate-600 dark:text-zinc-300">Camera</span>
                           </button>
-                          {/* Type mode â€” text-only stories, no media required */}
+                          {/* Type mode */}
                           <button
                               onClick={() => { setMode('story'); setPhase('text_story'); }}
                                className="rounded-3xl bg-[#fdf8fa] dark:bg-zinc-800 border border-[#e6d8e1] dark:border-zinc-700 flex flex-col items-center justify-center gap-3 aspect-square active:scale-95 transition-all shadow-sm hover:border-[#ff1493]"
@@ -1617,7 +1645,7 @@ export default function CreateStory() {
                                <Type size={28} strokeWidth={2} className="text-[#ff1493]" />
                                 <span className="text-sm font-semibold text-slate-600 dark:text-zinc-300">Type</span>
                            </button>
-                          {deviceMedia.map((item, i) => {
+                          {displayedMedia.map((item, i) => {
                               const key = mediaKeyOf(item, i);
                               const isPicked = pageIds.includes(key);
                               const pickOrder = pageIds.indexOf(key) + 1;
@@ -1708,36 +1736,56 @@ export default function CreateStory() {
                           </div>
                       )}
                   </div>
-                  {/* Multi-select action: opens the editor with one page per pick */}
+                  {/* Multi-select Selection Tray: previews + continue button */}
                   <AnimatePresence>
                       {pageIds.length > 0 && (
                           <motion.div
-                              initial={{ y: 60, opacity: 0 }}
+                              initial={{ y: 80, opacity: 0 }}
                               animate={{ y: 0, opacity: 1 }}
-                              exit={{ y: 60, opacity: 0 }}
-                              className="absolute bottom-8 left-0 right-0 px-6 z-10"
+                              exit={{ y: 80, opacity: 0 }}
+                              transition={{ type: 'spring', damping: 25, stiffness: 300 }}
+                              className="absolute bottom-6 left-0 right-0 px-4 z-20"
                           >
-                              <div className="flex items-center gap-3">
-                                  <button
-                                      onClick={() => setPageIds([])}
-                                      className="h-14 px-6 rounded-full bg-[#fdf8fa] dark:bg-zinc-800 border border-[#e6d8e1] dark:border-zinc-700 text-sm font-semibold text-[#18181b] dark:text-zinc-100 hover:bg-[#ede3e9] dark:hover:bg-zinc-700 active:scale-95 transition-colors"
-                                  >
-                                      Clear
-                                  </button>
-                                  <button
-                                      onClick={() => void confirmMultiSelection()}
-                                      disabled={resolvingMedia}
-                                      className="h-14 flex-1 bg-[#ff1493] hover:bg-[#ff2d87] disabled:opacity-70 text-white rounded-full text-sm font-semibold active:scale-95 transition-all shadow-lg flex items-center justify-center gap-2"
-                                  >
-                                      {resolvingMedia ? (
-                                          <Spinner size="small" color="#ffffff" />
-                                      ) : (
-                                          <>
-                                              <span>Next ({pageIds.length})</span>
-                                              <Layers size={18} strokeWidth={3} />
-                                          </>
-                                      )}
-                                  </button>
+                              <div className="p-3 bg-black/85 backdrop-blur-2xl border border-white/15 rounded-[28px] flex flex-col gap-2.5 shadow-2xl">
+                                  {/* Selected previews strip */}
+                                  <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 px-1">
+                                      {pageIds.map((key) => {
+                                          const item = deviceMedia.find((m, i) => mediaKeyOf(m, i) === key);
+                                          return (
+                                              <div key={key} className="relative w-12 h-16 rounded-xl overflow-hidden border border-white/20 shrink-0 bg-zinc-800">
+                                                  {item?.url && <img src={item.url} className="w-full h-full object-cover" alt="" />}
+                                                  <button
+                                                      onClick={(e) => { e.stopPropagation(); togglePageSelection(key); }}
+                                                      className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/75 text-white flex items-center justify-center text-[10px] font-bold"
+                                                  >
+                                                      ×
+                                                  </button>
+                                              </div>
+                                          );
+                                      })}
+                                  </div>
+                                  <div className="flex items-center gap-3">
+                                      <button
+                                          onClick={() => setPageIds([])}
+                                          className="h-12 px-5 rounded-full bg-white/10 text-xs font-semibold text-white/80 hover:bg-white/20 active:scale-95 transition-all"
+                                      >
+                                          Clear
+                                      </button>
+                                      <button
+                                          onClick={() => void confirmMultiSelection()}
+                                          disabled={resolvingMedia}
+                                          className="h-12 flex-1 bg-[#ff1493] hover:bg-[#ff2d87] disabled:opacity-70 text-white rounded-full text-xs font-bold active:scale-95 transition-all shadow-lg shadow-[#ff1493]/30 flex items-center justify-center gap-2"
+                                      >
+                                          {resolvingMedia ? (
+                                              <Spinner size="small" color="#ffffff" />
+                                          ) : (
+                                              <>
+                                                  <span>Continue ({pageIds.length})</span>
+                                                  <Layers size={16} strokeWidth={2.5} />
+                                              </>
+                                          )}
+                                      </button>
+                                  </div>
                               </div>
                           </motion.div>
                       )}

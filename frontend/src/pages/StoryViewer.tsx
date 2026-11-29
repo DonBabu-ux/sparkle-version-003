@@ -5,7 +5,7 @@ import { confirmDialog } from '../store/dialogStore';
 import { storyCache } from '../utils/storyCache';
 import { motion, AnimatePresence } from 'framer-motion';
 import api from '../api/api';
-import { X, Send, Heart, MessageCircle, MoreHorizontal, ChevronRight, Share2, User, Eye, Repeat, Search, Trash2, Link as LinkIcon, Download, Bookmark, MessageSquare, Archive, Settings, MessageCircleOff, UserMinus, Ban, EyeOff, Check, ChevronLeft, Music3, Volume2, VolumeX } from 'lucide-react';
+import { X, Send, Heart, MessageCircle, MoreHorizontal, ChevronRight, Share2, User, Eye, Repeat, Search, Trash2, Link as LinkIcon, Download, Bookmark, MessageSquare, Archive, Settings, MessageCircleOff, UserMinus, Ban, EyeOff, Check, ChevronLeft, Music3, Volume2, VolumeX, BarChart3 } from 'lucide-react';
 import StickerRenderer from '../components/stories/StickerRenderer';
 import '../store/storyStore';
 import { useUserStore } from '../store/userStore';
@@ -35,6 +35,7 @@ interface Story {
   media_type: string;
   caption?: string;
   background?: string;
+  audience?: 'public' | 'followers' | 'close_friends';
   music_info?: any;
   audio_url?: string;
   audio_source?: string;
@@ -151,12 +152,24 @@ export default function StoryViewer() {
     return !q || (c.username || '').toLowerCase().includes(q) || (c.name || '').toLowerCase().includes(q);
   });
   const [selectedMentions, setSelectedMentions] = useState<string[]>([]);
-  const [activeViewerTab, setActiveViewerTab] = useState<'views' | 'likes' | 'shares'>('views');
+  const [viewerSheetTab, setViewerSheetTab] = useState<'viewers' | 'insights'>('viewers');
+  const [activeViewerFilter, setActiveViewerFilter] = useState<'all' | 'views' | 'likes' | 'shares'>('all');
   const [storyComments, setStoryComments] = useState<any[]>([]);
   const [activeCommentIndex, setActiveCommentIndex] = useState(0);
 
   const longPressTimer = useRef<any>(null);
   const lastTap = useRef<number>(0);
+  const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const hasSwiped = useRef<boolean>(false);
+
+  const formatStoryTimeAgo = (dateStr?: string) => {
+    if (!dateStr) return 'just now';
+    const diff = Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000);
+    if (diff < 60) return 'just now';
+    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+    return `${Math.floor(diff / 86400)}d ago`;
+  };
 
   // First paint is served from the router state / story cache. Those values can
   // be stale (24h expiry, or an author hiding their story from this viewer), so
@@ -710,6 +723,7 @@ export default function StoryViewer() {
           onMouseLeave={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); if (isLongPressing) setIsLongPressing(false); }}
           onTouchStart={(e) => {
             const touch = e.touches[0];
+            touchStartRef.current = { x: touch.clientX, y: touch.clientY, time: Date.now() };
             const now = Date.now();
             if (now - lastTap.current < 300) {
               handleLike({ clientX: touch.clientX, clientY: touch.clientY } as any);
@@ -720,7 +734,32 @@ export default function StoryViewer() {
               longPressTimer.current = setTimeout(() => setIsLongPressing(true), 200);
             }
           }}
-          onTouchEnd={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); setIsLongPressing(false); }}
+          onTouchEnd={(e) => {
+            if (longPressTimer.current) clearTimeout(longPressTimer.current);
+            setIsLongPressing(false);
+
+            if (touchStartRef.current && e.changedTouches.length > 0) {
+              const touch = e.changedTouches[0];
+              const deltaX = touch.clientX - touchStartRef.current.x;
+              const deltaY = touch.clientY - touchStartRef.current.y;
+              const elapsed = Date.now() - touchStartRef.current.time;
+
+              // Smooth vertical swipe gesture (> 70px in under 600ms)
+              if (elapsed < 600 && Math.abs(deltaY) > 70 && Math.abs(deltaY) > Math.abs(deltaX) * 1.3) {
+                hasSwiped.current = true;
+                setTimeout(() => { hasSwiped.current = false; }, 350);
+                if (deltaY > 70) {
+                  // Swipe Down -> dismiss viewer back to dashboard
+                  navigate('/dashboard');
+                  return;
+                } else if (deltaY < -70 && isOwner) {
+                  // Swipe Up on owner's story -> open Viewers & Insights sheet
+                  setShowViewersSheet(true);
+                  return;
+                }
+              }
+            }
+          }}
           onTouchCancel={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current); setIsLongPressing(false); }}
         >
           {/* Progress Bars */}
@@ -735,19 +774,28 @@ export default function StoryViewer() {
           {/* Header */}
           <div className="absolute top-10 left-6 right-6 z-50 flex items-center justify-between">
             <div className="flex items-center gap-3">
-               <div className={`w-12 h-12 rounded-full p-0.5 flex-shrink-0 ${unviewedCount > 1 ? 'bg-gradient-to-tr from-primary to-blue-500' : 'bg-gray-700'}`}>
+               <div className={`w-11 h-11 rounded-full p-0.5 flex-shrink-0 ${
+                 currentStory.audience === 'close_friends'
+                   ? 'bg-[#10B981]'
+                   : unviewedCount > 1 
+                   ? 'bg-gradient-to-tr from-primary to-blue-500' 
+                   : 'bg-gray-700'
+               }`}>
                  <img src={getAvatarUrl(userStories.avatar_url, userStories.user_name)} className="w-full h-full rounded-full border-2 border-black object-cover" alt="" />
                </div>
                <div className="flex flex-col">
-                  <h4 className="text-white font-bold text-[13px]">{userStories.user_name} <span className="text-white/40 text-[11px]">• {(() => {
-                     const diff = Math.floor((Date.now() - new Date(currentStory.created_at).getTime()) / 1000);
-                     if (diff < 60) return 'just now';
-                     if (diff < 3600) return `${Math.floor(diff / 60)}m`;
-                     return `${Math.floor(diff / 3600)}h`;
-                   })()}</span></h4>
+                  <div className="flex items-center gap-2">
+                    <h4 className="text-white font-bold text-[13px]">{userStories.user_name}</h4>
+                    {currentStory.audience === 'close_friends' && (
+                      <span className="bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[9px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">
+                        Close Friends
+                      </span>
+                    )}
+                    <span className="text-white/40 text-[11px]">• {formatStoryTimeAgo(currentStory.created_at)}</span>
+                  </div>
                </div>
             </div>
-            <button onClick={() => navigate('/dashboard')} className="text-white bg-neutral-900 p-2 rounded-full border border-white/15"><X size={24} /></button>
+            <button onClick={() => navigate('/dashboard')} className="text-white bg-neutral-900/80 backdrop-blur-md p-2 rounded-full border border-white/15 active:scale-90 transition-transform"><X size={20} /></button>
           </div>
 
           {/* Media */}
@@ -895,12 +943,12 @@ export default function StoryViewer() {
              );
            })()}
 
-          {/* Navigation Tap Zones (Invisible but powerful) */}
-          <div className="absolute inset-y-0 left-0 w-[30%] z-20" onClick={() => { if (currentIndex > 0) { setCurrentIndex(currentIndex - 1); setProgress(0); } }} />
-          <div className="absolute inset-y-0 right-0 w-[30%] z-20" onClick={() => { if (currentIndex < userStories.stories.length - 1) { setCurrentIndex(currentIndex + 1); setProgress(0); } else { navigate('/dashboard'); } }} />
+          {/* Navigation Tap Zones (Invisible but responsive; blocked during vertical swipes) */}
+          <div className="absolute inset-y-0 left-0 w-[30%] z-20" onClick={() => { if (hasSwiped.current) return; if (currentIndex > 0) { setCurrentIndex(currentIndex - 1); setProgress(0); } }} />
+          <div className="absolute inset-y-0 right-0 w-[30%] z-20" onClick={() => { if (hasSwiped.current) return; if (currentIndex < userStories.stories.length - 1) { setCurrentIndex(currentIndex + 1); setProgress(0); } else { navigate('/dashboard'); } }} />
 
-          {/* Interaction Bar (FIXED: All icons now 100% responsive) */}
-          <div className="absolute bottom-10 left-0 right-0 px-6 z-(--z-scrim) flex items-end justify-between pointer-events-none">
+          {/* Interaction Bar */}
+          <div className="absolute bottom-8 left-0 right-0 px-5 z-(--z-scrim) flex items-end justify-between pointer-events-none">
              {isOwner ? (
                <div className="flex items-end justify-between w-full pointer-events-auto">
                   <div className="flex flex-col items-start">
@@ -911,29 +959,31 @@ export default function StoryViewer() {
                        <span className="text-[12px] font-medium text-white/80 italic tracking-wide shadow-lg">say something...</span>
                     </button>
                     
-                    <div onClick={() => setShowViewersSheet(true)} className="flex items-center gap-3 cursor-pointer">
-                       <div className="flex -space-x-3">
+                    <div onClick={() => setShowViewersSheet(true)} className="flex items-center gap-2.5 cursor-pointer bg-black/40 backdrop-blur-md border border-white/10 px-3 py-1.5 rounded-full hover:bg-black/60 transition-colors">
+                       <div className="flex -space-x-2">
                           {viewers.length > 0 ? viewers.slice(0, 3).map((v, i) => (
-                            <img key={i} src={getAvatarUrl(v.avatar_url, v.username)} className="w-8 h-8 flex-shrink-0 rounded-full border-2 border-black bg-gray-800 object-cover" alt="" />
+                            <img key={i} src={getAvatarUrl(v.avatar_url, v.username)} className="w-6 h-6 flex-shrink-0 rounded-full border border-black bg-gray-800 object-cover" alt="" />
                           )) : (
-                            <div className="w-8 h-8 rounded-full border-2 border-black bg-white/5 flex items-center justify-center"><User size={14} className="text-white/20" /></div>
+                            <div className="w-6 h-6 rounded-full border border-black bg-white/10 flex items-center justify-center"><User size={11} className="text-white/40" /></div>
                           )}
                        </div>
-                       <span className="text-[11px] font-black uppercase text-white tracking-widest italic leading-tight">View Activity</span>
+                       <span className="text-[11px] font-black uppercase text-white tracking-wider">
+                         {viewers.length > 0 ? `${viewers.length} views` : 'Activity'}
+                       </span>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2">
                     {currentStory.media_type === 'video' && (
                       <button
                         onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); toggleVideoMute(); }}
                         aria-label={videoMuted ? 'Unmute story video' : 'Mute story video'}
                         className="text-white bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all"
                       >
-                        {videoMuted ? <VolumeX size={20} /> : <Volume2 size={20} />}
+                        {videoMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
                       </button>
                     )}
-                    <button onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); setContactSearch(''); setShowShareModal(true); }} className="text-white bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all" aria-label="Send this story to a contact"><Send size={20} /></button>
+                    <button onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); setContactSearch(''); setShowShareModal(true); }} className="text-white bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all" aria-label="Send this story to a contact"><Send size={18} /></button>
                     <button
                       onClick={(e) => {
                         emitHeart(e.clientX, e.clientY, 'v');
@@ -945,38 +995,72 @@ export default function StoryViewer() {
                       {WA_LOGO}
                     </button>
                     <button onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); void handleSaveStoryToDevice(); }} aria-label="Save this story to your device" disabled={currentStory.media_type === 'text'} className="text-white bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all disabled:opacity-40">
-                      <Download size={20} />
+                      <Download size={18} />
                     </button>
                     <button onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); void openSaveToHighlight(); }} aria-label="Save this story to a highlight" className="text-white bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all">
-                      <Bookmark size={20} />
+                      <Bookmark size={18} />
                     </button>
-                    <button onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); setShowOptionsSheet(true); }} className="flex flex-col items-center gap-0.5 text-white bg-neutral-900 border border-white/15 rounded-2xl px-3 py-2 active:scale-75 transition-all">
-                      <MoreHorizontal size={22} />
-                      <span className="text-[11px] font-black uppercase tracking-widest">More</span>
+                    <button onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); setShowOptionsSheet(true); }} className="text-white bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all" aria-label="More options">
+                      <MoreHorizontal size={20} />
                     </button>
                   </div>
                </div>
               ) : (
                 <div className="flex flex-col w-full gap-2 pointer-events-auto">
+                   {/* Quick Reaction Emojis Strip */}
+                   <div className="flex items-center justify-between px-3 py-1.5 bg-black/50 backdrop-blur-md rounded-full border border-white/10 mb-1 max-w-[340px] mx-auto w-full">
+                     {['❤️', '😂', '😮', '😢', '👏', '🔥'].map((emoji) => (
+                       <button
+                         key={emoji}
+                         onClick={(e) => {
+                           emitHeart(e.clientX, e.clientY, 'burst');
+                           void handleSendStoryMessage(emoji);
+                         }}
+                         className="text-xl p-1 hover:scale-125 active:scale-90 transition-transform"
+                         aria-label={`React with ${emoji}`}
+                       >
+                         {emoji}
+                       </button>
+                     ))}
+                   </div>
+
                    {!commentsDisabled && (
                      <button
                        onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); setShowCommentModal(true); }}
                        className="self-start mb-1 active:opacity-70 transition-opacity"
                      >
-                        <span className="text-[12px] font-medium text-white italic tracking-wide bg-neutral-900 border border-white/15 rounded-full px-4 py-2 inline-block">say something...</span>
+                        <span className="text-[12px] font-medium text-white italic tracking-wide bg-neutral-900/90 border border-white/15 rounded-full px-4 py-1.5 inline-block">say something...</span>
                      </button>
                    )}
 
-                   <div className="flex items-center w-full gap-4">
+                   <div className="flex items-center w-full gap-3">
                      {!repliesDisabled && (
                        <div className="flex-1 relative">
-                         <input type="text" value={replyText} onChange={(e) => setReplyText(e.target.value)} onFocus={() => setIsInputFocused(true)} onBlur={() => setIsInputFocused(false)} placeholder="Reply to story..." className="w-full h-12 bg-neutral-900 border border-white/15 rounded-full px-6 text-[13px] text-white placeholder:text-white/50" />
-                         {!messageSharingDisabled && (
-                           <button onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); handleSendStoryMessage(replyText); }} className="absolute right-4 top-1/2 -translate-y-1/2 text-primary"><Send size={18} /></button>
+                         <input 
+                           type="text" 
+                           value={replyText} 
+                           onChange={(e) => setReplyText(e.target.value)} 
+                           onFocus={() => setIsInputFocused(true)} 
+                           onBlur={() => setIsInputFocused(false)} 
+                           onKeyDown={(e) => {
+                             if (e.key === 'Enter' && replyText.trim()) {
+                               void handleSendStoryMessage(replyText);
+                             }
+                           }}
+                           placeholder="Reply to story..." 
+                           className="w-full h-11 bg-neutral-900/90 border border-white/15 rounded-full px-5 text-[13px] text-white placeholder:text-white/50 focus:border-primary/60 outline-none" 
+                         />
+                         {!messageSharingDisabled && replyText.trim() && (
+                           <button 
+                             onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); handleSendStoryMessage(replyText); }} 
+                             className="absolute right-3.5 top-1/2 -translate-y-1/2 text-primary"
+                           >
+                             <Send size={18} />
+                           </button>
                          )}
                        </div>
                      )}
-                    {replySent && (
+                     {replySent && (
                        <motion.div
                          initial={{ opacity: 0, scale: 0.8 }}
                          animate={{ opacity: 1, scale: 1 }}
@@ -986,80 +1070,318 @@ export default function StoryViewer() {
                          ✓ Sent
                        </motion.div>
                      )}
-                    <div className="flex items-center gap-3">
-                      <button onClick={(e) => handleLike(e)} className={`${currentStory.is_liked ? 'text-rose-500 fill-rose-500' : 'text-white'} bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all`}><Heart size={22} /></button>
-                      {!sharingDisabled && (
-                        <button onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); setContactSearch(''); setShowShareModal(true); }} className="text-white bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all"><Share2 size={20} /></button>
-                      )}
-                    </div>
-                  </div>
-               </div>
-             )}
+                     <div className="flex items-center gap-2">
+                       {currentStory.media_type === 'video' && (
+                         <button
+                           onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); toggleVideoMute(); }}
+                           aria-label={videoMuted ? 'Unmute story video' : 'Mute story video'}
+                           className="text-white bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all"
+                         >
+                           {videoMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+                         </button>
+                       )}
+                       <button 
+                         onClick={(e) => handleLike(e)} 
+                         className={`${currentStory.is_liked ? 'text-rose-500 fill-rose-500' : 'text-white'} bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all`}
+                       >
+                         <Heart size={20} />
+                       </button>
+                       {!sharingDisabled && (
+                         <button 
+                           onClick={(e) => { emitHeart(e.clientX, e.clientY, 'v'); setContactSearch(''); setShowShareModal(true); }} 
+                           className="text-white bg-neutral-900 border border-white/15 rounded-full w-10 h-10 flex items-center justify-center active:scale-75 transition-all"
+                         >
+                           <Share2 size={18} />
+                         </button>
+                       )}
+                     </div>
+                   </div>
+                </div>
+              )}
           </div>
         </div>
       </motion.div>
 
-      {/* Viewers Sheet */}
+      {/* Viewers & Insights Sheet */}
       <AnimatePresence>
         {showViewersSheet && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-(--z-scrim) flex items-end justify-center bg-black/40" onClick={() => setShowViewersSheet(false)}>
-            <motion.div initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={{ type: 'spring', damping: 25, stiffness: 200 }} onClick={(e) => e.stopPropagation()} className="w-full max-w-[500px] bg-[#0F0F0F] rounded-t-[40px] p-8 flex flex-col h-[75vh] shadow-2xl border-t border-white/10 overflow-hidden relative">
-               
-               {/* POINTING ARROW */}
-               <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-full pb-4">
-                  <motion.div animate={{ y: [0, -5, 0] }} transition={{ repeat: Infinity, duration: 1.5 }} className="text-white">
-                     <svg width="40" height="20" viewBox="0 0 40 20" fill="none">
-                        <path d="M20 0L40 20L0 20L20 0Z" fill="#0F0F0F" />
-                     </svg>
-                  </motion.div>
-               </div>
+          <motion.div 
+            initial={{ opacity: 0 }} 
+            animate={{ opacity: 1 }} 
+            exit={{ opacity: 0 }} 
+            className="fixed inset-0 z-(--z-scrim) flex items-end justify-center bg-black/50 backdrop-blur-sm" 
+            onClick={() => setShowViewersSheet(false)}
+          >
+            <motion.div 
+              initial={{ y: "100%" }} 
+              animate={{ y: 0 }} 
+              exit={{ y: "100%" }} 
+              transition={{ type: 'spring', damping: 26, stiffness: 220 }} 
+              onClick={(e) => e.stopPropagation()} 
+              className="w-full max-w-[500px] bg-[#141418] rounded-t-[36px] p-6 flex flex-col h-[78vh] shadow-2xl border-t border-white/10 overflow-hidden relative"
+            >
+              {/* Drag handle */}
+              <div className="w-12 h-1 bg-white/20 rounded-full mx-auto mb-4 cursor-pointer" onClick={() => setShowViewersSheet(false)} />
+              
+              {/* Header */}
+              <div className="flex items-center justify-between mb-4 pb-3 border-b border-white/5">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-white font-bold text-[16px]">Story Activity</h3>
+                  <span className="text-[11px] font-semibold text-white/40 bg-white/5 px-2.5 py-0.5 rounded-full">
+                    {viewerIndex + 1} of {userStories.stories.length}
+                  </span>
+                </div>
+                <button 
+                  onClick={() => setShowViewersSheet(false)} 
+                  className="text-white/60 hover:text-white bg-white/5 p-2 rounded-full transition-colors"
+                >
+                  <X size={18} />
+                </button>
+              </div>
 
-               <div className="w-12 h-1 bg-white/20 rounded-full mx-auto mb-6" onClick={() => setShowViewersSheet(false)} />
-               
-                <div className="flex items-center justify-between mb-8">
-                  <div className="flex gap-6">
-                     <button onClick={() => setActiveViewerTab('views')} className={`tab-btn ${activeViewerTab === 'views' ? 'active' : ''}`}><Eye size={18} /> {viewers.filter(v => v.type === 'view').length}</button>
-                     <button onClick={() => setActiveViewerTab('likes')} className={`tab-btn ${activeViewerTab === 'likes' ? 'active' : ''}`}><Heart size={18} /> {viewers.filter(v => v.type === 'like').length}</button>
-                     <button onClick={() => setActiveViewerTab('shares')} className={`tab-btn ${activeViewerTab === 'shares' ? 'active' : ''}`}><Share2 size={18} /> {viewers.filter(v => v.type === 'share').length}</button>
+              {/* Main Tab Toggle: Viewers vs Insights */}
+              <div className="flex p-1 bg-white/5 rounded-2xl mb-4">
+                <button
+                  onClick={() => setViewerSheetTab('viewers')}
+                  className={`flex-1 py-2 flex items-center justify-center gap-2 rounded-xl text-[13px] font-bold transition-all ${
+                    viewerSheetTab === 'viewers'
+                      ? 'bg-primary text-white shadow-md'
+                      : 'text-white/50 hover:text-white/80'
+                  }`}
+                >
+                  <Eye size={15} />
+                  <span>Viewers ({viewers.length})</span>
+                </button>
+                <button
+                  onClick={() => setViewerSheetTab('insights')}
+                  className={`flex-1 py-2 flex items-center justify-center gap-2 rounded-xl text-[13px] font-bold transition-all ${
+                    viewerSheetTab === 'insights'
+                      ? 'bg-primary text-white shadow-md'
+                      : 'text-white/50 hover:text-white/80'
+                  }`}
+                >
+                  <BarChart3 size={15} />
+                  <span>Insights</span>
+                </button>
+              </div>
+
+              {viewerSheetTab === 'viewers' ? (
+                <>
+                  {/* Filter Pills */}
+                  <div className="flex items-center gap-2 mb-4 overflow-x-auto no-scrollbar pb-1">
+                    {[
+                      { id: 'all', label: 'All', count: viewers.length },
+                      { id: 'views', label: 'Views', count: viewers.filter(v => v.type === 'view').length, icon: <Eye size={12} /> },
+                      { id: 'likes', label: 'Likes', count: viewers.filter(v => v.type === 'like').length, icon: <Heart size={12} className="text-rose-500" /> },
+                      { id: 'shares', label: 'Shares', count: viewers.filter(v => v.type === 'share').length, icon: <Share2 size={12} className="text-emerald-400" /> },
+                    ].map(pill => (
+                      <button
+                        key={pill.id}
+                        onClick={() => setActiveViewerFilter(pill.id as any)}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold transition-all shrink-0 ${
+                          activeViewerFilter === pill.id
+                            ? 'bg-white text-[#141418]'
+                            : 'bg-white/5 text-white/50 hover:bg-white/10'
+                        }`}
+                      >
+                        {pill.icon}
+                        <span>{pill.label}</span>
+                        <span className="text-[10px] ml-0.5 opacity-70">{pill.count}</span>
+                      </button>
+                    ))}
                   </div>
-                  <div className="flex items-center gap-4">
-                    <span className="text-[11px] font-black text-white/20 uppercase tracking-widest">{viewerIndex + 1} / {userStories.stories.length}</span>
-                    <button onClick={() => setShowViewersSheet(false)} className="text-white bg-white/10 p-2 rounded-full"><X size={20} /></button>
+
+                  {/* Viewers List */}
+                  <div className="flex-1 overflow-y-auto space-y-3.5 no-scrollbar pr-1">
+                    {viewers
+                      .filter(v => activeViewerFilter === 'all' || v.type === activeViewerFilter.slice(0, -1))
+                      .map((v, i) => (
+                        <div key={i} className="flex items-center justify-between p-2 rounded-2xl bg-white/[0.02] hover:bg-white/5 transition-colors">
+                          <div className="flex items-center gap-3">
+                            <div className="relative">
+                              <img 
+                                src={getAvatarUrl(v.avatar_url, v.username)} 
+                                className="w-11 h-11 flex-shrink-0 rounded-full object-cover border border-white/10" 
+                                alt="" 
+                              />
+                              {v.type === 'like' && (
+                                <div className="absolute -bottom-1 -right-1 bg-rose-500 rounded-full p-1 border-2 border-[#141418]">
+                                  <Heart size={8} className="text-white fill-white" />
+                                </div>
+                              )}
+                              {v.type === 'share' && (
+                                <div className="absolute -bottom-1 -right-1 bg-emerald-500 rounded-full p-1 border-2 border-[#141418]">
+                                  <Share2 size={8} className="text-white" />
+                                </div>
+                              )}
+                            </div>
+                            <div>
+                              <h4 className="text-white font-bold text-[13px]">{v.username}</h4>
+                              <div className="flex items-center gap-1.5 text-white/40 text-[11px]">
+                                <span>{v.name || 'Sparkle Member'}</span>
+                                {v.created_at && (
+                                  <>
+                                    <span>•</span>
+                                    <span>{formatStoryTimeAgo(v.created_at)}</span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button 
+                              onClick={() => { 
+                                setShowViewersSheet(false); 
+                                navigate(`/messages/${v.user_id}`);
+                              }} 
+                              className="p-2 bg-white/5 hover:bg-white/10 rounded-full text-white/70 hover:text-white transition-all"
+                              title="Send Message"
+                            >
+                              <Send size={15} />
+                            </button>
+                            <button 
+                              onClick={() => setShowViewerOptions(v)} 
+                              className="text-white/40 hover:text-white/80 p-2 transition-colors"
+                            >
+                              <MoreHorizontal size={18} />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    {viewers.filter(v => activeViewerFilter === 'all' || v.type === activeViewerFilter.slice(0, -1)).length === 0 && (
+                      <div className="flex flex-col items-center justify-center py-16 text-white/30">
+                        <EyeOff size={40} className="mb-3 opacity-50" />
+                        <p className="text-[12px] font-bold uppercase tracking-wider">No {activeViewerFilter === 'all' ? 'activity' : activeViewerFilter} yet</p>
+                        <p className="text-[11px] text-white/30 mt-1">Check back once people view your story</p>
+                      </div>
+                    )}
                   </div>
-               </div>
-
-                <div className="flex-1 overflow-y-auto space-y-6 no-scrollbar">
-                  {viewers.filter(v => v.type === activeViewerTab.slice(0, -1)).map((v, i) => v && (
-                    <div key={i} className="flex items-center justify-between group">
-                       <div className="flex items-center gap-4">
-                          <div className="relative">
-                             <img src={getAvatarUrl(v.avatar_url, v.username)} className="w-12 h-12 flex-shrink-0 rounded-full object-cover border-2 border-white/10" alt="" />
-                             {v.type === 'like' && <div className="absolute -bottom-1 -right-1 bg-rose-500 rounded-full p-1 border-2 border-black"><Heart size={8} className="text-white fill-white" /></div>}
-                          </div>
-                          <div>
-                            <h4 className="text-white font-bold text-[14px]">{v.username}</h4>
-                            <p className="text-white/40 text-[11px] font-medium">{v.name || 'Sparkle Member'}</p>
-                          </div>
-                       </div>
-                       <div className="flex items-center gap-3">
-                          <button onClick={() => { setShowViewersSheet(false); setContactSearch(''); setShowShareModal(true); }} className="p-2 bg-white/5 rounded-full text-primary active:scale-90 transition-all"><Send size={16} /></button>
-                          <button onClick={() => setShowViewerOptions(v)} className="text-white/40 p-2"><MoreHorizontal size={20} /></button>
-                       </div>
+                </>
+              ) : (
+                /* Insights Tab */
+                <div className="flex-1 overflow-y-auto space-y-4 no-scrollbar pr-1">
+                  {/* Metric Grid */}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="bg-white/5 border border-white/5 rounded-2xl p-4 flex flex-col">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-[12px] font-medium text-white/60">Views</span>
+                        <div className="w-8 h-8 rounded-full bg-blue-500/10 flex items-center justify-center text-blue-400">
+                          <Eye size={16} />
+                        </div>
+                      </div>
+                      <span className="text-2xl font-black text-white">{viewers.filter(v => v.type === 'view').length}</span>
+                      <span className="text-[11px] text-white/40 mt-1">Unique accounts</span>
                     </div>
-                  ))}
-                  {viewers.filter(v => v.type === activeViewerTab.slice(0, -1)).length === 0 && (
-                    <div className="flex flex-col items-center justify-center py-20 text-white/20">
-                       <EyeOff size={48} className="mb-4" />
-                       <p className="text-[11px] font-black uppercase tracking-widest italic">No activity yet</p>
-                    </div>
-                  )}
-               </div>
 
-               <div className="mt-6 pt-6 border-t border-white/5">
-                  <button onClick={handleShareWhatsAppStatus} className="w-full h-14 bg-[#25D366] text-white rounded-2xl flex items-center justify-center gap-3 font-bold active:scale-95 transition-all">
-                    {WA_LOGO} Share to WhatsApp Status
-                  </button>
-               </div>
+                    <div className="bg-white/5 border border-white/5 rounded-2xl p-4 flex flex-col">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-[12px] font-medium text-white/60">Likes</span>
+                        <div className="w-8 h-8 rounded-full bg-pink-500/10 flex items-center justify-center text-pink-400">
+                          <Heart size={16} />
+                        </div>
+                      </div>
+                      <span className="text-2xl font-black text-white">{currentStory.like_count ?? viewers.filter(v => v.type === 'like').length}</span>
+                      <span className="text-[11px] text-white/40 mt-1">Reactions</span>
+                    </div>
+
+                    <div className="bg-white/5 border border-white/5 rounded-2xl p-4 flex flex-col">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-[12px] font-medium text-white/60">Shares</span>
+                        <div className="w-8 h-8 rounded-full bg-emerald-500/10 flex items-center justify-center text-emerald-400">
+                          <Share2 size={16} />
+                        </div>
+                      </div>
+                      <span className="text-2xl font-black text-white">{viewers.filter(v => v.type === 'share').length}</span>
+                      <span className="text-[11px] text-white/40 mt-1">To chats & status</span>
+                    </div>
+
+                    <div className="bg-white/5 border border-white/5 rounded-2xl p-4 flex flex-col">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-[12px] font-medium text-white/60">Comments</span>
+                        <div className="w-8 h-8 rounded-full bg-purple-500/10 flex items-center justify-center text-purple-400">
+                          <MessageCircle size={16} />
+                        </div>
+                      </div>
+                      <span className="text-2xl font-black text-white">{storyComments.length}</span>
+                      <span className="text-[11px] text-white/40 mt-1">Direct replies</span>
+                    </div>
+                  </div>
+
+                  {/* Audience & Settings Card */}
+                  <div className="bg-white/5 border border-white/5 rounded-2xl p-4">
+                    <h4 className="text-[13px] font-bold text-white mb-2">Story Audience</h4>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[12px] text-white/60">
+                        {currentStory.audience === 'close_friends' 
+                          ? 'Shared with Close Friends only'
+                          : currentStory.audience === 'followers'
+                          ? 'Shared with Followers only'
+                          : 'Shared publicly on Sparkle'}
+                      </span>
+                      <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                        currentStory.audience === 'close_friends'
+                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                          : 'bg-primary/20 text-primary border border-primary/30'
+                      }`}>
+                        {currentStory.audience === 'close_friends' ? 'Close Friends' : currentStory.audience || 'Public'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Quick Actions Card */}
+                  <div className="bg-white/5 border border-white/5 rounded-2xl p-4 space-y-2">
+                    <h4 className="text-[13px] font-bold text-white mb-2">Story Actions</h4>
+                    <button
+                      onClick={() => { setShowViewersSheet(false); void handleSaveStoryToDevice(); }}
+                      disabled={currentStory.media_type === 'text'}
+                      className="w-full flex items-center justify-between py-2 px-3 rounded-xl hover:bg-white/5 transition-colors disabled:opacity-40"
+                    >
+                      <div className="flex items-center gap-2.5 text-white text-[13px] font-medium">
+                        <Download size={16} className="text-white/60" />
+                        <span>Save to device</span>
+                      </div>
+                      <ChevronRight size={16} className="text-white/30" />
+                    </button>
+                    <button
+                      onClick={() => { setShowViewersSheet(false); void openSaveToHighlight(); }}
+                      className="w-full flex items-center justify-between py-2 px-3 rounded-xl hover:bg-white/5 transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 text-white text-[13px] font-medium">
+                        <Bookmark size={16} className="text-white/60" />
+                        <span>Add to highlight</span>
+                      </div>
+                      <ChevronRight size={16} className="text-white/30" />
+                    </button>
+                    <button
+                      onClick={async () => {
+                        setShowViewersSheet(false);
+                        if (!await confirmDialog('Delete this story? It will be removed for everyone.')) return;
+                        await api.delete(`/stories/${currentStory.story_id}`);
+                        showSuccess('Story deleted');
+                        navigate('/dashboard');
+                      }}
+                      className="w-full flex items-center justify-between py-2 px-3 rounded-xl hover:bg-rose-500/10 transition-colors text-rose-400"
+                    >
+                      <div className="flex items-center gap-2.5 text-[13px] font-medium">
+                        <Trash2 size={16} />
+                        <span>Delete story</span>
+                      </div>
+                      <ChevronRight size={16} className="text-rose-400/50" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Bottom WhatsApp status button */}
+              <div className="mt-4 pt-4 border-t border-white/5">
+                <button 
+                  onClick={handleShareWhatsAppStatus} 
+                  className="w-full h-12 bg-[#25D366] hover:bg-[#22bf5b] text-white rounded-2xl flex items-center justify-center gap-2.5 font-bold text-[14px] active:scale-98 transition-all shadow-lg"
+                >
+                  {WA_LOGO} 
+                  <span>Share to WhatsApp Status</span>
+                </button>
+              </div>
             </motion.div>
           </motion.div>
         )}

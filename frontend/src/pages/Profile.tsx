@@ -16,12 +16,13 @@ import { useLiveStore } from '../store/liveStore';
 import { getAvatarUrl } from '../utils/imageUtils';
 import { motion, AnimatePresence } from 'framer-motion';
 import SparkleHub from '../components/SparkleHub';
-import Spinner from '../components/ui/Spinner';
 import Skeleton from '../components/ui/Skeleton';
 import ModernOfflineState from '../components/ui/ModernOfflineState';
 import { IdentityManager } from '../utils/identityManager';
 import { VerifiedBadge } from '../components/common/VerifiedBadge';
 import EditProfileModal from '../components/profile/EditProfileModal';
+import ProfileBio from '../components/profile/ProfileBio';
+import ProfileStats from '../components/profile/ProfileStats';
 import { logger } from '../utils/logger';
 import DraftPreview from '../features/reels/components/DraftPreview';
 import PendingReelTile from '../features/reels/components/PendingReelTile';
@@ -148,114 +149,120 @@ export default function Profile() {
       const endpoint = username === 'me' ? '/users/me' : `/users/${encodeURIComponent(username || '')}`;
       const profileRes = await api.get(endpoint);
       if (seq !== fetchSeqRef.current) return;
-      if (profileRes.data) {
-        const profileData = profileRes.data;
+      const profileData = profileRes.data;
+      if (profileData) {
         setProfile(profileData);
         setIsFollowing(profileData.is_followed_by_me);
         setIsRequested(profileData.is_requested_by_me);
+      }
 
-        // Posts are secondary: a failure here must not wipe the loaded profile
-        let videoPosts: Post[] = [];
-        try {
-          const postsRes = await api.get(`/users/${profileData.id || profileData.user_id}/posts`);
-          if (seq !== fetchSeqRef.current) return;
-          if (postsRes.data && Array.isArray(postsRes.data)) {
-            const allPosts = postsRes.data.map((p: any) => ({
-              ...p,
-              is_pinned: Number(p.is_pinned) === 1 || Boolean(p.is_pinned),
-            })).sort((a: Post, b: Post) => {
-              const pinA = a.is_pinned ? 1 : 0;
-              const pinB = b.is_pinned ? 1 : 0;
-              if (pinB !== pinA) return pinB - pinA;
-              return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
-            });
-            videoPosts = allPosts.filter((p: Post) => p.media_type === 'video' || (p.media_url && p.media_url.match(/\.(mp4|webm|ogg|mov)$/i)));
-            setPosts(allPosts);
-            setReels(videoPosts);
-          }
-        } catch (err) {
-          if (seq !== fetchSeqRef.current) return;
-          logger.error('Failed to fetch posts:', err);
-          setPosts([]);
-          setReels([]);
-        }
+      // The header is complete here: name, avatar, counts, bio, campus and the
+      // action buttons all come from this one response. Stop the full-page
+      // skeleton now. Posts, reels and highlights used to be awaited one after
+      // another before this flag cleared, which cost ~2s per request on a
+      // profile the header does not need — an empty visit profile took 6s+
+      // before anything painted.
+      if (seq === fetchSeqRef.current) setLoading(false);
 
-        // Reels live in the moments table, not posts — fetch them separately
-        // for the REELS tab. The endpoint enforces audience server-side.
-        try {
-          const reelsRes = await api.get(`/moments/users/${profileData.id || profileData.user_id}/moments?_t=${Date.now()}`);
-          if (seq !== fetchSeqRef.current) return;
-          const moments: Post[] = (Array.isArray(reelsRes.data?.moments) ? reelsRes.data.moments : []).map(
-            (m: {
-              moment_id: string | number;
-              user_id?: string | number;
-              username?: string;
-              user_name?: string;
-              avatar_url?: string | null;
-              title?: string | null;
-              caption?: string | null;
-              media_url?: string | null;
-              media_type?: string | null;
-              thumbnail_url?: string | null;
-              like_count?: string | number | null;
-              comment_count?: string | number | null;
-              is_liked?: number | boolean | null;
-              is_saved?: number | boolean | null;
-              is_pinned?: number | boolean | null;
-              created_at?: string;
-            }) => {
-              const derivedThumb = m.thumbnail_url || (m.media_url ? m.media_url.replace(/\.[^/.]+$/, '.jpg') : undefined);
-              return {
-                post_id: String(m.moment_id),
-                user_id: m.user_id ? String(m.user_id) : undefined,
-                username: m.username || '',
-                name: m.user_name || '',
-                avatar_url: m.avatar_url || undefined,
-                content: m.title || m.caption || '',
-                media_url: m.media_url || undefined,
-                media_type: m.media_type || 'video',
-                thumbnail_url: derivedThumb,
-                image_url: derivedThumb,
-                spark_count: Number(m.like_count) || 0,
-                comment_count: Number(m.comment_count) || 0,
-                is_sparked: !!m.is_liked,
-                is_saved: !!m.is_saved,
-                is_pinned: Number(m.is_pinned) === 1 || Boolean(m.is_pinned),
-                created_at: String(m.created_at || ''),
-                is_moment: true,
-              };
-            }
-          );
-          if (moments.length > 0) {
-            moments.forEach((m) => {
-              if (m.media_url) {
-                MediaCacheService.cacheMediaInBackground(
-                  { moment_id: m.post_id, video_url: m.media_url, thumbnail_url: m.thumbnail_url || m.image_url || m.avatar_url, media_type: m.media_type },
-                  { isOwned: isOwnProfile }
-                ).catch(() => {});
-              }
-            });
-            const combinedReels = [...moments];
-            for (const vp of videoPosts) {
-              if (!combinedReels.some(item => item.post_id === vp.post_id)) {
-                combinedReels.push(vp);
-              }
-            }
-            setReels(combinedReels.sort((a, b) => {
-              const pinA = a.is_pinned ? 1 : 0;
-              const pinB = b.is_pinned ? 1 : 0;
-              if (pinB !== pinA) return pinB - pinA;
-              return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
-            }));
-          } else if (videoPosts.length > 0) {
-            setReels(videoPosts);
-          } else {
-            setReels([]);
-          }
-        } catch (err) {
-          if (seq !== fetchSeqRef.current) return;
-          logger.warn('Failed to fetch profile reels:', err);
+      if (!profileData) return;
+      const uid = profileData.id || profileData.user_id;
+
+      // Secondary content. Fetched together rather than in sequence, and each
+      // failure only clears its own slice: a broken posts feed must not wipe
+      // the profile that just loaded, nor put the skeleton back.
+      const [postsRes, reelsRes] = await Promise.all([
+        api.get(`/users/${uid}/posts`)
+          .catch((err) => { logger.error('Failed to fetch posts:', err); return null; }),
+        api.get(`/moments/users/${uid}/moments?_t=${Date.now()}`)
+          .catch((err) => { logger.warn('Failed to fetch profile reels:', err); return null; }),
+      ]);
+      if (seq !== fetchSeqRef.current) return;
+
+      let videoPosts: Post[] = [];
+      if (postsRes?.data && Array.isArray(postsRes.data)) {
+        const allPosts = postsRes.data.map((p: any) => ({
+          ...p,
+          is_pinned: Number(p.is_pinned) === 1 || Boolean(p.is_pinned),
+        })).sort((a: Post, b: Post) => {
+          const pinA = a.is_pinned ? 1 : 0;
+          const pinB = b.is_pinned ? 1 : 0;
+          if (pinB !== pinA) return pinB - pinA;
+          return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+        });
+        videoPosts = allPosts.filter((p: Post) => p.media_type === 'video' || (p.media_url && p.media_url.match(/\.(mp4|webm|ogg|mov)$/i)));
+        setPosts(allPosts);
+      } else {
+        setPosts([]);
+      }
+
+      // Reels live in the moments table, not posts. Audience is enforced
+      // server-side, so a rejection here is already a closed door.
+      const moments: Post[] = (Array.isArray(reelsRes?.data?.moments) ? reelsRes.data.moments : []).map(
+        (m: {
+          moment_id: string | number;
+          user_id?: string | number;
+          username?: string;
+          user_name?: string;
+          avatar_url?: string | null;
+          title?: string | null;
+          caption?: string | null;
+          media_url?: string | null;
+          media_type?: string | null;
+          thumbnail_url?: string | null;
+          like_count?: string | number | null;
+          comment_count?: string | number | null;
+          is_liked?: number | boolean | null;
+          is_saved?: number | boolean | null;
+          is_pinned?: number | boolean | null;
+          created_at?: string;
+        }) => {
+          const derivedThumb = m.thumbnail_url || (m.media_url ? m.media_url.replace(/\.[^/.]+$/, '.jpg') : undefined);
+          return {
+            post_id: String(m.moment_id),
+            user_id: m.user_id ? String(m.user_id) : undefined,
+            username: m.username || '',
+            name: m.user_name || '',
+            avatar_url: m.avatar_url || undefined,
+            content: m.title || m.caption || '',
+            media_url: m.media_url || undefined,
+            media_type: m.media_type || 'video',
+            thumbnail_url: derivedThumb,
+            image_url: derivedThumb,
+            spark_count: Number(m.like_count) || 0,
+            comment_count: Number(m.comment_count) || 0,
+            is_sparked: !!m.is_liked,
+            is_saved: !!m.is_saved,
+            is_pinned: Number(m.is_pinned) === 1 || Boolean(m.is_pinned),
+            created_at: String(m.created_at || ''),
+            is_moment: true,
+          };
         }
+      );
+      if (moments.length > 0) {
+        moments.forEach((m) => {
+          if (m.media_url) {
+            MediaCacheService.cacheMediaInBackground(
+              { moment_id: m.post_id, video_url: m.media_url, thumbnail_url: m.thumbnail_url || m.image_url || m.avatar_url, media_type: m.media_type },
+              { isOwned: isOwnProfile }
+            ).catch(() => {});
+          }
+        });
+      }
+      if (moments.length > 0 || videoPosts.length > 0) {
+        const combinedReels = [...moments];
+        for (const vp of videoPosts) {
+          if (!combinedReels.some(item => item.post_id === vp.post_id)) {
+            combinedReels.push(vp);
+          }
+        }
+        setReels(combinedReels.sort((a, b) => {
+          const pinA = a.is_pinned ? 1 : 0;
+          const pinB = b.is_pinned ? 1 : 0;
+          if (pinB !== pinA) return pinB - pinA;
+          return new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime();
+        }));
+      } else {
+        setReels([]);
       }
     } catch (err) {
       if (seq !== fetchSeqRef.current) return;
@@ -594,7 +601,7 @@ export default function Profile() {
         <div className="max-w-4xl mx-auto">
           <header className="flex flex-col gap-8 pt-2 mb-12 animate-fade-in w-full">
             {/* Main Header Row: Avatar + Basic Info */}
-            <div className="flex items-start gap-6 md:gap-10">
+            <div className="flex flex-col md:flex-row items-center md:items-start gap-5 md:gap-10">
               {/* Avatar Column */}
               <div className="relative shrink-0">
                 <div
@@ -689,143 +696,103 @@ export default function Profile() {
               </div>
 
               {/* Info Column (Beside Avatar) */}
-              <div className="flex-1 flex flex-col pt-2">
-                <div className="flex flex-wrap items-center gap-3 mb-2">
-                  <h1 className="text-xl md:text-2xl font-black text-[#18181b] dark:text-white tracking-tight flex items-center gap-1.5">
-                    {identity.displayName}
-                    <VerifiedBadge accountType={identity.accountType} isVerified={identity.badge.show} color={identity.badge.color} size="md" />
-                  </h1>
+              <div className="flex-1 flex flex-col items-center md:items-start pt-2 min-w-0 w-full">
+                <h1 className="font-heading text-2xl md:text-3xl font-black text-[#18181b] dark:text-white tracking-tight flex items-center gap-1.5 mb-1.5">
+                  {identity.displayName}
+                  <VerifiedBadge accountType={identity.accountType} isVerified={identity.badge.show} color={identity.badge.color} size="md" />
+                </h1>
 
-                  {/* Stats Row Beside Username */}
-                  <div className="flex items-center gap-6 ml-4 md:ml-8 border-l border-black/5 dark:border-white/5 pl-4 md:pl-8">
-                    <div className="flex flex-col items-center">
-                      <span className="text-sm md:text-base font-black text-[#18181b] dark:text-white leading-none">{posts.length}</span>
-                      <span className="text-[11px] font-bold text-[#18181b] dark:text-white/40 uppercase tracking-widest">Posts</span>
-                    </div>
-                    <div className="flex flex-col items-center cursor-pointer hover:opacity-70 transition-opacity" onClick={() => setModalType('Followers')}>
-                      <span className="text-sm md:text-base font-black text-[#18181b] dark:text-white leading-none">{profile?.followers_count || 0}</span>
-                      <span className="text-[11px] font-bold text-[#18181b] dark:text-white/40 uppercase tracking-widest">Followers</span>
-                    </div>
-                    <div className="flex flex-col items-center cursor-pointer hover:opacity-70 transition-opacity" onClick={() => setModalType('Following')}>
-                      <span className="text-sm md:text-base font-black text-[#18181b] dark:text-white leading-none">{profile?.following_count || 0}</span>
-                      <span className="text-[11px] font-bold text-[#18181b] dark:text-white/40 uppercase tracking-widest">Following</span>
-                    </div>
-                  </div>
-
-                </div>
-
-                {identity.subtitle && (
-                  <p className="text-xs font-semibold text-rose-500/90 dark:text-rose-400/90 mb-3 tracking-wide">
+                {/* The subtitle is a tagline for account-type accounts (Official, AI, Support…),
+                  but identityManager falls back to user.bio for regular accounts.
+                  The bio renders just below, so only show the subtitle when it
+                  actually says something the bio does not. */}
+                {identity.subtitle && identity.subtitle !== profile?.bio && (
+                  <p className="text-[13px] font-semibold text-rose-500/90 dark:text-rose-400/90 mb-3">
                     {identity.subtitle}
                   </p>
                 )}
 
-        <div className="flex items-center gap-3">
-                  {showOwnerActions ? (
-                    <div className="flex items-center gap-2">
-                      {/* Edit Identity — refined Meta-style action button */}
-                      <button
-                        onClick={() => setShowEditProfileModal(true)}
-                        className="group flex items-center gap-2 h-10 px-4 rounded-xl text-xs font-semibold tracking-tight text-neutral-800 dark:text-neutral-100 bg-neutral-100/90 hover:bg-neutral-200/80 active:bg-neutral-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.12] dark:active:bg-white/[0.06] border border-neutral-200/80 dark:border-white/10 shadow-xs hover:shadow-sm active:scale-[0.98] transition-all duration-150"
-                      >
-                        <svg
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          className="w-3.5 h-3.5 text-neutral-600 dark:text-neutral-300 transition-transform duration-150 group-hover:scale-105"
-                        >
-                          <path d="M12 20h9" />
-                          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-                        </svg>
-                        <span>Edit Identity</span>
-                      </button>
+                {/* Counts on their own row, below the name — sentence case, tabular so
+                    they do not jitter as numbers change. Clickable ones are real
+                    buttons so they are reachable by keyboard. */}
+                <ProfileStats
+                  posts={posts.length}
+                  followers={profile?.followers_count || 0}
+                  following={profile?.following_count || 0}
+                  onOpenList={setModalType}
+                />
 
-                      {/* Saved Messages — cohesive Meta-style action button */}
-                      <button
-                        onClick={handleOpenChat}
-                        disabled={isOpeningChat}
-                        className="group flex items-center gap-2 h-10 px-4 rounded-xl text-xs font-semibold tracking-tight text-neutral-800 dark:text-neutral-100 bg-neutral-100/90 hover:bg-neutral-200/80 active:bg-neutral-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.12] dark:active:bg-white/[0.06] border border-neutral-200/80 dark:border-white/10 shadow-xs hover:shadow-sm active:scale-[0.98] transition-all duration-150 disabled:opacity-50"
-                      >
-                        {isOpeningChat ? (
-                          <>
-                            <Spinner size="small" text-pink-500 className="w-3.5 h-3.5" />
-                            <span>Opening…</span>
-                          </>
-                        ) : (
-                          <>
-                            <svg
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              className="w-3.5 h-3.5 text-neutral-600 dark:text-neutral-300 transition-transform duration-150 group-hover:scale-105"
-                            >
-                              <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
-                            </svg>
-                            <span>Saved</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-2">
-                      {isProfileLive && (
-                        <button
-                          onClick={() => navigate(`/streams?streamId=${profileLiveStream?.stream_id || ''}`)}
-                          className="px-6 py-3 bg-[#ff1493] hover:bg-[#ff2d87] active:scale-95 rounded-lg text-xs font-black text-white transition-all shadow-lg shadow-[#ff1493]/30 uppercase tracking-widest flex items-center gap-2 animate-pulse"
-                        >
-                          <Radio size={14} className="text-white" />
-                          <span>Watch LIVE</span>
-                        </button>
-                      )}
-                      {isFollowing ? (
-                        <button onClick={handleFollowToggle} className="px-6 py-3 bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 rounded-lg text-xs font-bold text-[#18181b] dark:text-white transition-all uppercase tracking-widest border border-black/5 dark:border-white/5">
-                          Following
-                        </button>
-                      ) : isRequested ? (
-                        <button onClick={handleFollowToggle} className="px-6 py-2 bg-white dark:bg-white/5 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg text-xs font-bold text-black/50 dark:text-white/50 transition-all uppercase tracking-widest border border-dashed border-black/20 dark:border-white/20">
-                          Requested
-                        </button>
-                      ) : (
-                        <button onClick={handleFollowToggle} className="px-6 py-3 bg-[#ff1493] hover:scale-105 active:scale-95 rounded-lg text-xs font-bold text-white transition-all shadow-lg shadow-[#ff1493]/20 uppercase tracking-widest">
-                          Follow
-                        </button>
-                      )}
-                      <button 
-                        onClick={handleOpenChat}
-                        disabled={isOpeningChat}
-                        className="px-6 py-3 bg-white dark:bg-white/5 border border-black/10 dark:border-white/10 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg text-xs font-bold text-[#18181b] dark:text-white transition-all uppercase tracking-widest shadow-sm active:scale-95 flex items-center gap-1.5 disabled:opacity-50"
-                      >
-                        {isOpeningChat ? (
-                          <>
-                            <Spinner size="small" text-rose-500 className="w-3.5 h-3.5" />
-                            <span>Opening...</span>
-                          </>
-                        ) : (
-                          <span>Message</span>
-                        )}
-                      </button>
-                    </div>
-                  )}
-                </div>
+{/* One action language for owner and visitor alike — primary (filled) and
+            secondary (neutral surface) at the same height, radius and type size.
+            The owner and visitor paths were two different design systems sitting
+            in this same slot, and every label was tracked all-caps. */}
+        <div className="flex flex-wrap items-center gap-2">
+          {isProfileLive && !showOwnerActions && (
+            <button
+              onClick={() => navigate(`/streams?streamId=${profileLiveStream?.stream_id || ''}`)}
+              className="h-10 px-5 rounded-xl text-[13px] font-bold bg-primary text-white shadow-lg shadow-primary/25 transition-all active:scale-[0.98] flex items-center gap-2"
+            >
+              <Radio size={15} className="text-white" />
+              Watch live
+            </button>
+          )}
+
+          {showOwnerActions ? (
+            <>
+              <button
+                onClick={() => setShowEditProfileModal(true)}
+                className="h-10 px-5 rounded-xl text-[13px] font-bold bg-black/[0.06] dark:bg-white/[0.08] text-[#18181b] dark:text-white hover:bg-black/[0.1] dark:hover:bg-white/[0.12] transition-all active:scale-[0.98]"
+              >
+                Edit profile
+              </button>
+              <button
+                onClick={handleOpenChat}
+                disabled={isOpeningChat}
+                className="h-10 px-5 rounded-xl text-[13px] font-bold bg-black/[0.06] dark:bg-white/[0.08] text-[#18181b] dark:text-white hover:bg-black/[0.1] dark:hover:bg-white/[0.12] transition-all active:scale-[0.98] disabled:opacity-50"
+              >
+                {isOpeningChat ? 'Opening…' : 'Saved'}
+              </button>
+            </>
+          ) : (
+            <>
+              {isFollowing ? (
+                <button onClick={handleFollowToggle} className="h-10 px-5 rounded-xl text-[13px] font-bold bg-black/[0.06] dark:bg-white/[0.08] text-[#18181b] dark:text-white hover:bg-black/[0.1] dark:hover:bg-white/[0.12] transition-all active:scale-[0.98]">
+                  Following
+                </button>
+              ) : isRequested ? (
+                <button onClick={handleFollowToggle} className="h-10 px-5 rounded-xl text-[13px] font-bold bg-transparent border border-dashed border-black/25 dark:border-white/25 text-slate-500 dark:text-zinc-400 transition-all active:scale-[0.98]">
+                  Requested
+                </button>
+              ) : (
+                <button onClick={handleFollowToggle} className="h-10 px-5 rounded-xl text-[13px] font-bold bg-primary text-white shadow-lg shadow-primary/25 transition-all active:scale-[0.98]">
+                  Follow
+                </button>
+              )}
+              <button
+                onClick={handleOpenChat}
+                disabled={isOpeningChat}
+                className="h-10 px-5 rounded-xl text-[13px] font-bold bg-black/[0.06] dark:bg-white/[0.08] text-[#18181b] dark:text-white hover:bg-black/[0.1] dark:hover:bg-white/[0.12] transition-all active:scale-[0.98] disabled:opacity-50"
+              >
+                {isOpeningChat ? 'Opening…' : 'Message'}
+              </button>
+            </>
+          )}
+        </div>
               </div>
             </div>
 
             <div className="flex flex-col gap-4 md:gap-6 w-full">
-              <div className="flex flex-col sm:flex-row gap-4 w-full max-w-2xl text-center sm:text-left">
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs font-bold text-gray-600 dark:text-gray-300 uppercase tracking-widest">Reputation</span>
-                    <span className="text-xs font-bold text-[#ff1493] uppercase tracking-widest">{profile.reputation?.prestigeScore || 0}% Power</span>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-4 w-full max-w-2xl text-center sm:text-left">
+                {/* flex-1: without it this wrapper collapses to its content width
+                    next to the badge row and the meter becomes a 79px stub. */}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">Reputation</span>
+                    <span className="text-[11px] font-bold text-primary tabular-nums">{profile.reputation?.prestigeScore || 0}%</span>
                   </div>
-                  <div className="h-2 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden">
+                  <div className="h-2 rounded-full bg-slate-200 dark:bg-zinc-700 overflow-hidden">
                     <div
-                      className="h-full bg-gradient-to-r from-gray-300 dark:from-gray-600 via-gray-400 to-gray-300 rounded-full transition-all duration-700"
+                      className="h-full rounded-full bg-primary transition-all duration-700"
                       style={{ width: `${profile.reputation?.prestigeScore || 0}%` }}
                     />
                   </div>
@@ -841,7 +808,7 @@ export default function Profile() {
                       ].filter(b => b.active).map((badge, idx) => (
                         <div
                           key={idx}
-                          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${badge.color} text-white shadow-sm border border-white/20`}
+                          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-gradient-to-r ${badge.color} text-white shadow-sm border border-white/20`}
                         >
                           {badge.icon}
                           <span>{badge.id.replace('_', ' ')}</span>
@@ -853,18 +820,18 @@ export default function Profile() {
               </div>
 
               {(profile?.campus || profile?.major) && (
-                <div className="flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400 mb-3">
-                  <span className="w-1 h-1 bg-primary rounded-full" />
-                  {profile.campus} <span className="text-gray-400">|</span> {profile.major}
-                </div>
+                <p className="text-[13px] font-semibold text-slate-600 dark:text-zinc-300 mb-3">
+                  {[profile.campus, profile.major].filter(Boolean).join(' · ')}
+                </p>
               )}
 
-              <div className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed mb-4 max-w-xl">
-                {profile?.bio || 'Initialize your node biography...'}
-              </div>
+              {/* An empty bio is the one detail worth a nudge on your own profile —
+                  it opens the editor instead of dead-ending, which is what the
+                  profile-completion work needs to close. */}
+<ProfileBio bio={profile?.bio} isOwner={showOwnerActions} onEdit={() => setShowEditProfileModal(true)} />
 
               {profile?.website && (
-                <a href={`https://${profile.website.replace(/^https?:\/\//, '')}`} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-xs font-bold text-[#ff1493] hover:underline mb-6 tracking-tight">
+                <a href={`https://${profile.website.replace(/^https?:\/\//, '')}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-[13px] font-bold text-primary hover:underline mb-6">
                   <LinkIcon size={14} strokeWidth={2.5} />
                   {profile.website.replace(/^https?:\/\//, '')}
                 </a>
@@ -881,7 +848,7 @@ export default function Profile() {
                     </div>
                     <div className="flex flex-col">
                       <span className="text-[13px] font-bold text-[#18181b] dark:text-white tracking-tight">Professional Dashboard</span>
-                      <span className="text-[11px] text-black/40 dark:text-white/40 font-medium uppercase tracking-wider">Track your performance</span>
+                      <span className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium">Track your performance</span>
                     </div>
                   </div>
                   <ChevronDown className="text-black/10 dark:text-white/10 -rotate-90 group-hover:text-primary transition-colors" size={20} />
@@ -971,14 +938,14 @@ export default function Profile() {
           <div className="relative flex items-center justify-center border-t border-black/10 dark:border-white/10 w-full mb-4">
             <div className="flex items-center justify-center gap-12">
               {([
-              { id: 'posts',  label: 'POSTS',  icon: Grid },
-              { id: 'reels',  label: 'REELS',  icon: Clapperboard },
-              ...(showOwnerActions ? ([{ id: 'saved', label: 'SAVED', icon: Bookmark }] as const) : []),
-              { id: 'tagged', label: 'TAGGED', icon: UserSquare }
+              { id: 'posts',  label: 'Posts',  icon: Grid },
+              { id: 'reels',  label: 'Reels',  icon: Clapperboard },
+              ...(showOwnerActions ? ([{ id: 'saved', label: 'Saved', icon: Bookmark }] as const) : []),
+              { id: 'tagged', label: 'Tagged', icon: UserSquare }
             ] as const).map(tab => (
               <button 
                 key={tab.id}
-                className={`flex items-center gap-2 py-4 border-t font-semibold text-[12px] tracking-widest transition-all ${activeTab === tab.id ? 'border-black dark:border-white text-[#18181b] dark:text-white' : 'border-transparent text-black/50 dark:text-white/50 hover:text-black/70 dark:hover:text-white/70'}`} 
+                className={`flex items-center gap-2 py-4 border-t font-semibold text-[12px] transition-all ${activeTab === tab.id ? 'border-black dark:border-white text-[#18181b] dark:text-white' : 'border-transparent text-black/50 dark:text-white/50 hover:text-black/70 dark:hover:text-white/70'}`} 
                 onClick={() => setActiveTab(tab.id)}
               >
                 <tab.icon size={14} /> {tab.label}

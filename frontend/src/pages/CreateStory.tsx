@@ -1,4 +1,4 @@
-﻿import { showError, showSuccess } from '../utils/toast';
+import { showError, showSuccess } from '../utils/toast';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { X, Settings, ChevronLeft, Send, Sparkles, Smile, Camera, Music, Search, Plus, TrendingUp, Type, AtSign, Wand2, Music4, ChevronDown, MapPin, AlignLeft, ArrowRightLeft, AlignCenter, AlignRight, CaseUpper, Pipette, CheckCircle2, Play, Pause, Music3, AlertCircle, Globe, Users, Heart, Lock, Pencil, Film, Save, FolderOpen, Layers, ImageOff } from 'lucide-react';
@@ -317,6 +317,17 @@ export default function CreateStory() {
   const [closeFriends, setCloseFriends] = useState<SocialRow[]>([]);
   const [closeFriendLoading, setCloseFriendLoading] = useState(false);
   const [followerPool, setFollowerPool] = useState<SocialRow[]>([]);
+
+  // ── Studio 2.0 modal state ──────────────────────────────────────────────────
+  const [activeStudioModal, setActiveStudioModal] = useState<
+    'audience' | 'text' | 'magic' | 'edit' | 'trim' | 'draft' | 'caption' | null
+  >(null);
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [magicFilterId, setMagicFilterId] = useState<MagicFilterId>('original');
+  const [magicIntensity, setMagicIntensity] = useState<number>(100);
+  const [adjustments, setAdjustments] = useState<ImageAdjustments>({ ...DEFAULT_ADJUSTMENTS });
+  const [cropTransform, setCropTransform] = useState<CropTransformState>({ ...DEFAULT_CROP_TRANSFORM });
+  const [liveFilterCss, setLiveFilterCss] = useState<string>('none');
 
   // Load the close-friends list and the pool of followers to add from when
   // the privacy sheet opens.
@@ -1200,17 +1211,6 @@ export default function CreateStory() {
   // â”€â”€ Caption / save-to-device (story metadata, sent with the upload) â”€â”€
   const [caption, setCaption] = useState('');
   const [saveToGallery, setSaveToGallery] = useState(false);
-
-  // â”€â”€ Studio 2.0 modal state â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  const [activeStudioModal, setActiveStudioModal] = useState<
-    'audience' | 'text' | 'magic' | 'edit' | 'trim' | 'draft' | 'caption' | null
-  >(null);
-  const [editingTextId, setEditingTextId] = useState<string | null>(null);
-  const [magicFilterId, setMagicFilterId] = useState<MagicFilterId>('original');
-  const [magicIntensity, setMagicIntensity] = useState<number>(100);
-  const [adjustments, setAdjustments] = useState<ImageAdjustments>({ ...DEFAULT_ADJUSTMENTS });
-  const [cropTransform, setCropTransform] = useState<CropTransformState>({ ...DEFAULT_CROP_TRANSFORM });
-  const [liveFilterCss, setLiveFilterCss] = useState<string>('none');
 
   // â”€â”€ Undo/redo for sticker + text placements â”€â”€
   const [stickerHistory, setStickerHistory] = useState<SnapshotHistory<EditorSticker[]>>(() => createSnapshotHistory<EditorSticker[]>([]));

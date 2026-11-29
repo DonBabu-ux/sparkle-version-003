@@ -151,8 +151,10 @@ const onResponse = (r) => {
     // console message alone cannot name the resource. Capture the URL here.
     const onRequestFailed = (req) => {
         const u = req.url();
-        if (isNoise(u)) return;
         const why = req.failure()?.errorText || 'ERR_FAILED';
+        // Noise can be in either the URL or the reason — an aborted request for
+        // a perfectly ordinary endpoint is still walker noise.
+        if (isNoise(u) || isNoise(why)) return;
         netFailures.push(`${why} ${u.slice(0, 110)}`);
     };
 

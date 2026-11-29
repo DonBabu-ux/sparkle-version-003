@@ -1826,7 +1826,7 @@ export default function CreateStory() {
 
           {/* 3. CAMERA PHASE */}
           {phase === 'camera' && (
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-[250] flex flex-col bg-black">
+              <motion.div key="camera" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-[250] flex flex-col bg-black">
                   {hasPermission === false ? (
                       <CameraPermissionsManager onRequestPermission={requestPermission} />
                   ) : (
@@ -2109,7 +2109,7 @@ export default function CreateStory() {
 
           {/* 5. EDITOR PHASE â€” Studio 2.0 */}
           {phase === 'editor' && (
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="absolute inset-0 z-(--z-top) bg-black">
+              <motion.div key="editor" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="absolute inset-0 z-(--z-top) bg-black">
 
                   {/* â”€â”€ MEDIA BACKGROUND â”€â”€ */}
                   {!previewUrl ? (
@@ -2387,6 +2387,7 @@ export default function CreateStory() {
                   <AnimatePresence>
                     {activeStudioModal === 'audience' && (
                       <StoryAudienceSheet
+                        key="studio-audience"
                         audience={audience}
                         followerPool={followerPool}
                         closeFriendIds={closeFriendIds}
@@ -2402,6 +2403,7 @@ export default function CreateStory() {
                   <AnimatePresence>
                     {activeStudioModal === 'text' && (
                       <StoryTextEditor
+                        key="studio-text"
                         initialValue={editingTextId
                           ? (stickers.find(s => s.id === editingTextId)?.config as any) ?? {}
                           : {}}
@@ -2440,6 +2442,7 @@ export default function CreateStory() {
                   <AnimatePresence>
                     {activeStudioModal === 'magic' && previewUrl && (
                       <StoryMagicSheet
+                        key="studio-magic"
                         previewUrl={previewUrl}
                         isVideo={!!(file?.type?.startsWith('video') || file?.name?.toLowerCase().match(/\.(mp4|webm|mov|avi|m4v)$/i))}
                         initialFilterId={magicFilterId}
@@ -2464,6 +2467,7 @@ export default function CreateStory() {
                   <AnimatePresence>
                     {activeStudioModal === 'edit' && (
                       <StoryEditPanel
+                        key="studio-edit"
                         isVideo={!!(file?.type?.startsWith('video') || file?.name?.toLowerCase().match(/\.(mp4|webm|mov|avi|m4v)$/i))}
                         initialAdjustments={adjustments}
                         initialCrop={cropTransform}
@@ -2487,6 +2491,7 @@ export default function CreateStory() {
                   <AnimatePresence>
                     {activeStudioModal === 'trim' && previewUrl && pages[activePageIndex]?.isVideo && (
                       <StoryVideoTrimmer
+                        key="studio-trim"
                         videoUrl={previewUrl}
                         duration={mediaDuration}
                         initialTrimStart={trimStart}
@@ -2506,6 +2511,7 @@ export default function CreateStory() {
                   <AnimatePresence>
                     {activeStudioModal === 'caption' && (
                       <StoryCaptionSheet
+                        key="studio-caption"
                         initialCaption={caption}
                         onApply={(next) => { setCaption(next); setActiveStudioModal(null); }}
                         onClose={() => setActiveStudioModal(null)}
@@ -2517,6 +2523,7 @@ export default function CreateStory() {
                   <AnimatePresence>
                     {activeStudioModal === 'draft' && (
                       <StoryDraftModal
+                        key="studio-draft"
                         saving={draftSaving}
                         onSaveDraft={async () => { await handleSaveDraft(); setActiveStudioModal(null); }}
                         onLoadDraft={async (draft) => { await handleResumeDraft(draft.draft_id); setActiveStudioModal(null); }}
@@ -2530,6 +2537,7 @@ export default function CreateStory() {
                   <AnimatePresence>
                     {showLocationPicker && (
                       <LocationPicker
+                        key="studio-location"
                         onClose={() => setShowLocationPicker(false)}
                         onSelect={(place) => {
                           setStickers([...stickers, { id: 'loc-' + Date.now(), type: 'location', config: { name: place.name, address: place.address }, x: 50, y: 30, scale: 1, rotation: 0 }]);

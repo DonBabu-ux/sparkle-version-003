@@ -21,8 +21,6 @@ import { getAvatarUrl } from '../utils/imageUtils';
 import { useUploadStore } from '../store/uploadStore';
 import { CloudUpload, RefreshCw, X as XIcon } from 'lucide-react';
 import { useUploadNotificationStore } from '../components/notifications/UploadNotificationCenter';
-import AestheticProfileCompletionBanner from '../components/profile/AestheticProfileCompletionBanner';
-import EmailVerificationBanner from '../components/EmailVerificationBanner';
 import { logger } from '../utils/logger';
 import { showError } from '../utils/toast';
 import { validateFiles } from '../utils/fileValidation';
@@ -320,16 +318,10 @@ const posts = orderedPostIds.map(id => postsById[id]);
             </button>
           </div>
         </div>
-            {/* Aesthetic Glassmorphism Profile Completion Banner */}
-            <AestheticProfileCompletionBanner />
-            {/* Email Verification Banner */}
-            {user && !user.email_verified && (
-              <EmailVerificationBanner userEmail={user.email} />
-            )}
             {/* STORIES - GENIUS RING & BADGE IMPLEMENTATION (Requirement) */}
             <div className="animate-fade-in">
-              <div className="flex gap-1.5 overflow-x-auto py-1 no-scrollbar">
-                {/* Add Story Card — 118×210 */}
+              <div className="flex gap-1.5 overflow-x-auto py-0 no-scrollbar">
+                {/* Add Story Card — 128×260 */}
                 {(() => {
                   // Derive own story group from already-fetched stories
                   const myStoryGroup = stories.find(
@@ -350,9 +342,9 @@ const posts = orderedPostIds.map(id => postsById[id]);
                           ? navigate(`/stories/${user?.user_id || user?.id}`, { state: { userStoryGroup: myStoryGroup } })
                           : navigate('/afterglow/create')
                       }
-                      className="flex-shrink-0 w-[118px] h-[210px] bg-white dark:bg-zinc-900 rounded-xl shadow-lg cursor-pointer group relative overflow-hidden transition-all hover:brightness-95 active:scale-[0.98] border border-black/5 dark:border-white/10"
+                      className="flex-shrink-0 w-[128px] h-[260px] bg-white dark:bg-zinc-900 rounded-xl shadow-lg cursor-pointer group relative overflow-hidden transition-all hover:brightness-95 active:scale-[0.98] border border-black/5 dark:border-white/10"
                     >
-                      <div className="h-[158px] w-full overflow-hidden relative">
+                      <div className="h-[196px] w-full overflow-hidden relative">
                         <img
                           src={myThumbnail ? String(myThumbnail) : getAvatarUrl(user?.avatar_url, user?.username)}
                           className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
@@ -364,7 +356,7 @@ const posts = orderedPostIds.map(id => postsById[id]);
                           <div className="absolute inset-0 border-[3px] border-purple-500 rounded-t-xl pointer-events-none shadow-[0_0_12px_rgba(168,85,247,0.5)]" />
                         )}
                       </div>
-                      <div className="h-[52px] w-full flex flex-col items-center justify-end pb-3 relative bg-white dark:bg-zinc-800">
+                      <div className="h-[64px] w-full flex flex-col items-center justify-end pb-3.5 relative bg-white dark:bg-zinc-800">
                         <div className={`absolute top-[-20px] w-10 h-10 ${myStoryGroup ? 'bg-purple-500' : 'bg-primary'} rounded-full border-4 border-white dark:border-[#27272a] flex items-center justify-center text-white shadow-xl z-10`}>
                           <Plus size={24} strokeWidth={4} />
                         </div>
@@ -381,9 +373,9 @@ const posts = orderedPostIds.map(id => postsById[id]);
                   <div
                     key={`live_strip_${stream.stream_id}`}
                     onClick={() => navigate(`/streams?streamId=${stream.stream_id}`)}
-                    className="flex-shrink-0 w-[118px] h-[210px] bg-zinc-950 rounded-xl shadow-lg cursor-pointer group relative overflow-hidden transition-all hover:brightness-105 active:scale-[0.98] border-2 border-[#ff1493] shadow-[0_0_15px_rgba(255,20,147,0.35)]"
+                    className="flex-shrink-0 w-[128px] h-[260px] bg-zinc-950 rounded-xl shadow-lg cursor-pointer group relative overflow-hidden transition-all hover:brightness-105 active:scale-[0.98] border-2 border-[#ff1493] shadow-[0_0_15px_rgba(255,20,147,0.35)]"
                   >
-                    <div className="h-[158px] w-full overflow-hidden relative bg-black flex items-center justify-center">
+                    <div className="h-[196px] w-full overflow-hidden relative bg-black flex items-center justify-center">
                       <img
                         src={stream.avatar_url || getAvatarUrl(null, stream.username)}
                         className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110 opacity-75"
@@ -403,18 +395,18 @@ const posts = orderedPostIds.map(id => postsById[id]);
                         <p className="text-[10px] font-black text-white truncate drop-shadow">{stream.title}</p>
                       </div>
                     </div>
-                    <div className="h-[52px] w-full flex flex-col items-center justify-center p-2 bg-[#141420] text-center border-t border-white/5">
+                    <div className="h-[64px] w-full flex flex-col items-center justify-center p-2 bg-[#141420] text-center border-t border-white/5">
                       <span className="text-[10px] font-bold text-white/90 truncate w-full">@{stream.username}</span>
                       <span className="text-[8px] font-black text-[#ff1493] uppercase tracking-wider">Watch LIVE</span>
                     </div>
                   </div>
                 ))}
 
-                {/* Uploading "You" Card — 118×210 */}
+                {/* Uploading "You" Card — 128×260 */}
                 {activeUploads.length > 0 && (
                   <div
                     onClick={() => setShowUploadSheet(true)}
-                    className="flex-shrink-0 w-[118px] h-[210px] rounded-xl shadow-lg cursor-pointer relative overflow-hidden group transition-all hover:brightness-90 active:scale-[0.98] border-2 border-purple-500/40"
+                    className="flex-shrink-0 w-[128px] h-[260px] rounded-xl shadow-lg cursor-pointer relative overflow-hidden group transition-all hover:brightness-90 active:scale-[0.98] border-2 border-purple-500/40"
                   >
                     {/* Background: blurred thumbnail or gradient */}
                     {activeUploads[0]?.localUri ? (
@@ -467,7 +459,7 @@ const posts = orderedPostIds.map(id => postsById[id]);
                   </div>
                 )}
 
-                {/* Story Cards — 118×210 premium */}
+                {/* Story Cards — 128×260 premium */}
                 {stories
                   .filter((group: StoryGroup) => String(group.user_id) !== String(user?.user_id || user?.id))
                   .map((group: StoryGroup) => {
@@ -491,7 +483,7 @@ const posts = orderedPostIds.map(id => postsById[id]);
                         <div
                           key={group.user_id}
                           onClick={() => navigate(`/stories/${group.user_id}`, { state: { userStoryGroup: group } })}
-                          className="flex-shrink-0 w-[118px] h-[210px] rounded-xl shadow-lg cursor-pointer relative overflow-hidden group transition-all hover:brightness-90 active:scale-[0.98]"
+                          className="flex-shrink-0 w-[128px] h-[260px] rounded-xl shadow-lg cursor-pointer relative overflow-hidden group transition-all hover:brightness-90 active:scale-[0.98]"
                         >
                           {/* Background preview — thumbnail → media_url → placeholder */}
                           <img

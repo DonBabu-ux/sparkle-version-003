@@ -98,12 +98,14 @@ async function createAccount() {
     });
     const json = await res.json().catch(() => ({}));
     if (!json.token || !json.user) throw new Error(`signup failed: ${JSON.stringify(json).slice(0, 200)}`);
-    return { token: json.token, user: json.user, creds };
+    // The refresh token must be carried out too: without it the seeded session
+    // can only renew through the httpOnly cookie, which the walker never sets.
+    return { token: json.token, refreshToken: json.refreshToken, user: json.user, creds };
 }
 
 // The access token lives 15 minutes; a full walk takes longer. Re-login and
 // re-inject so a mid-walk expiry never masquerades as an auth bug.
-async function reauth() {
+async function reauth(pg) {
     const res = await fetch(`${API}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -112,18 +114,21 @@ async function reauth() {
     const json = await res.json().catch(() => ({}));
     if (!json.token) throw new Error('reauth failed');
     QA_ACCOUNT.token = json.token;
-    await page.evaluate((a) => {
+    // `json` is a Node-side value and cannot be read inside the browser callback:
+    // doing so threw ReferenceError on every reauth, so the fresh token was never
+    // persisted and the app kept using the expired seed token until it bounced to
+    // /login. Everything the browser needs must be passed through the argument.
+    await pg.evaluate((a) => {
         const raw = localStorage.getItem('CapacitorStorage.user-storage');
         const state = raw ? JSON.parse(raw).state : {};
         state.token = a.token;
-        state.refreshToken = json.refreshToken || state.refreshToken;
+        state.refreshToken = a.refreshToken || state.refreshToken;
         state.isAuthenticated = true;
         localStorage.setItem('CapacitorStorage.user-storage', JSON.stringify({ state, version: 0 }));
-    }, { token: json.token });
+    }, { token: json.token, refreshToken: json.refreshToken });
 }
 
 let QA_ACCOUNT = null;
-let page = null;
 
 // ── dynamic route resolution (shared with tests/e2e-route-resolver.test.js) ──
 const { resolveDynamic } = require('./e2e-route-resolver.cjs');
@@ -181,7 +186,32 @@ const onResponse = (r) => {
         };
     });
 
-    const stuck = state.skeletons > 3 && state.textLen < 120;
+    // "Stuck" must not be a single sample. On a slow connection a page that needs
+    // 13s of loading looks identical to one that is genuinely broken, so both get
+    // reported as broken. Instead, poll for content and record how long it took:
+    // slow pages become visible as slow, and only a page that never renders is
+    // called stuck.
+    // "Content" is enough text OR real interactive content, so a page that renders
+    // sparse (an empty state, a one-line confirmation) settles immediately
+    // instead of burning the whole budget.
+    const CONTENT_BUDGET_MS = 15000;
+    let contentMs = null;
+    const settleStart = Date.now();
+    while (Date.now() - settleStart < CONTENT_BUDGET_MS) {
+        const s = await page.evaluate(() => ({
+            textLen: (document.body.innerText || '').trim().length,
+            images: document.images.length,
+            buttons: document.querySelectorAll('button, [role=button]').length,
+            inputs: document.querySelectorAll('input, textarea').length,
+        }));
+        if (s.textLen >= 120 || s.images > 0 || s.buttons > 0 || s.inputs > 0) {
+            contentMs = Date.now() - settleStart;
+            break;
+        }
+        await sleep(500);
+    }
+    const stuck = contentMs === null;
+    const slowToRender = contentMs !== null && contentMs > 8000;
 
     // ── 2. Exercise interactive elements like a user ──
     const interactions = [];
@@ -245,6 +275,8 @@ const onResponse = (r) => {
         finalUrl: state.url,
         bouncedToLogin: bounced,
         stuckOnSkeleton: stuck && !bounced,
+        timeToContentMs: contentMs,
+        slowToRender: slowToRender,
         textLen: state.textLen,
         images: state.images,
         brokenImages: state.brokenImages,
@@ -293,8 +325,8 @@ const onResponse = (r) => {
         await page.goto(APP + '/login', { waitUntil: 'domcontentloaded' });
         await page.evaluate((a) => {
             const state = {
-                user: a.user, token: a.token, refreshToken: null, isAuthenticated: true,
-                accounts: [{ user: a.user, token: a.token, refreshToken: null }],
+                user: a.user, token: a.token, refreshToken: a.refreshToken, isAuthenticated: true,
+                accounts: [{ user: a.user, token: a.token, refreshToken: a.refreshToken }],
                 activeAccountId: a.user.user_id || a.user.id, theme: 'light',
             };
             // Capacitor Preferences on web uses this prefixed key.
@@ -331,20 +363,24 @@ const onResponse = (r) => {
             await page.setViewportSize({ width: vp.width, height: vp.height });
             for (const route of planned) {
                 idx += 1;
-                if (idx % 10 === 0) { await reauth().catch(() => {}); }
+                // Do NOT swallow this silently: a failed reauth leaves the app on an expired
+            // token and every later route bounces to /login, which reads as an app
+            // auth bug when it is a walker bug. Loud beats quiet here.
+            if (idx % 10 === 0) { await reauth(page).catch((e) => console.log(`[e2e] REAUTH FAILED: ${e.message}`)); }
                 process.stdout.write(`[e2e] ${vp.name} ${route} … `);
                 try {
                     let r = await auditPage(page, route, vp, idx);
                     // A mid-walk token expiry bounces to /login — recover and
                     // re-audit once so it is not reported as an auth bug.
                     if (r.bouncedToLogin) {
-                        await reauth().catch(() => {});
+                        await reauth(page).catch((e) => console.log(`[e2e] REAUTH FAILED: ${e.message}`));
                         r = await auditPage(page, route, vp, idx);
                     }
                     results.push(r);
                     const flags = [
                         r.bouncedToLogin && 'BOUNCED-TO-LOGIN',
                         r.stuckOnSkeleton && 'STUCK-ON-SKELETON',
+                        r.slowToRender && `SLOW-TO-CONTENT-${(r.timeToContentMs / 1000).toFixed(1)}s`,
                         r.pageErrors.length && `${r.pageErrors.length} exceptions`,
                         r.consoleErrors.length && `${r.consoleErrors.length} console-errors`,
                         r.netFailures.length && `${r.netFailures.length} net-failures`,
@@ -378,6 +414,7 @@ const onResponse = (r) => {
             lines.push(`## ${r.viewport} ${r.route}`);
             if (r.bouncedToLogin) lines.push('- **Bounced to /login**');
             if (r.stuckOnSkeleton) lines.push('- **Stuck on skeleton** (never rendered content)');
+            if (r.slowToRender) lines.push(`- **Slow to content**: ${(r.timeToContentMs / 1000).toFixed(1)}s (slow-net users wait this long)`);
             if (r.auditError) lines.push(`- audit error: \`${r.auditError}\``);
             if (r.finalUrl && r.finalUrl !== r.route && !r.bouncedToLogin) lines.push(`- ended at ${r.finalUrl}`);
             lines.push(`- rendered: ${r.textLen ?? '?'} chars, ${r.images ?? '?'} images, ${r.buttons ?? '?'} buttons, ${r.inputs ?? '?'} inputs`);

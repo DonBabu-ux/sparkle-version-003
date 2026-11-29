@@ -170,7 +170,7 @@ class SessionService {
             }
             return offlineCount;
         } catch (err) {
-            logger.warn('[SessionService] expireStalePresence failed (non-fatal):', err.message);
+            logger.warn(`[SessionService] expireStalePresence failed (non-fatal): ${err.message}`);
             return 0;
         }
     }

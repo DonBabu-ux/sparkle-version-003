@@ -32,6 +32,10 @@ function renderPage() {
 async function loaded() {
   renderPage();
   await waitFor(() => expect(screen.getByText('On this day')).toBeTruthy());
+  // 'On this day' is a static heading — it renders before the fetch resolves,
+  // so waiting on it alone lets the click below race the request and find no
+  // image. Wait for the memories themselves.
+  await waitFor(() => expect(document.querySelectorAll('img').length).toBeGreaterThan(0));
 }
 
 beforeEach(() => {

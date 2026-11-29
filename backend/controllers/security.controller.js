@@ -1552,13 +1552,30 @@ const getUnacknowledgedSecurityAlerts = async (req, res) => {
         const userId = req.user.userId || req.user.user_id;
         const currentSessionId = req.user.session_id || req.user.sessionId || req.headers['x-session-id'] || null;
 
-        const [rows] = await pool.query(
-            `SELECT event_id, event_type, details, ip_address, user_agent, session_id, created_at
-             FROM security_events
-             WHERE user_id = ? AND is_interruptive = 1 AND acknowledged_at IS NULL
-             ORDER BY created_at DESC LIMIT 5`,
-            [userId]
-        );
+        // Cache in Redis for 30s — this endpoint is polled every ~60s per active
+        // session, and writing to security_events can hold a brief table lock that
+        // makes an uncached read take several seconds.
+        const cacheKey = `sec_alerts:${userId}`;
+        let rows;
+        try {
+            const cached = await redisService.get(cacheKey);
+            if (cached) {
+                rows = JSON.parse(cached);
+            }
+        } catch (_) { /* Redis miss — fall through to DB */ }
+
+        if (!rows) {
+            const [dbRows] = await pool.query(
+                `SELECT event_id, event_type, details, ip_address, user_agent, session_id, created_at
+                 FROM security_events
+                 WHERE user_id = ? AND is_interruptive = 1 AND acknowledged_at IS NULL
+                 ORDER BY created_at DESC LIMIT 5`,
+                [userId]
+            );
+            rows = dbRows;
+            // Cache for 30 seconds — short enough to surface new alerts promptly
+            try { await redisService.set(cacheKey, JSON.stringify(rows), 30); } catch (_) {}
+        }
 
         // Filter out events that were initiated by the current session
         const filtered = rows.filter(r => {

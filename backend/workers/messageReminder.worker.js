@@ -33,20 +33,13 @@ const sendReminder = async (row) => {
 };
 
 cron.schedule(SCHEDULE, async () => {
-  let connection;
-  let committed = false;
+  // This is a read-then-write-elsewhere flow; no cross-row transaction is
+  // needed for the SELECT. Using pool.query() directly avoids holding a
+  // dedicated connection for the entire sweep (which causes pool exhaustion
+  // when all 10 connections are busy servicing HTTP requests at cron time).
+  let committed = false; // kept for compat; no longer used for rollback
   try {
-    connection = await pool.getConnection();
-    await connection.beginTransaction();
-
-    // Snapshot every unanswered conversation. Deliberately not FOR UPDATE
-    // SKIP LOCKED: the eligibility decision needs the CURRENT unread count,
-    // which is only trustworthy outside a long-held transaction, and the
-    // reminder row itself is the lock (UNIQUE(user_id, chat_id)).
-    //
-    // sender_id is in the GROUP BY because MariaDB defaults to
-    // ONLY_FULL_GROUP_BY, which would otherwise reject sender.username/name.
-    const [candidates] = await connection.query(
+    const [candidates] = await pool.query(
       `SELECT
          CASE WHEN pc.participant1_id = m.sender_id
               THEN pc.participant2_id
@@ -85,9 +78,6 @@ cron.schedule(SCHEDULE, async () => {
        LIMIT ?`,
       [MessageReminderService.UNANSWERED_THRESHOLD_HOURS, MessageReminderService.BATCH_LIMIT]
     );
-
-    await connection.commit();
-    committed = true;
 
     let sent = 0;
     let cleared = 0;
@@ -175,15 +165,9 @@ cron.schedule(SCHEDULE, async () => {
       );
     }
   } catch (error) {
-    // Roll back before releasing: mysql2's pool does NOT auto-rollback.
-    try {
-      if (connection && !committed) await connection.rollback();
-    } catch (_) { /* already closed */ }
-    logger.error('[messageReminder] sweep failed:', error.message);
+    logger.error(`[messageReminder] sweep failed: ${error.message}`);
   } finally {
-    if (connection) {
-      try { await connection.release(); } catch (_) { /* already closed */ }
-    }
+    // nothing to release — pool.query() manages its own connections
   }
 });
 

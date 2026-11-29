@@ -21,6 +21,8 @@ import { getAvatarUrl } from '../utils/imageUtils';
 import { useUploadStore } from '../store/uploadStore';
 import { CloudUpload, RefreshCw, X as XIcon, User as UserIcon, VolumeX, Ban } from 'lucide-react';
 import { useUploadNotificationStore } from '../components/notifications/UploadNotificationCenter';
+import SetupNudgeBanner from '../components/setup/SetupNudgeBanner';
+import SetupSheet from '../components/setup/SetupSheet';
 import { logger } from '../utils/logger';
 import { showError, showSuccess } from '../utils/toast';
 import { validateFiles } from '../utils/fileValidation';
@@ -280,6 +282,7 @@ const posts = orderedPostIds.map(id => postsById[id]);
   
   return (
     <>
+    <SetupSheet />
     <AppScreen immersive={true} className="flex min-h-dvh font-sans overflow-x-hidden transition-colors duration-300">
       <Navbar />
 
@@ -322,6 +325,8 @@ const posts = orderedPostIds.map(id => postsById[id]);
             </button>
           </div>
         </div>
+{/* One setup card for everything still outstanding (email, photo, bio) */}
+            <SetupNudgeBanner />
             {/* STORIES - GENIUS RING & BADGE IMPLEMENTATION (Requirement) */}
             <div className="animate-fade-in pb-0.5 border-b border-[#e6d8e1] dark:border-zinc-700/80">
               <div className="flex gap-1.5 overflow-x-auto py-0 no-scrollbar">

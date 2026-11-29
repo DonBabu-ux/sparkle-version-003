@@ -149,6 +149,7 @@ const WalletHistory = lazyWithRetry(() => import('./pages/WalletHistory'));
 import { getRoleFromToken } from './utils/tokenUtils';
 import { getPostLoginRoute, resolveAdminAccess } from './utils/adminRoute';
 import { ensureFreshAccessToken } from './services/tokenRefresh';
+import { useSessionKeepAlive } from './hooks/useSessionKeepAlive';
 import { useAppPermissions } from './hooks/useAppPermissions';
 
 import { SplashScreen } from './components/ui/SplashScreen';
@@ -457,6 +458,9 @@ function App() {
     }, 30000);
     return () => clearInterval(interval);
   }, [isAuthenticated]);
+
+  // Renew the access token ahead of expiry so a signed-in account stays signed in.
+  useSessionKeepAlive();
 
   useEffect(() => {
     if (!socket) return;

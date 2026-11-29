@@ -1,5 +1,5 @@
 import { scrollTopTo } from './AppScreen';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import api from '../api/api';
 import { motion } from 'framer-motion';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
@@ -32,6 +32,10 @@ import NoteEditorModal from './modals/NoteEditorModal';
 import FloatingAction from './FloatingAction';
 import FeelingActivitySelector from './modals/FeelingActivitySelector';
 import SparkleHubPanel from './SparkleHubPanel';
+
+// Lazy: keeps this modal out of Navbar's eager import graph so unrelated pages
+// stay on the same code-split chunk they were tested/bundled against.
+const UrgentReportModal = lazy(() => import('./modals/UrgentReportModal'));
 
 import Sidebar from './Sidebar';
 import { logger } from '../utils/logger';
@@ -249,7 +253,7 @@ export default function Navbar() {
         const handledModals = [
           'feeling', 'poll', 'event', 'listing', 'confession',
           'share', 'reshare', 'post_comments', 'creation_hub',
-          'skill_offer', 'skill_detail',
+          'skill_offer', 'skill_detail', 'urgent',
           'highlight', 'highlight_player', 'archive', 'note_editor'
         ];
 
@@ -296,6 +300,11 @@ export default function Navbar() {
               {activeModal === 'event' && <EventModal onClose={() => setActiveModal(null)} onSuccess={triggerSuccess} />}
               {activeModal === 'listing' && <ListingModal onClose={() => setActiveModal(null)} onSuccess={triggerSuccess} />}
               {activeModal === 'confession' && <ConfessionModal onClose={() => setActiveModal(null)} onSuccess={triggerSuccess} />}
+              {activeModal === 'urgent' && (
+                <Suspense fallback={<div className="w-full max-w-lg rounded-3xl bg-white dark:bg-zinc-800 h-64 animate-pulse" />}>
+                  <UrgentReportModal onClose={() => setActiveModal(null)} />
+                </Suspense>
+              )}
               {activeModal === 'share' && <ShareModal onClose={() => setActiveModal(null)} />}
               {activeModal === 'reshare' && <ReshareModal onClose={() => setActiveModal(null)} onSuccess={triggerSuccess} />}
               {activeModal === 'post_comments' && <PostCommentsModal post={modalData?.post} onClose={() => setActiveModal(null)} />}

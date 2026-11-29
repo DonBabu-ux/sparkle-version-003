@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import StoryViewer, { StoryViewerPreviewData } from './StoryViewer';
+import StoryViewer, { type StoryViewerPreviewData } from './StoryViewer';
 
 const MOCK_VIEWERS = [
   {

@@ -501,8 +501,10 @@ const contactSeller = [
             const buyerId = user.user_id || user.id;
 
             // Block check: neither party may contact the other if a block exists in either direction
+            // block_id is the primary key on this table; `id` does not exist, and
+            // selecting it aborted every contact-seller request with a 500.
             const [blockRows] = await pool.query(
-                `SELECT id FROM marketplace_user_blocks
+                `SELECT block_id FROM marketplace_user_blocks
                  WHERE (blocker_id = ? AND blocked_id = ?)
                     OR (blocker_id = ? AND blocked_id = ?)
                  LIMIT 1`,
@@ -624,8 +626,9 @@ const sendMessage = async (req, res) => {
         if (chatRows.length > 0) {
             const chat = chatRows[0];
             const otherId = chat.participant1_id === user.user_id ? chat.participant2_id : chat.participant1_id;
+            // block_id is the primary key on this table; `id` does not exist.
             const [blockRows] = await pool.query(
-                `SELECT id FROM marketplace_user_blocks
+                `SELECT block_id FROM marketplace_user_blocks
                  WHERE (blocker_id = ? AND blocked_id = ?)
                     OR (blocker_id = ? AND blocked_id = ?)
                  LIMIT 1`,

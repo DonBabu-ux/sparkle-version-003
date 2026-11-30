@@ -111,7 +111,7 @@ export const LegalSectionRenderer: React.FC<LegalSectionRendererProps> = ({
           {section.paragraphs.map((p, pIdx) => (
             <p
               key={pIdx}
-              className="text-sm sm:text-base text-zinc-700 dark:text-zinc-300 leading-relaxed font-normal"
+              className="text-sm sm:text-base text-zinc-700 dark:text-zinc-300 leading-relaxed font-normal break-words"
             >
               {p}
             </p>
@@ -182,7 +182,7 @@ export const LegalSectionRenderer: React.FC<LegalSectionRendererProps> = ({
                 {sub.content && (
                   <div className="space-y-2 text-zinc-600 dark:text-zinc-400 leading-relaxed pl-0.5">
                     {sub.content.map((c, cIdx) => (
-                      <p key={cIdx}>{c}</p>
+                      <p key={cIdx} className="break-words">{c}</p>
                     ))}
                   </div>
                 )}

@@ -90,11 +90,11 @@ const fileFilterAudio = (req, file, cb) => {
 
 // Cloudinary (correct provider for these features)
 const storyStorage    = makeCloudinaryStorage('story',   { maxEdge: 1920, quality: 85 });
-const momentStorage   = makeCloudinaryStorage('moment',  { resourceType: 'video' });
 const messageStorage  = makeCloudinaryStorage('message', { maxEdge: 1600, quality: 80 });
 const voiceStorage    = makeCloudinaryStorage('voice',   { resourceType: 'raw' });
 
-// R2 (correct provider for these features)
+// R2 (correct provider for these features — including Moments and Reels)
+const momentStorage      = new R2StorageEngine({ category: 'moment',      maxEdge: 1920, quality: 85 });
 const postStorage        = new R2StorageEngine({ category: 'post',        maxEdge: 1600, quality: 80 });
 const reelStorage        = new R2StorageEngine({ category: 'reel',        maxEdge: 1920, quality: 85 });
 const profileStorage     = new R2StorageEngine({ category: 'profile',     maxEdge: 800,  quality: 85 });
@@ -118,11 +118,11 @@ const storiesUpload = multer({
     limits: { fileSize: 25 * 1024 * 1024 },
 });
 
-// Moments → Cloudinary (video-first)
+// Moments → R2 (high-quality video/image, permanent social content)
 const momentsUpload = multer({
     storage: momentStorage,
     fileFilter: fileFilterImagesAndVideos,
-    limits: { fileSize: 100 * 1024 * 1024 },
+    limits: { fileSize: 200 * 1024 * 1024 }, // 200 MB for high-res reels
 });
 
 // Messages → Cloudinary

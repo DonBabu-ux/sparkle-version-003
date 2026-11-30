@@ -9,18 +9,18 @@ const MediaRouter = require('../services/storage/MediaRouter');
 console.log('\n📡 MediaRouter — Feature Routing Verification\n');
 
 const tests = [
-    // Should be Cloudinary
+    // ── Cloudinary: Stories and Messages only ──────────────────────────────────
     ['story',              'cloudinary'],
     ['story_image',        'cloudinary'],
     ['story_video',        'cloudinary'],
-    ['moment',             'cloudinary'],
     ['message',            'cloudinary'],
     ['message_image',      'cloudinary'],
     ['message_video',      'cloudinary'],
     ['message_audio',      'cloudinary'],
     ['voice',              'cloudinary'],
     ['message_attachment', 'cloudinary'],
-    // Should be R2
+    // ── R2: Social/permanent media — including Moments and Reels ──────────────
+    ['moment',             'r2'],
     ['post',               'r2'],
     ['reel',               'r2'],
     ['profile',            'r2'],
@@ -62,7 +62,7 @@ for (const [f, expected] of catTests) {
 
 // Test Cloudinary folder mapping
 console.log('\n📁 Cloudinary folder spot-check:');
-const folderTests = [['story', 'sparkle_stories'], ['message', 'sparkle_messages'], ['voice', 'sparkle_voice_messages'], ['moment', 'sparkle_moments_hd']];
+const folderTests = [['story', 'sparkle_stories'], ['message', 'sparkle_messages'], ['voice', 'sparkle_voice_messages']];
 for (const [f, expected] of folderTests) {
     const got = MediaRouter.getCloudinaryFolder(f);
     console.log(`${got === expected ? '✅' : '❌'} ${f.padEnd(10)} → ${got}`);

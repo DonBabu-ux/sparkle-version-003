@@ -16,19 +16,19 @@ const logger = require('../../utils/logger');
 
 // ─── Feature → Provider Routing Map ───────────────────────────────────────────
 const FEATURE_ROUTING_MAP = {
-    // Cloudinary features
+    // Cloudinary features — Stories and Messaging only
     story:              'cloudinary',
-    moment:             'cloudinary',
+    story_image:        'cloudinary',
+    story_video:        'cloudinary',
     message:            'cloudinary',
     message_image:      'cloudinary',
     message_video:      'cloudinary',
     message_audio:      'cloudinary',
     voice:              'cloudinary',
     message_attachment: 'cloudinary',
-    story_image:        'cloudinary',
-    story_video:        'cloudinary',
 
-    // R2 features
+    // R2 features — Social/permanent media including Moments and Reels
+    moment:             'r2',
     post:               'r2',
     reel:               'r2',
     profile:            'r2',
@@ -71,12 +71,11 @@ const FEATURE_CATEGORY_MAP = {
     system:             'system',
 };
 
-// Cloudinary upload folders per feature
+// Cloudinary upload folders per feature (Cloudinary features only)
 const CLOUDINARY_FOLDER_MAP = {
     story:              'sparkle_stories',
     story_image:        'sparkle_stories',
     story_video:        'sparkle_stories',
-    moment:             'sparkle_moments_hd',
     message:            'sparkle_messages',
     message_image:      'sparkle_messages',
     message_video:      'sparkle_messages',
@@ -172,7 +171,7 @@ class MediaRouter {
             const isVideo = fieldname === 'video';
             return isVideo ? 'story_video' : 'story_image';
         }
-        if (url.includes('/moments') || url.includes('/moment')) return 'moment';
+        if (url.includes('/moments') || url.includes('/moment')) return 'moment';  // → R2
         if (url.includes('/messages') || url.includes('/message')) {
             if (fieldname === 'audio' || fieldname === 'voice') return 'voice';
             if (fieldname === 'video') return 'message_video';

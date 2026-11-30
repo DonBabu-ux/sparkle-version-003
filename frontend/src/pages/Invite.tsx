@@ -271,8 +271,8 @@ export default function Invite() {
                   </>
                 )}
               </div>
-              <span className="text-xs text-slate-500 dark:text-zinc-300 mt-1 truncate max-w-sm">
-                Canonical Link: <span className="font-mono">{canonicalInviteUrl}</span>
+              <span className="text-xs text-slate-500 dark:text-zinc-300 mt-1 max-w-sm">
+                Canonical Link: <span className="font-mono break-words">{canonicalInviteUrl}</span>
               </span>
             </div>
           </div>

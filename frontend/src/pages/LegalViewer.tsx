@@ -248,7 +248,7 @@ export default function LegalViewer() {
               />
 
               {/* Main Reading Column */}
-              <div className="flex-1 min-w-0 max-w-4xl">
+              <div className="flex-1 min-w-0 max-w-4xl w-full">
                 {/* Official Metadata Banner */}
                 <LegalMetadataBanner
                   title={doc.title}

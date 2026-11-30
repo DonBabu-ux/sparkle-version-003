@@ -107,5 +107,6 @@ router.use('/referral', require('./referral.routes'));
 router.use('/referrals', require('./referral.routes'));
 router.use('/legal', require('./legal.routes'));
 router.use('/telegram', require('./telegram.routes'));
+router.use('/admin/backup', require('./backup.routes'));
 
 module.exports = router;

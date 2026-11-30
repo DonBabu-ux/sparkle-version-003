@@ -1,99 +1,134 @@
 /**
  * StorageProvider Interface / Base Class
- * Defines the contract that any storage adapter (Cloudflare R2, Backblaze B2, Cloudinary) must adhere to.
+ * Defines the unified contract that any storage adapter (Cloudflare R2, Backblaze B2, Cloudinary) must adhere to.
  */
 class StorageProvider {
     constructor(name) {
         this.name = name;
     }
 
-    /**
-     * Upload an object (Buffer, Readable Stream, or Uint8Array)
-     * @param {Object} params
-     * @param {string} params.key - Object key (path in bucket)
-     * @param {Buffer|import('stream').Readable|Uint8Array} params.body - Payload
-     * @param {string} params.contentType - MIME type
-     * @param {Object} [params.metadata] - Key-value metadata
-     * @param {string} [params.bucket] - Target bucket override
-     * @returns {Promise<{ key: string, bucket: string, publicUrl: string, etag?: string, size?: number, sha256?: string }>}
-     */
+    /** Upload an object (Buffer, Readable Stream, or Uint8Array) */
     async uploadObject(params) {
         throw new Error(`uploadObject not implemented in ${this.name}`);
     }
 
-    /**
-     * Download an object as a stream
-     * @param {Object} params
-     * @param {string} params.key
-     * @param {string} [params.bucket]
-     * @returns {Promise<{ stream: import('stream').Readable, contentType: string, contentLength: number, etag?: string }>}
-     */
+    /** Unified alias for uploadObject */
+    async upload(params) {
+        return this.uploadObject(params);
+    }
+
+    /** Download an object as a stream */
     async downloadObject(params) {
         throw new Error(`downloadObject not implemented in ${this.name}`);
     }
 
-    /**
-     * Retrieve metadata / verify existence
-     * @param {Object} params
-     * @param {string} params.key
-     * @param {string} [params.bucket]
-     * @returns {Promise<{ exists: boolean, contentLength?: number, contentType?: string, etag?: string, lastModified?: Date, metadata?: Object }>}
-     */
+    /** Unified alias for downloadObject */
+    async getObject(params) {
+        return this.downloadObject(params);
+    }
+
+    /** Retrieve metadata / verify existence */
     async headObject(params) {
         throw new Error(`headObject not implemented in ${this.name}`);
     }
 
-    /**
-     * Delete an object permanently
-     * @param {Object} params
-     * @param {string} params.key
-     * @param {string} [params.bucket]
-     * @returns {Promise<{ deleted: boolean }>}
-     */
+    /** Unified alias for headObject */
+    async getObjectMetadata(params) {
+        return this.headObject(params);
+    }
+
+    /** Verify object exists and optionally matches expected size / checksum */
+    async verifyObject({ key, bucket, expectedSize, expectedSha256, resourceType }) {
+        const meta = await this.headObject({ key, bucket, resourceType });
+        if (!meta || !meta.exists) {
+            return { ok: false, exists: false, reason: 'OBJECT_NOT_FOUND' };
+        }
+        if (expectedSize !== undefined && expectedSize !== null && meta.contentLength !== undefined) {
+            if (Number(meta.contentLength) !== Number(expectedSize)) {
+                return {
+                    ok: false,
+                    exists: true,
+                    reason: 'SIZE_MISMATCH',
+                    expectedSize: Number(expectedSize),
+                    actualSize: Number(meta.contentLength),
+                    meta
+                };
+            }
+        }
+        if (expectedSha256 && meta.sha256 && meta.sha256 !== expectedSha256) {
+            return {
+                ok: false,
+                exists: true,
+                reason: 'CHECKSUM_MISMATCH',
+                expectedSha256,
+                actualSha256: meta.sha256,
+                meta
+            };
+        }
+        return { ok: true, exists: true, meta };
+    }
+
+    /** Delete an object permanently */
     async deleteObject(params) {
         throw new Error(`deleteObject not implemented in ${this.name}`);
     }
 
-    /**
-     * Generate presigned URL for direct client upload
-     * @param {Object} params
-     * @param {string} params.key
-     * @param {string} params.contentType
-     * @param {number} [params.expiresInSeconds=3600]
-     * @param {string} [params.bucket]
-     * @returns {Promise<{ uploadUrl: string, key: string, publicUrl: string }>}
-     */
+    /** Generate presigned URL or signed params for direct client upload */
     async getSignedUploadUrl(params) {
         throw new Error(`getSignedUploadUrl not implemented in ${this.name}`);
     }
 
-    /**
-     * Generate presigned URL for secure download/streaming
-     * @param {Object} params
-     * @param {string} params.key
-     * @param {number} [params.expiresInSeconds=3600]
-     * @param {string} [params.bucket]
-     * @returns {Promise<string>}
-     */
+    /** Create an upload session (presigned PUT or signed upload payload) */
+    async createUploadSession(params) {
+        return this.getSignedUploadUrl(params);
+    }
+
+    /** Complete a direct upload session by verifying the object */
+    async completeUpload(params) {
+        return this.verifyObject(params);
+    }
+
+    /** Generate presigned URL for secure download/streaming */
     async getSignedDownloadUrl(params) {
         throw new Error(`getSignedDownloadUrl not implemented in ${this.name}`);
     }
 
-    /**
-     * Get public or CDN delivery URL for this object
-     * @param {Object} params
-     * @param {string} params.key
-     * @param {string} [params.bucket]
-     * @returns {string}
-     */
+    /** Unified alias for getSignedDownloadUrl */
+    async generateSignedUrl(params) {
+        return this.getSignedDownloadUrl(params);
+    }
+
+    /** Get public or CDN delivery URL for this object */
     getPublicUrl(params) {
         throw new Error(`getPublicUrl not implemented in ${this.name}`);
     }
 
-    /**
-     * Check if adapter is operational and reachable
-     * @returns {Promise<{ ok: boolean, message?: string }>}
-     */
+    /** Unified alias for getPublicUrl */
+    getDeliveryUrl(params) {
+        return this.getPublicUrl(params);
+    }
+
+    /** Initiate a multipart upload for large files/videos */
+    async createMultipartUpload(params) {
+        throw new Error(`createMultipartUpload not supported in ${this.name}`);
+    }
+
+    /** Generate a presigned URL for a specific multipart part */
+    async getSignedPartUrl(params) {
+        throw new Error(`getSignedPartUrl not supported in ${this.name}`);
+    }
+
+    /** Complete a multipart upload */
+    async completeMultipartUpload(params) {
+        throw new Error(`completeMultipartUpload not supported in ${this.name}`);
+    }
+
+    /** Abort a multipart upload */
+    async abortMultipartUpload(params) {
+        throw new Error(`abortMultipartUpload not supported in ${this.name}`);
+    }
+
+    /** Check if adapter is operational and reachable */
     async healthCheck() {
         throw new Error(`healthCheck not implemented in ${this.name}`);
     }

@@ -4,7 +4,11 @@ const {
     GetObjectCommand, 
     HeadObjectCommand, 
     DeleteObjectCommand, 
-    ListObjectsV2Command 
+    ListObjectsV2Command,
+    CreateMultipartUploadCommand,
+    UploadPartCommand,
+    CompleteMultipartUploadCommand,
+    AbortMultipartUploadCommand
 } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const crypto = require('crypto');
@@ -180,6 +184,79 @@ class CloudflareR2Adapter extends StorageProvider {
             return `https://${this.accountId}.r2.cloudflarestorage.com/${targetBucket}/${cleanKey}`;
         }
         return `/${targetBucket}/${cleanKey}`;
+    }
+
+    /**
+     * Initiate a multipart upload for large files/videos
+     */
+    async createMultipartUpload({ key, contentType, metadata = {}, bucket }) {
+        const targetBucket = bucket || this.bucket;
+        const command = new CreateMultipartUploadCommand({
+            Bucket: targetBucket,
+            Key: key,
+            ContentType: contentType || 'application/octet-stream',
+            Metadata: metadata
+        });
+        const res = await this.client.send(command);
+        return {
+            uploadId: res.UploadId,
+            key,
+            bucket: targetBucket,
+            publicUrl: this.getPublicUrl({ key, bucket: targetBucket })
+        };
+    }
+
+    /**
+     * Generate a presigned URL for a specific multipart part
+     */
+    async getSignedPartUrl({ key, uploadId, partNumber, expiresInSeconds = 3600, bucket }) {
+        const targetBucket = bucket || this.bucket;
+        const command = new UploadPartCommand({
+            Bucket: targetBucket,
+            Key: key,
+            UploadId: uploadId,
+            PartNumber: Number(partNumber)
+        });
+        const uploadUrl = await getSignedUrl(this.client, command, { expiresIn: expiresInSeconds });
+        return { uploadUrl, partNumber: Number(partNumber), key };
+    }
+
+    /**
+     * Complete a multipart upload
+     */
+    async completeMultipartUpload({ key, uploadId, parts, bucket }) {
+        const targetBucket = bucket || this.bucket;
+        const sortedParts = [...(parts || [])]
+            .map(p => ({ ETag: p.ETag || p.etag, PartNumber: Number(p.PartNumber || p.partNumber) }))
+            .sort((a, b) => a.PartNumber - b.PartNumber);
+
+        const command = new CompleteMultipartUploadCommand({
+            Bucket: targetBucket,
+            Key: key,
+            UploadId: uploadId,
+            MultipartUpload: { Parts: sortedParts }
+        });
+        const res = await this.client.send(command);
+        return {
+            key,
+            bucket: targetBucket,
+            publicUrl: this.getPublicUrl({ key, bucket: targetBucket }),
+            etag: res.ETag ? res.ETag.replace(/"/g, '') : null
+        };
+    }
+
+    /**
+     * Abort a multipart upload
+     */
+    async abortMultipartUpload({ key, uploadId, bucket }) {
+        const targetBucket = bucket || this.bucket;
+        const command = new AbortMultipartUploadCommand({
+            Bucket: targetBucket,
+            Key: key,
+            UploadId: uploadId
+        });
+        await this.client.send(command);
+        return { aborted: true, key, uploadId };
     }
 
     /**

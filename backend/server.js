@@ -51,6 +51,8 @@ const { initMediaHealthJob } = require('./jobs/media-health.job'); // Media heal
 initMediaHealthJob();
 require('./workers/MediaCleanupWorker').start(); // Start 10-minute ephemeral media retention worker
 require('./workers/accountLifecycleWorker').start(); // Start account lifecycle worker
+require('./workers/MediaBackupWorker').startWorker(); // Start async B2 media backup worker
+require('./services/backup/BackupScheduler').start(); // Start backup cron scheduler (DB, integrity, reports)
 
 const app = express();
 // Only trust a reverse proxy when actually behind one (Render sets

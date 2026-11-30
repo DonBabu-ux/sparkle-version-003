@@ -8,6 +8,17 @@ const logger = require('../utils/logger');
 const storageManager = require('./storage/StorageManager');
 const MediaResolverService = require('./mediaResolver.service');
 
+// Lazy import to avoid circular dependency issues at boot
+let _backupQueue = null;
+function getBackupQueue() {
+    if (!_backupQueue) {
+        try { _backupQueue = require('./backup/MediaBackupQueue'); } catch (e) {
+            logger.warn('[MediaService] MediaBackupQueue unavailable:', e.message);
+        }
+    }
+    return _backupQueue;
+}
+
 class MediaService {
     /**
      * Registers a newly uploaded media asset in the registry.
@@ -98,6 +109,16 @@ class MediaService {
             ]
         );
         
+        // ── Async B2 backup (non-blocking) ───────────────────────────────────
+        // Only queue for providers that have a real object key (not Cloudinary-only assets without key)
+        if (objectKey && storageProvider && storageProvider !== 'b2') {
+            const queue = getBackupQueue();
+            if (queue) {
+                queue.enqueueBackup(mediaId, storageProvider, objectKey, mimeType)
+                    .catch((err) => logger.error('[MediaService] Failed to enqueue backup:', err.message));
+            }
+        }
+
         return mediaId;
     }
 

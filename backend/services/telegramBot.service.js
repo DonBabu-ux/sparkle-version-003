@@ -119,6 +119,10 @@ class TelegramBotService {
         return this.sendMessage(this.adminChatId, message, { parse_mode: 'Markdown' });
     }
 
+    // Aliases used by backup services
+    async sendAdminMessage(message) { return this.sendAdminAlert(message); }
+    async sendAlert(message)        { return this.sendAdminAlert(message); }
+
     // ─────────────────────────────────────────────────────────────────────────────
     // 👑 1. MAIN SUPER ADMIN DASHBOARD
     // ─────────────────────────────────────────────────────────────────────────────
@@ -935,10 +939,12 @@ class TelegramBotService {
      */
     async handleCommand(text, chatId) {
         const cmd = text.trim().split(' ')[0].toLowerCase();
+        const args = text.trim().split(' ').slice(1);
         let reply = '';
 
         switch (cmd) {
             case '/media_status':
+            case '/storage_status':
                 reply = await this.getMediaStatus();
                 break;
             case '/migration_status':
@@ -951,8 +957,152 @@ class TelegramBotService {
             case '/storage_usage':
                 reply = await this.getMediaStatus();
                 break;
+
+            // ── Backup commands ──────────────────────────────────────────────
+            case '/backup_status': {
+                try {
+                    const MediaBackupQueue = require('./backup/MediaBackupQueue');
+                    const metrics = await MediaBackupQueue.getQueueMetrics();
+                    if (metrics.disabled) {
+                        reply = '⚠️ Backup queue is disabled (Redis unavailable)';
+                    } else {
+                        reply =
+                            `📊 *Backup Queue Status*\n` +
+                            `⏳ Waiting: ${metrics.waiting}\n` +
+                            `⚙️ Active: ${metrics.active}\n` +
+                            `✅ Completed: ${metrics.completed}\n` +
+                            `❌ Failed: ${metrics.failed}\n` +
+                            `🔄 Delayed: ${metrics.delayed}`;
+                    }
+                } catch (err) {
+                    reply = `❌ Error: ${err.message}`;
+                }
+                break;
+            }
+            case '/backup_history': {
+                try {
+                    const MediaBackupQueue = require('./backup/MediaBackupQueue');
+                    const jobs = await MediaBackupQueue.getCompletedJobs(10);
+                    if (!jobs.length) {
+                        reply = '📭 No completed backup jobs yet';
+                    } else {
+                        reply = `✅ *Last ${jobs.length} Completed Backups*\n` +
+                            jobs.map((j) =>
+                                `• \`${j.data?.assetId?.substring(0, 8)}…\` from ${j.data?.sourceProvider} (${new Date(j.finishedOn).toISOString().split('T')[0]})`
+                            ).join('\n');
+                    }
+                } catch (err) {
+                    reply = `❌ Error: ${err.message}`;
+                }
+                break;
+            }
+            case '/backup_failures': {
+                try {
+                    const MediaBackupQueue = require('./backup/MediaBackupQueue');
+                    const jobs = await MediaBackupQueue.getFailedJobs(10);
+                    if (!jobs.length) {
+                        reply = '✅ No failed backup jobs';
+                    } else {
+                        reply = `❌ *${jobs.length} Failed Backup Jobs*\n` +
+                            jobs.map((j) =>
+                                `• Asset \`${j.data?.assetId?.substring(0, 8)}…\` — ${j.failedReason?.substring(0, 80)}`
+                            ).join('\n');
+                    }
+                } catch (err) {
+                    reply = `❌ Error: ${err.message}`;
+                }
+                break;
+            }
+            case '/backup_now':
+            case '/media_backup': {
+                try {
+                    const BackupScheduler = require('./backup/BackupScheduler');
+                    reply = '⏳ Triggering pending media backups…';
+                    await this.sendMessage(chatId, reply, { parse_mode: 'Markdown' });
+                    await BackupScheduler.triggerPendingBackups();
+                    reply = '✅ Pending media backup queue triggered';
+                } catch (err) {
+                    reply = `❌ Error: ${err.message}`;
+                }
+                break;
+            }
+            case '/database_backup': {
+                try {
+                    const MediaBackupQueue = require('./backup/MediaBackupQueue');
+                    reply = '⏳ Database backup queued…';
+                    await this.sendMessage(chatId, reply, { parse_mode: 'Markdown' });
+                    const jobId = await MediaBackupQueue.enqueueDatabaseBackup();
+                    reply = `✅ Database backup job queued: \`${jobId}\``;
+                } catch (err) {
+                    reply = `❌ Error: ${err.message}`;
+                }
+                break;
+            }
+            case '/restore_status': {
+                try {
+                    const RestoreService = require('./backup/RestoreService');
+                    const status = await RestoreService.listActiveRestores();
+                    reply = `🔄 *Restore Status*\n${status.message}`;
+                } catch (err) {
+                    reply = `❌ Error: ${err.message}`;
+                }
+                break;
+            }
+            case '/restore_help': {
+                try {
+                    const RestoreService = require('./backup/RestoreService');
+                    reply = RestoreService.getRecoveryInstructions()
+                        .split('\n').slice(0, 20).join('\n'); // first 20 lines for Telegram
+                } catch (err) {
+                    reply = `❌ Error: ${err.message}`;
+                }
+                break;
+            }
+            case '/backup_integrity': {
+                try {
+                    const BackupScheduler = require('./backup/BackupScheduler');
+                    reply = '⏳ Running integrity check on recent backups…';
+                    await this.sendMessage(chatId, reply, { parse_mode: 'Markdown' });
+                    await BackupScheduler.triggerIntegrityCheck();
+                    reply = '✅ Integrity check complete — check Telegram for results';
+                } catch (err) {
+                    reply = `❌ Error: ${err.message}`;
+                }
+                break;
+            }
+            case '/storage_report': {
+                try {
+                    const BackupScheduler = require('./backup/BackupScheduler');
+                    reply = '⏳ Generating storage report…';
+                    await this.sendMessage(chatId, reply, { parse_mode: 'Markdown' });
+                    await BackupScheduler.triggerStorageReport();
+                    reply = '✅ Report sent above';
+                } catch (err) {
+                    reply = `❌ Error: ${err.message}`;
+                }
+                break;
+            }
+
             default:
-                reply = `*Sparkle Media Bot Commands:*\n/media_status - Storage health & counts\n/migration_status - Migration progress\n/failed_migrations - View failed assets\n/storage_usage - Current usage summary`;
+                reply =
+                    `*Sparkle Admin Bot Commands:*\n\n` +
+                    `📊 *Storage*\n` +
+                    `/storage_status — Provider health & asset counts\n` +
+                    `/storage_usage — Current usage summary\n` +
+                    `/storage_report — Full weekly report (on demand)\n\n` +
+                    `💾 *Backups*\n` +
+                    `/backup_status — Queue metrics (waiting/active/failed)\n` +
+                    `/backup_history — Last 10 completed backup jobs\n` +
+                    `/backup_failures — Failed jobs needing attention\n` +
+                    `/backup_now — Trigger pending media backups\n` +
+                    `/database_backup — Trigger immediate DB backup\n` +
+                    `/backup_integrity — Verify recent backups on B2\n\n` +
+                    `🔄 *Recovery*\n` +
+                    `/restore_status — Active restore jobs\n` +
+                    `/restore_help — Recovery instructions\n\n` +
+                    `📡 *Migration*\n` +
+                    `/migration_status — Cloudinary→R2 migration\n` +
+                    `/failed_migrations — Failed migration assets`;
         }
 
         await this.sendMessage(chatId, reply, { parse_mode: 'Markdown' });

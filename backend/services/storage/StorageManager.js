@@ -5,6 +5,13 @@ const BackblazeB2Adapter = require('./BackblazeB2Adapter');
 const CloudinaryAdapter = require('./CloudinaryAdapter');
 const logger = require('../../utils/logger');
 
+// Lazy to avoid circular dep at boot
+let _MediaRouter = null;
+function getMediaRouter() {
+    if (!_MediaRouter) _MediaRouter = require('./MediaRouter');
+    return _MediaRouter;
+}
+
 class StorageManager {
     constructor() {
         this.primaryProviderName = process.env.MEDIA_STORAGE_PRIMARY || 'r2';
@@ -15,6 +22,21 @@ class StorageManager {
             b2: new BackblazeB2Adapter(),
             cloudinary: new CloudinaryAdapter()
         };
+    }
+
+    /**
+     * Get the correct adapter for a given Sparkle feature.
+     * Uses MediaRouter feature map — never trusts client input.
+     */
+    getAdapterForFeature(feature) {
+        return getMediaRouter().getAdapterForFeature(feature);
+    }
+
+    /**
+     * Get the provider name for a given feature.
+     */
+    getProviderForFeature(feature) {
+        return getMediaRouter().getProviderForFeature(feature);
     }
 
     /**

@@ -4,7 +4,11 @@ const {
     GetObjectCommand, 
     HeadObjectCommand, 
     DeleteObjectCommand, 
-    ListObjectsV2Command 
+    ListObjectsV2Command,
+    CreateMultipartUploadCommand,
+    UploadPartCommand,
+    CompleteMultipartUploadCommand,
+    AbortMultipartUploadCommand
 } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const crypto = require('crypto');
@@ -160,6 +164,116 @@ class BackblazeB2Adapter extends StorageProvider {
             return `${this.publicDomain}/${cleanKey}`;
         }
         return `${this.endpoint}/${targetBucket}/${cleanKey}`;
+    }
+
+    /**
+     * Stream a Readable directly into B2 via S3 multipart upload (for large videos/backups).
+     * Never buffers the whole file in memory; computes SHA-256 on the fly.
+     */
+    async uploadStreamMultipart({ key, stream, contentType, metadata = {}, bucket, partSize = 8 * 1024 * 1024 }) {
+        const targetBucket = bucket || this.bucket;
+        const hash = crypto.createHash('sha256');
+        let totalSize = 0;
+
+        // Buffer into partSize chunks (minimum S3 part size is 5MB except last part)
+        const minPartSize = Math.max(partSize, 5 * 1024 * 1024);
+        let chunks = [];
+        let bufferedBytes = 0;
+        let partNumber = 1;
+        let uploadId = null;
+        const completedParts = [];
+
+        const flushPart = async (partBuf) => {
+            if (!uploadId) {
+                const init = await this.client.send(new CreateMultipartUploadCommand({
+                    Bucket: targetBucket,
+                    Key: key,
+                    ContentType: contentType || 'application/octet-stream',
+                    Metadata: metadata
+                }));
+                uploadId = init.UploadId;
+            }
+            const up = await this.client.send(new UploadPartCommand({
+                Bucket: targetBucket,
+                Key: key,
+                UploadId: uploadId,
+                PartNumber: partNumber,
+                Body: partBuf
+            }));
+            completedParts.push({ ETag: up.ETag, PartNumber: partNumber });
+            partNumber++;
+        };
+
+        try {
+            for await (const chunk of stream) {
+                const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+                hash.update(buf);
+                totalSize += buf.length;
+                chunks.push(buf);
+                bufferedBytes += buf.length;
+
+                if (bufferedBytes >= minPartSize) {
+                    const combined = Buffer.concat(chunks);
+                    chunks = [];
+                    bufferedBytes = 0;
+                    await flushPart(combined);
+                }
+            }
+
+            const tail = chunks.length > 0 ? Buffer.concat(chunks) : Buffer.alloc(0);
+            const sha256 = hash.digest('hex');
+
+            if (!uploadId) {
+                // Entire stream was smaller than minPartSize -> single PutObject
+                const res = await this.client.send(new PutObjectCommand({
+                    Bucket: targetBucket,
+                    Key: key,
+                    Body: tail,
+                    ContentType: contentType || 'application/octet-stream',
+                    Metadata: {
+                        ...metadata,
+                        'sha256-checksum': sha256
+                    }
+                }));
+                return {
+                    key,
+                    bucket: targetBucket,
+                    publicUrl: this.getPublicUrl({ key, bucket: targetBucket }),
+                    etag: res.ETag ? res.ETag.replace(/"/g, '') : null,
+                    size: totalSize,
+                    sha256
+                };
+            }
+
+            if (tail.length > 0) {
+                await flushPart(tail);
+            }
+
+            const comp = await this.client.send(new CompleteMultipartUploadCommand({
+                Bucket: targetBucket,
+                Key: key,
+                UploadId: uploadId,
+                MultipartUpload: { Parts: completedParts }
+            }));
+
+            return {
+                key,
+                bucket: targetBucket,
+                publicUrl: this.getPublicUrl({ key, bucket: targetBucket }),
+                etag: comp.ETag ? comp.ETag.replace(/"/g, '') : null,
+                size: totalSize,
+                sha256
+            };
+        } catch (err) {
+            if (uploadId) {
+                await this.client.send(new AbortMultipartUploadCommand({
+                    Bucket: targetBucket,
+                    Key: key,
+                    UploadId: uploadId
+                })).catch(() => {});
+            }
+            throw err;
+        }
     }
 
     /**

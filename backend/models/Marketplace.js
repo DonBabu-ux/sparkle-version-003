@@ -94,54 +94,6 @@ class Marketplace {
 
 
     /**
-     * Toggle favorite for a listing
-     */
-    static async toggleFavorite(userId, listingId) {
-        const [existing] = await pool.query(
-            'SELECT favorite_id FROM marketplace_favorites WHERE user_id = ? AND listing_id = ?',
-            [userId, listingId]
-        );
-
-        if (existing.length > 0) {
-            await pool.query('DELETE FROM marketplace_favorites WHERE favorite_id = ?', [existing[0].favorite_id]);
-            return { favorited: false };
-        } else {
-            const favorite_id = uuidv4();
-            await pool.query(
-                'INSERT INTO marketplace_favorites (favorite_id, user_id, listing_id) VALUES (?, ?, ?)',
-                [favorite_id, userId, listingId]
-            );
-
-            // Notify seller
-            try {
-                const [[listing]] = await pool.query(
-                    'SELECT seller_id, title FROM marketplace_listings WHERE listing_id = ?',
-                    [listingId]
-                );
-                const [[user]] = await pool.query('SELECT username FROM users WHERE user_id = ?', [userId]);
-                
-                if (listing && listing.seller_id !== userId) {
-                    const notificationController = require('../controllers/notification.controller');
-                    notificationController.createNotification({
-                        user_id: listing.seller_id,
-                        actor_id: userId,
-                        type: 'marketplace_favorite',
-                        title: '❤️ Someone liked your item!',
-                        content: `${user.username} favorited your listing: "${listing.title}"`,
-                        related_id: listingId,
-                        related_type: 'marketplace_listing',
-                        action_url: `/marketplace/listings/${listingId}`
-                    }).catch(() => {});
-                }
-            } catch (err) {
-                logger.error('Error notifying seller of favorite:', err);
-            }
-
-            return { favorited: true };
-        }
-    }
-
-    /**
      * Record a view for a listing
      */
     static async recordView(listingId, userId = null) {
@@ -155,39 +107,6 @@ class Marketplace {
             logger.error('Error recording view:', error);
             return false;
         }
-    }
-
-    /**
-     * Add a review for a seller
-     */
-    static async createReview(reviewData) {
-        const { listing_id, reviewer_id, reviewee_id, rating, comment, transaction_type } = reviewData;
-        const review_id = uuidv4();
-
-        // Check for duplicate review
-        const [existing] = await pool.query(
-            'SELECT review_id FROM marketplace_reviews WHERE listing_id = ? AND reviewer_id = ?',
-            [listing_id, reviewer_id]
-        );
-
-        if (existing.length > 0) {
-            // Update existing review instead of creating new one
-            await pool.query(
-                'UPDATE marketplace_reviews SET rating = ?, comment = ?, transaction_type = ?, created_at = NOW() WHERE review_id = ?',
-                [rating, comment, transaction_type, existing[0].review_id]
-            );
-            return { review_id: existing[0].review_id, updated: true };
-        }
-
-        await pool.query(
-            'INSERT INTO marketplace_reviews (review_id, listing_id, reviewer_id, reviewee_id, rating, comment, transaction_type) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [review_id, listing_id, reviewer_id, reviewee_id, rating, comment, transaction_type]
-        );
-
-        // Update listing average rating
-        await this.updateAverageRating(listing_id);
-
-        return { review_id, updated: false };
     }
 
     static async updateAverageRating(listingId) {
@@ -224,121 +143,6 @@ class Marketplace {
             [listingId]
         );
         return true;
-    }
-
-    /**
-     * Toggle favorite for a seller
-     */
-    static async toggleFavoriteSeller(userId, sellerId) {
-        const [existing] = await pool.query(
-            'SELECT favorite_id FROM marketplace_favorite_sellers WHERE user_id = ? AND seller_id = ?',
-            [userId, sellerId]
-        );
-
-        if (existing.length > 0) {
-            await pool.query('DELETE FROM marketplace_favorite_sellers WHERE favorite_id = ?', [existing[0].favorite_id]);
-            return { favorited: false };
-        } else {
-            await pool.query(
-                'INSERT INTO marketplace_favorite_sellers (favorite_id, user_id, seller_id) VALUES (?, ?, ?)',
-                [uuidv4(), userId, sellerId]
-            );
-            return { favorited: true };
-        }
-    }
-
-    /**
-     * Toggle seller alert (notify me on new listings)
-     */
-    static async toggleSellerAlert(userId, sellerId) {
-        const [existing] = await pool.query(
-            'SELECT alert_id, is_active FROM marketplace_seller_alerts WHERE user_id = ? AND seller_id = ?',
-            [userId, sellerId]
-        );
-
-        if (existing.length > 0) {
-            const nextActive = existing[0].is_active ? 0 : 1;
-            await pool.query(
-                'UPDATE marketplace_seller_alerts SET is_active = ? WHERE alert_id = ?',
-                [nextActive, existing[0].alert_id]
-            );
-            return { alerted: Boolean(nextActive) };
-        } else {
-            await pool.query(
-                'INSERT INTO marketplace_seller_alerts (alert_id, user_id, seller_id, is_active) VALUES (?, ?, ?, 1)',
-                [uuidv4(), userId, sellerId]
-            );
-            return { alerted: true };
-        }
-    }
-
-    /**
-     * Get seller alert status for user
-     */
-    static async getSellerAlertStatus(userId, sellerId) {
-        if (!userId || !sellerId) return { alerted: false };
-        const [existing] = await pool.query(
-            'SELECT is_active FROM marketplace_seller_alerts WHERE user_id = ? AND seller_id = ?',
-            [userId, sellerId]
-        );
-        return { alerted: Boolean(existing[0]?.is_active) };
-    }
-
-    /**
-     * Get list of user IDs who subscribed to seller alerts
-     */
-    static async getUsersAlertedForSeller(sellerId) {
-        if (!sellerId) return [];
-        const [rows] = await pool.query(
-            'SELECT user_id FROM marketplace_seller_alerts WHERE seller_id = ? AND is_active = 1',
-            [sellerId]
-        );
-        return rows.map(r => r.user_id);
-    }
-
-    /**
-     * Create a review for a seller
-     */
-    static async createReview(reviewData) {
-        const { listing_id, reviewer_id, reviewee_id, rating, comment, transaction_type } = reviewData;
-        const review_id = uuidv4();
-        await pool.query(
-            'INSERT INTO marketplace_reviews (review_id, listing_id, reviewer_id, reviewee_id, rating, comment, transaction_type) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [review_id, listing_id, reviewer_id, reviewee_id, rating, comment, transaction_type]
-        );
-        return { review_id };
-    }
-
-    /**
-     * Get reviews for a user
-     */
-    static async getUserReviews(userId) {
-        const [rows] = await pool.query(
-            `SELECT r.*, u.username as reviewer_username, u.avatar_url as reviewer_avatar
-             FROM marketplace_reviews r
-             JOIN users u ON r.reviewer_id = u.user_id
-             WHERE r.reviewee_id = ?
-             ORDER BY r.created_at DESC`,
-            [userId]
-        );
-        return rows;
-    }
-
-    /**
-     * Get user's favorited listings
-     */
-    static async getUserFavorites(userId) {
-        const [rows] = await pool.query(
-            `SELECT f.favorite_id, l.*, u.username as seller_username, 
-                    (SELECT media_url FROM listing_media WHERE listing_id = l.listing_id LIMIT 1) as media_url
-             FROM marketplace_favorites f
-             JOIN marketplace_listings l ON f.listing_id = l.listing_id
-             JOIN users u ON l.seller_id = u.user_id
-             WHERE f.user_id = ?`,
-            [userId]
-        );
-        await Marketplace.populateListingsMedia(rows);
-        return rows;
     }
 
     /**
@@ -810,124 +614,6 @@ class Marketplace {
     }
 
     /**
-     * Create a new marketplace listing (MySQL + Cloudinary support)
-     */
-    static async createListing(listingData) {
-        const connection = await pool.getConnection();
-        const { seller_id, title, description, price, category, condition, campus, location, latitude, longitude, tags, media, image_url } = listingData;
-        
-        try {
-            await connection.beginTransaction();
-
-            const listing_id = uuidv4();
-
-            // 1. Insert into marketplace_listings
-            await connection.query(
-                `INSERT INTO marketplace_listings 
-                (listing_id, seller_id, title, description, price, category, \`condition\`, campus, location, latitude, longitude, status, image_url, tags) 
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
-                [listing_id, seller_id, title, description, price, category, condition, campus, location, latitude || null, longitude || null, image_url, JSON.stringify(tags || [])]
-            );
-
-            // 2. Insert media
-            if (media && media.length > 0) {
-                for (const item of media) {
-                    await connection.query(
-                        'INSERT INTO listing_media (media_id, listing_id, media_url, media_type, upload_order) VALUES (?, ?, ?, ?, ?)',
-                        [uuidv4(), listing_id, item.url, item.type, item.order]
-                    );
-                }
-            }
-
-            // 3. Insert tags (optional)
-            if (tags && tags.length > 0) {
-                for (const tag of tags) {
-                    await connection.query(
-                        'INSERT INTO listing_tags (listing_id, tag_name) VALUES (?, ?)',
-                        [listing_id, tag]
-                    );
-                }
-            }
-
-            await connection.commit();
-            return listing_id;
-        } catch (error) {
-            await connection.rollback();
-            logger.error('Error in createListing:', error);
-            throw error;
-        } finally {
-            connection.release();
-        }
-    }
-
-    /**
-     * Update an existing listing
-     */
-    static async updateListing(id, sellerId, updates) {
-        const connection = await pool.getConnection();
-        try {
-            await connection.beginTransaction();
-
-            const [listing] = await connection.query(
-                'SELECT listing_id FROM marketplace_listings WHERE listing_id = ? AND seller_id = ?',
-                [id, sellerId]
-            );
-
-            if (listing.length === 0) throw new Error('Listing not found or unauthorized');
-
-            // Build dynamic update query
-            const fields = [];
-            const values = [];
-            const allowedFields = ['title', 'description', 'price', 'category', 'condition', 'campus', 'location', 'latitude', 'longitude', 'status'];
-
-            for (const key of allowedFields) {
-                if (updates[key] !== undefined) {
-                    fields.push(`\`${key}\` = ?`);
-                    values.push(updates[key]);
-                }
-            }
-
-            if (fields.length > 0) {
-                values.push(id);
-                await connection.query(
-                    `UPDATE marketplace_listings SET ${fields.join(', ')}, updated_at = NOW() WHERE listing_id = ?`,
-                    values
-                );
-            }
-
-            // Sync media if provided
-            if (updates.media) {
-                await connection.query('DELETE FROM listing_media WHERE listing_id = ?', [id]);
-                for (const item of updates.media) {
-                    await connection.query(
-                        'INSERT INTO listing_media (media_id, listing_id, media_url, media_type, upload_order) VALUES (?, ?, ?, ?, ?)',
-                        [uuidv4(), id, item.url, item.type, item.order]
-                    );
-                }
-            }
-
-            await connection.commit();
-            return true;
-        } catch (error) {
-            await connection.rollback();
-            throw error;
-        } finally {
-            connection.release();
-        }
-    }
-
-    /**
-     * Boost a listing (promote it)
-     */
-    static async boostListing(listingId) {
-        await pool.query(
-            'UPDATE marketplace_listings SET boost_count = boost_count + 1, last_boosted_at = NOW(), is_promoted = 1 WHERE listing_id = ?',
-            [listingId]
-        );
-        return true;
-    }
-
-    /**
      * Place an order with listing snapshot
      * Derives critical values from DB but allows custom meetup details.
      */
@@ -1028,97 +714,33 @@ class Marketplace {
     }
 
     /**
-     * Block a user
-     */
-    static async blockUser(userId, blockedId, reason) {
-        await pool.query(
-            'INSERT INTO marketplace_user_blocks (block_id, blocker_id, blocked_id, reason) VALUES (?, ?, ?, ?)',
-            [uuidv4(), userId, blockedId, reason]
-        );
-        return true;
-    }
-
-    /**
-     * Create a review for a completed order
-     */
-    static async createReview(reviewData) {
-        const { listing_id, reviewer_id, reviewee_id, rating, comment, transaction_type } = reviewData;
-        
-        // Verify order is completed
-        const [orders] = await pool.query(
-            "SELECT order_id FROM marketplace_orders WHERE listing_id = ? AND status = 'completed'",
-            [listing_id]
-        );
-        if (orders.length === 0) throw new Error('Incomplete transaction cannot be reviewed');
-
-        await pool.query(
-            `INSERT INTO marketplace_reviews 
-             (review_id, listing_id, reviewer_id, reviewee_id, rating, comment, transaction_type) 
-             VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [uuidv4(), listing_id, reviewer_id, reviewee_id, rating, comment, transaction_type]
-        );
-        return true;
-    }
-
-    /**
-     * Relist a sold/cancelled item
-     */
-    static async relistItem(id, userId) {
-        const connection = await pool.getConnection();
-        try {
-            await connection.beginTransaction();
-
-            // Get original listing
-            const [listings] = await connection.query(
-                'SELECT * FROM marketplace_listings WHERE listing_id = ? AND seller_id = ?',
-                [id, userId]
-            );
-
-            if (listings.length === 0) throw new Error('LISTING_NOT_FOUND');
-            const original = listings[0];
-
-            const new_listing_id = uuidv4();
-
-            // Create new listing
-            await connection.query(
-                `INSERT INTO marketplace_listings 
-                 (listing_id, seller_id, title, description, price, category, condition, campus, location, status) 
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
-                [new_listing_id, userId, original.title, original.description, original.price,
-                    original.category, original.condition, original.campus, original.location]
-            );
-
-            // Copy media
-            const [media] = await connection.query('SELECT * FROM listing_media WHERE listing_id = ?', [id]);
-            for (const m of media) {
-                await connection.query(
-                    'INSERT INTO listing_media (media_id, listing_id, media_url, media_type, upload_order) VALUES (?, ?, ?, ?, ?)',
-                    [uuidv4(), new_listing_id, m.media_url, m.media_type, m.upload_order]
-                );
-            }
-
-            await connection.commit();
-            return new_listing_id;
-        } catch (error) {
-            await connection.rollback();
-            throw error;
-        } finally {
-            connection.release();
-        }
-    }
-    /**
      * Update a listing with dynamic fields
      */
-    static async updateListing(listingId, updateData) {
+    static async updateListing(listingId, updateData, sellerId = null) {
         const connection = await pool.getConnection();
         const { media, ...fields } = updateData;
 
+        const ALLOWED_FIELDS = ['title', 'description', 'price', 'category', 'condition', 'campus', 'location', 'latitude', 'longitude', 'status'];
+
         try {
             await connection.beginTransaction();
 
-            if (Object.keys(fields).length > 0) {
-                const setClauses = Object.keys(fields).map(key => `\`${key}\` = ?`).join(', ');
-                const values = Object.values(fields);
+            // Re-verify ownership in the model so ANY caller (not just the
+            // controller) cannot edit someone else’s listing.
+            if (sellerId !== null && sellerId !== undefined) {
+                const [owner] = await connection.query(
+                    'SELECT seller_id FROM marketplace_listings WHERE listing_id = ?',
+                    [listingId]
+                );
+                if (!owner || owner.length === 0 || owner[0].seller_id !== sellerId) {
+                    throw new Error('Listing not found or unauthorized');
+                }
+            }
+
+
+            if (Object.keys(fields).some((key) => ALLOWED_FIELDS.includes(key))) {
+                const setClauses = Object.keys(fields).filter((key) => ALLOWED_FIELDS.includes(key)).map(key => `\`${key}\` = ?`).join(', ');
+                const values = Object.keys(fields).filter((key) => ALLOWED_FIELDS.includes(key)).map((key) => fields[key]);
                 
                 await connection.query(
                     `UPDATE marketplace_listings SET ${setClauses}, updated_at = CURRENT_TIMESTAMP WHERE listing_id = ?`,
@@ -1160,47 +782,13 @@ class Marketplace {
     }
 
     /**
-     * Block a user for marketplace safety
-     */
-    static async blockUser(blockerId, blockedId, reason) {
-        await pool.query(
-            'INSERT INTO marketplace_user_blocks (block_id, blocker_id, blocked_id, reason) VALUES (?, ?, ?, ?)',
-            [uuidv4(), blockerId, blockedId, reason]
-        );
-    }
-
-    /**
-     * Create a review for a completed order
-     */
-    static async createReview(reviewData) {
-        const { reviewer_id, reviewee_id, listing_id, rating, comment, transaction_type } = reviewData;
-        
-        // Verification: Verify there was a COMPLETED order for this listing and buyer/seller
-        const [orders] = await pool.query(
-            `SELECT order_id FROM marketplace_orders 
-             WHERE listing_id = ? AND status = 'completed' 
-             AND ((buyer_id = ? AND seller_id = ?) OR (buyer_id = ? AND seller_id = ?))`,
-            [listing_id, reviewer_id, reviewee_id, reviewee_id, reviewer_id]
-        );
-
-        if (orders.length === 0) {
-            throw new Error('Only participants of a completed order can leave reviews');
-        }
-
-        await pool.query(
-            'INSERT INTO marketplace_reviews (review_id, listing_id, reviewer_id, reviewee_id, rating, comment, transaction_type) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [uuidv4(), listing_id, reviewer_id, reviewee_id, rating, comment, transaction_type]
-        );
-    }
-
-    /**
      * Create a listing (Unified method for the fixed controller)
      */
     static async createListing(listingData) {
         const connection = await pool.getConnection();
         const {
             seller_id, title, description, price, category, 
-            condition, campus, location, tags, image_url, media
+            condition, campus, location, latitude, longitude, tags, image_url, media
         } = listingData;
 
         try {
@@ -1211,8 +799,8 @@ class Marketplace {
             // Insert listing
             await connection.query(
                 `INSERT INTO marketplace_listings 
-                (listing_id, seller_id, title, description, price, category, \`condition\`, campus, location, image_url, tags) 
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                (listing_id, seller_id, title, description, price, category, \`condition\`, campus, location, latitude, longitude, image_url, tags) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     listingId,
                     seller_id,
@@ -1222,7 +810,7 @@ class Marketplace {
                     category || 'other',
                     condition || 'good',
                     campus,
-                    location || '',
+                    location || '', latitude ?? null, longitude ?? null,
                     image_url,
                     Array.isArray(tags) ? JSON.stringify(tags) : tags || null
                 ]
@@ -2408,6 +1996,7 @@ class Marketplace {
                     'UPDATE marketplace_reviews SET rating = ?, comment = ?, updated_at = NOW() WHERE review_id = ?',
                     [rating, comment || null, existing[0].review_id]
                 );
+                if (listing_id) await this.updateAverageRating(listing_id);
                 return { updated: true, review_id: existing[0].review_id };
             }
 
@@ -2416,6 +2005,7 @@ class Marketplace {
                  VALUES (?, ?, ?, ?, ?, ?, ?)`,
                 [review_id, listing_id || null, reviewer_id, reviewee_id, rating, comment || null, transaction_type || 'purchase']
             );
+            if (listing_id) await this.updateAverageRating(listing_id);
             return { updated: false, review_id };
         } catch (error) {
             logger.error('Error in createReview:', error);
@@ -2429,7 +2019,7 @@ class Marketplace {
     static async blockUser(blockerId, blockedId, reason) {
         try {
             await pool.query(`
-                CREATE TABLE IF NOT EXISTS marketplace_blocks (
+                CREATE TABLE IF NOT EXISTS marketplace_user_blocks (
                     block_id CHAR(36) PRIMARY KEY,
                     blocker_id CHAR(36) NOT NULL,
                     blocked_id CHAR(36) NOT NULL,
@@ -2440,17 +2030,17 @@ class Marketplace {
             `);
 
             const [existing] = await pool.query(
-                'SELECT block_id FROM marketplace_blocks WHERE blocker_id = ? AND blocked_id = ?',
+                'SELECT block_id FROM marketplace_user_blocks WHERE blocker_id = ? AND blocked_id = ?',
                 [blockerId, blockedId]
             );
 
             if (existing.length > 0) {
-                await pool.query('DELETE FROM marketplace_blocks WHERE block_id = ?', [existing[0].block_id]);
+                await pool.query('DELETE FROM marketplace_user_blocks WHERE block_id = ?', [existing[0].block_id]);
                 return { blocked: false };
             }
 
             await pool.query(
-                'INSERT INTO marketplace_blocks (block_id, blocker_id, blocked_id, reason) VALUES (?, ?, ?, ?)',
+                'INSERT INTO marketplace_user_blocks (block_id, blocker_id, blocked_id, reason) VALUES (?, ?, ?, ?)',
                 [uuidv4(), blockerId, blockedId, reason || null]
             );
             return { blocked: true };

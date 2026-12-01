@@ -441,7 +441,7 @@ const updateListing = [
                 updateData[key] === undefined && delete updateData[key]
             );
             
-            await Marketplace.updateListing(listingId, updateData);
+            await Marketplace.updateListing(listingId, updateData, user.user_id);
             
             res.json({
                 success: true,

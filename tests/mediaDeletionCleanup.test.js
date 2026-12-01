@@ -114,10 +114,10 @@ function storeRouter(store) {
                 (s) => [s.media_url, s.thumbnail_url, s.audio_url].some((u) => u && re.test(u))
             ) ? [1] : []];
         }
-        if (text.startsWith('SELECT sp.id FROM saved_posts sp')) {
+        if (text.startsWith('SELECT sp.post_id, sp.user_id FROM saved_posts sp')) {
             return [store.savedPosts
                 .filter((s) => !store.posts.some((p) => p.post_id === s.post_id))
-                .map((s) => ({ id: s.id }))];
+                .map((s) => ({ post_id: s.post_id, user_id: s.user_id }))];
         }
         if (text.startsWith('SELECT notification_id FROM notifications WHERE related_id IS NOT NULL')) {
             return [store.notifications
@@ -147,9 +147,13 @@ function storeRouter(store) {
             store.savedPosts = store.savedPosts.filter((s) => s.post_id !== params[0]);
             return affected(before, store.savedPosts.length);
         }
-        if (text === 'DELETE FROM saved_posts WHERE id IN (?)') {
+        if (text.startsWith('DELETE FROM saved_posts WHERE (post_id, user_id) IN (')) {
+            const pairs = [];
+            for (let i = 0; i + 1 < params.length; i += 2) pairs.push([params[i], params[i + 1]]);
             const before = store.savedPosts.length;
-            store.savedPosts = store.savedPosts.filter((s) => !params[0].includes(s.id));
+            store.savedPosts = store.savedPosts.filter(
+                (s) => !pairs.some(([pid, uid]) => s.post_id === pid && s.user_id === uid)
+            );
             return affected(before, store.savedPosts.length);
         }
         if (text.startsWith("DELETE FROM notifications WHERE related_type = 'post' AND related_id = ?")) {

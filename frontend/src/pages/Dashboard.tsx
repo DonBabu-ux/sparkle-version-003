@@ -19,7 +19,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import type { User } from '../types/user';
 import { getAvatarUrl } from '../utils/imageUtils';
 import { useUploadStore } from '../store/uploadStore';
-import { CloudUpload, RefreshCw, X as XIcon, User as UserIcon, VolumeX, Ban } from 'lucide-react';
+import { CloudUpload, RefreshCw, X as XIcon, User as UserIcon, VolumeX } from 'lucide-react';
 import { useUploadNotificationStore } from '../components/notifications/UploadNotificationCenter';
 import SetupNudgeBanner from '../components/setup/SetupNudgeBanner';
 import SetupSheet from '../components/setup/SetupSheet';
@@ -863,7 +863,7 @@ const posts = orderedPostIds.map(id => postsById[id]);
                     const targetId = storyContextMenu.user_id;
                     const uname = storyContextMenu.username;
                     setStoryContextMenu(null);
-                    setStories(prev => prev.filter(g => g.user_id !== targetId));
+                    setStories(stories.filter(g => g.user_id !== targetId));
                     showSuccess(`Muted @${uname}'s stories`);
                   }}
                   className="w-full h-12 px-4 rounded-2xl bg-white/5 hover:bg-white/10 flex items-center gap-3 text-sm font-semibold text-zinc-300 transition-all active:scale-[0.98]"

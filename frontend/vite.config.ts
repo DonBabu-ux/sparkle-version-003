@@ -24,11 +24,13 @@ export default defineConfig({
         // Route-level chunks (Moments ~700 kB, Messages ~685 kB, the moments
         // showcase ~916 kB) are visited far less often than the shell and were
         // being pulled down in the background on top of it — 8.1 MB of precache
-        // before the user had asked for a single one. Oversized route chunks are
-        // skipped here and fetched on demand at navigation time instead.
-        maximumFileSizeToCacheInBytes: 500000,
+        // before the user had asked for a single one. They are excluded by chunk-
+        // name prefix below and fetched on demand at navigation time instead.
+        // The byte limit is raised above the shell chunk so vite-plugin-pwa
+        // (which aborts the build when a *scanned* file exceeds it) stays quiet.
+        maximumFileSizeToCacheInBytes: 3000000,
         // Decorative wallpapers are large and not needed for a usable shell.
-        globIgnores: ['**/chat_wallpaper*.png', '**/no-profile.png'],
+        globIgnores: ['**/chat_wallpaper*.png', '**/no-profile.png', '**/Moments-*.js', '**/Messages-*.js', '**/MicrophoneShowcase-*.js', '**/wallpapers/**'],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp}'],
         runtimeCaching: [
           {

@@ -26,7 +26,7 @@ import type { Post as FeedPost } from '../types/post';
 // The canonical feed shape is shared with every other feed consumer via
 // types/post.ts; this re-export keeps existing `from './PostCard'` imports
 // working while guaranteeing the feed store and this component agree.
-export interface Post extends FeedPost {}
+export type Post = FeedPost;
 export type { FeedPost };
 
 interface PostCardProps {

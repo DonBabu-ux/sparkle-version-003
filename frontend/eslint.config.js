@@ -50,6 +50,16 @@ export default tseslint.config(
     },
   },
   {
+    // public/boot.js runs in the page (document/window/MutationObserver) and
+    // public/sw.js is a service worker (self, caches, clients). Neither is a
+    // Node script, so the Node-only override above fails no-undef on their
+    // real browser/service-worker globals.
+    files: ['public/**/*.js'],
+    languageOptions: {
+      globals: { ...globals.browser, ...globals.serviceworker, ...globals.worker },
+    },
+  },
+  {
     files: ['**/*.{ts,tsx}'],
     languageOptions: {
       ecmaVersion: 2020,

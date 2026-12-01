@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ChevronLeft, CheckCircle2, Clock, MapPin, Package, ShieldAlert, XCircle } from 'lucide-react';
+import { ChevronLeft, CheckCircle2, Clock, MapPin, Package, ShieldAlert, XCircle, Star } from 'lucide-react';
 import api from '../api/api';
 import { useUserStore } from '../store/userStore';
 import { showError, showSuccess } from '../utils/toast';
@@ -46,6 +46,11 @@ export default function OrderDetail() {
   const [order, setOrder] = useState<OrderDetailData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  // Review the other side once the order is done (buyer rates seller, seller rates buyer).
+  const [showRate, setShowRate] = useState(false);
+  const [rateValue, setRateValue] = useState(0);
+  const [rateComment, setRateComment] = useState('');
+  const [submittingRate, setSubmittingRate] = useState(false);
   const [working, setWorking] = useState(false);
 
   const loadOrder = useCallback(async () => {
@@ -98,6 +103,37 @@ export default function OrderDetail() {
       showError(err.response?.data?.message || 'Could not confirm the meetup');
     } finally {
       setWorking(false);
+    }
+  };
+
+  const submitReview = async () => {
+    if (!order || rateValue < 1) {
+      showError('Pick a star rating first');
+      return;
+    }
+    const revieweeId = isBuyer ? order.seller_id : order.buyer_id;
+    if (!order.listing_id || !revieweeId) {
+      showError('This order cannot be reviewed');
+      return;
+    }
+    setSubmittingRate(true);
+    try {
+      await api.post('/marketplace/reviews', {
+        listing_id: order.listing_id,
+        reviewee_id: revieweeId,
+        rating: rateValue,
+        comment: rateComment.trim(),
+        transaction_type: isBuyer ? 'buyer' : 'seller'
+      });
+      showSuccess('Thanks - your rating was posted');
+      setShowRate(false);
+      setRateValue(0);
+      setRateComment('');
+    } catch (err: any) {
+      logger.error('Review submit failed', err);
+      showError(err.response?.data?.message || 'Could not post your rating');
+    } finally {
+      setSubmittingRate(false);
     }
   };
 
@@ -256,6 +292,48 @@ export default function OrderDetail() {
               </button>
             </div>
           </>
+        )}
+        {order.status === 'completed' && (
+          <button
+            disabled={submittingRate}
+            onClick={() => setShowRate(true)}
+            className="w-full h-14 rounded-2xl bg-amber-50 text-amber-700 border border-amber-100 font-black disabled:opacity-50 flex items-center justify-center gap-2"
+          >
+            <Star size={18} />
+            {isBuyer ? 'Rate the seller' : 'Rate the buyer'}
+          </button>
+        )}
+
+        {showRate && order && (
+          <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-sm p-4" onClick={() => setShowRate(false)}>
+            <div className="w-full max-w-md bg-white dark:bg-zinc-900 rounded-[28px] p-6" onClick={(e) => e.stopPropagation()}>
+              <h3 className="text-lg font-black mb-1">Rate {isBuyer ? order.seller_username || 'the seller' : order.buyer_username || 'the buyer'}</h3>
+              <p className="text-sm text-marketplace-muted mb-5">How did the meetup go?</p>
+              <div className="flex items-center justify-center gap-2 mb-6">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button key={n} type="button" aria-label={`${n} star${n > 1 ? 's' : ''}`} onClick={() => setRateValue(n)} className="p-1 active:scale-90 transition-transform">
+                    <Star size={36} className={n <= rateValue ? 'text-amber-500 fill-amber-500' : 'text-marketplace-muted'} />
+                  </button>
+                ))}
+              </div>
+              <textarea
+                value={rateComment}
+                onChange={(e) => setRateComment(e.target.value)}
+                rows={3}
+                maxLength={1000}
+                placeholder="Optional: say something about the deal"
+                className="w-full rounded-2xl border border-marketplace-bg bg-marketplace-bg/40 p-4 text-sm outline-none focus:border-primary/50"
+              />
+              <div className="grid grid-cols-2 gap-3 mt-5">
+                <button disabled={submittingRate} onClick={() => setShowRate(false)} className="h-14 rounded-2xl bg-marketplace-bg font-black disabled:opacity-50">
+                  Not now
+                </button>
+                <button disabled={submittingRate || rateValue < 1} onClick={submitReview} className="h-14 rounded-2xl bg-marketplace-text text-white font-black disabled:opacity-50">
+                  {submittingRate ? 'Sending...' : 'Post rating'}
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </main>
     </div>

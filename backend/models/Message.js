@@ -1013,6 +1013,15 @@ class Message {
         return rows[0] || null;
     }
 
+    static async getByIds(messageIds) {
+        const ids = Array.isArray(messageIds) ? [...new Set(messageIds)].filter(Boolean) : [];
+        if (ids.length === 0) return new Map();
+        const [rows] = await db.query('SELECT * FROM messages WHERE message_id IN (?)', [ids]);
+        const map = new Map();
+        (rows || []).forEach((r) => map.set(r.message_id, r));
+        return map;
+    }
+
     /**
      * Enterprise Cursor Delta Sync: fetch messages for user where server_sequence > lastCursor
      */

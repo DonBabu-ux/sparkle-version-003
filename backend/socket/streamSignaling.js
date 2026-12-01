@@ -1,6 +1,7 @@
 // socket/streamSignaling.js — WebRTC signaling, real-time comments, guests & interactions for Sparkle Live
 const logger = require('../utils/logger');
 const pool = require('../config/database');
+const crypto = require('crypto');
 
 // streamId -> Set of socket.ids of viewers
 const streamViewers = new Map();
@@ -149,7 +150,7 @@ const handleStreamEvents = (io, socket) => {
                 logger.warn(`Mute check failed: ${err.message}`);
             }
 
-            const commentId = String(Date.now() + Math.random().toString(36).slice(2, 7));
+            const commentId = 'cmt_' + Date.now() + '_' + crypto.randomBytes(4).toString('hex');
             const commentPayload = {
                 id: commentId,
                 streamId,

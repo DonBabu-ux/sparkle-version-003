@@ -62,7 +62,7 @@ class Confession {
      */
     static async create(userId, content, affiliation, category = 'general', imageUrl = null) {
         const confessionId = crypto.randomUUID();
-        const randomId = Math.floor(1000 + Math.random() * 9000);
+        const randomId = crypto.randomInt(10000, 100000);
         const authorAlias = `Anonymous #${randomId}`;
 
         await pool.query(
@@ -198,7 +198,7 @@ class Confession {
             [confessionId]
         );
         
-        let alias = `Responder #${Math.floor(100 + Math.random() * 899)}`;
+        let alias = `Responder #${crypto.randomInt(10000, 100000)}`;
         if (confession.length > 0 && confession[0].user_id === userId) {
             alias = 'Author';
         } else {

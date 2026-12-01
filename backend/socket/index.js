@@ -1213,8 +1213,10 @@ socket.on('get-rooms', () => {
             try {
                 const forwardedMessages = [];
 
+                const sourceMessages = await Message.getByIds(rawMessageIds);
+
                 for (const srcMsgId of rawMessageIds) {
-                    const originalMsg = await Message.getById(srcMsgId);
+                    const originalMsg = sourceMessages.get(srcMsgId);
                     if (!originalMsg) continue;
 
                     const sourceChatId = originalMsg.chat_id || originalMsg.conversation_id || originalMsg.personal_chat_id;
@@ -1926,7 +1928,7 @@ async function ensureSparklyBotUserExists() {
 async function handleSparklyMentionInChat({ io, chatId, senderUserId, senderName, userMessage, replyToMessageId }) {
     await ensureSparklyBotUserExists();
     const cleanPrompt = userMessage.replace(/@sparkl(?:y|e)\b/gi, '').trim() || "Hi Sparkly, how can you help me today?";
-    const botMessageId = 'msg_sparkly_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
+    const botMessageId = 'msg_sparkly_' + Date.now() + '_' + crypto.randomBytes(3).toString('hex');
     const SparklyService = require('../services/sparkly.service');
 
     // Atomic server_sequence increment for chat order

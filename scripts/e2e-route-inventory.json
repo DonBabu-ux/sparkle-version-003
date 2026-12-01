@@ -83,7 +83,8 @@
     "/studio",
     "/analytics",
     "/wallet/history",
-    "/admin/login"
+    "/admin/login",
+    "/story-preview"
   ],
   "dynamicRoutes": [
     {

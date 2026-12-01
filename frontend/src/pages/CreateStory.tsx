@@ -1,7 +1,7 @@
 import { showError, showSuccess } from '../utils/toast';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { X, Settings, ChevronLeft, Send, Sparkles, Smile, Camera, Music, Search, Plus, TrendingUp, Type, AtSign, Wand2, Music4, ChevronDown, MapPin, AlignLeft, ArrowRightLeft, AlignCenter, AlignRight, CaseUpper, Pipette, CheckCircle2, Play, Pause, Music3, AlertCircle, Globe, Users, Heart, Lock, Pencil, Film, Save, FolderOpen, Layers, ImageOff } from 'lucide-react';
+import { X, Settings, ChevronLeft, Send, Sparkles, Smile, Camera, Music, Search, Plus, TrendingUp, Type, AtSign, Wand2, Music4, ChevronDown, AlignLeft, ArrowRightLeft, AlignCenter, AlignRight, CaseUpper, Pipette, CheckCircle2, Play, Pause, Music3, AlertCircle, Globe, Users, Heart, Lock, Pencil, Film, Save, FolderOpen, Layers, ImageOff } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import api from '../api/api';
 import { EnvironmentService } from '../services/EnvironmentService';
@@ -66,7 +66,6 @@ import {
   buildMediaFilterCss,
   exportEditedImageFile,
 } from '../components/stories/studio/storyStudioTypes';
-import { Scissors, Sliders, Image as ImageIcon } from 'lucide-react';
 
 type Phase = 'entry' | 'camera' | 'editor' | 'music_picker' | 'template_picker' | 'text_story';
 type Mode = 'post' | 'story' | 'reel';
@@ -123,12 +122,6 @@ const FILTERS = [
 
 // Audience options for the story privacy selector. Mirrors the backend
 // vocabulary in services/story-audience.service.js.
-const AUDIENCE_OPTIONS: { id: string; label: string; description: string }[] = [
-  { id: 'public', label: 'Everyone', description: 'Anyone on Sparkle can see this story' },
-  { id: 'followers', label: 'Followers', description: 'Only people who follow you' },
-  { id: 'close_friends', label: 'Close Friends', description: 'Only people on your close friends list' },
-  { id: 'only_me', label: 'Only Me', description: 'Only you can see this story' },
-];
 
 const AUDIENCE_LABEL_MAP: Record<string, string> = {
   public: 'Everyone',
@@ -289,7 +282,6 @@ export default function CreateStory() {
   // Cover-frame preview + the <video> element the scrubber seeks.
   const videoPreviewRef = useRef<HTMLVideoElement>(null);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
-  const [coverTime, setCoverTime] = useState(0);
   // Story-mode video cap the user picked in the camera (15s or 60s). The
   // provider is configured with it, so the recording loop enforces the cap.
   const [storyRecordDuration, setStoryRecordDuration] = useState(15);
@@ -314,13 +306,12 @@ export default function CreateStory() {
   const [musicAudioProgress, setMusicAudioProgress] = useState(0);
   const musicAudioRef = useRef<HTMLAudioElement | null>(null);
   const musicSearchTimerRef = useRef<any>(null);
-  const [showEditMenu, setShowEditMenu] = useState(false);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
-  const [editorText, setEditorText] = useState('');
+  const [editorText] = useState('');
+  const [showAudienceSheet] = useState(false);
 
   // Story audience/privacy (mirrors the moments audience model)
   const [audience, setAudience] = useState<string>('public');
-  const [showAudienceSheet, setShowAudienceSheet] = useState(false);
   const [closeFriends, setCloseFriends] = useState<SocialRow[]>([]);
   const [closeFriendLoading, setCloseFriendLoading] = useState(false);
   const [followerPool, setFollowerPool] = useState<SocialRow[]>([]);
@@ -1210,10 +1201,6 @@ export default function CreateStory() {
   };
 
   // â”€â”€ Editor overlay text styling (text/mention tool) â”€â”€
-  const [overlayFontId, setOverlayFontId] = useState<string>(FONTS[0].id);
-  const [overlayAlign, setOverlayAlign] = useState<'left' | 'center' | 'right'>('center');
-  const [overlayColor, setOverlayColor] = useState<string>(TEXT_COLORS[0].value);
-  const [overlayHighlight, setOverlayHighlight] = useState(false);
 
   // â”€â”€ Caption / save-to-device (story metadata, sent with the upload) â”€â”€
   const [caption, setCaption] = useState('');
@@ -1269,29 +1256,6 @@ export default function CreateStory() {
     return off;
   }, []);
 
-  const handleAddTextSticker = (content: string, type: 'text' | 'mention' = 'text') => {
-    if (!content.trim()) return;
-    const cleanContent = type === 'mention' && !content.startsWith('@') ? `@${content}` : content;
-    const chosenFont = FONTS.find(f => f.id === overlayFontId) || FONTS[0];
-    commitStickers([...stickers, {
-      id: 'st-' + Date.now(),
-      type: 'text',
-      config: {
-        text: cleanContent,
-        color: overlayColor,
-        font: chosenFont,
-        align: overlayAlign,
-        highlight: overlayHighlight,
-      },
-      x: 50,
-      y: 50,
-      scale: 1,
-      rotation: 0
-    }]);
-    triggerHaptic('click');
-    setEditorText('');
-    setActiveTool(null);
-  };
 
   // Saves an edited config back onto a placed sticker (poll/quiz/add yours).
   const handleStickerConfigSave = (id: string, config: InteractiveStickerConfig) => {
@@ -2487,7 +2451,7 @@ export default function CreateStory() {
                         initialTrimStart={trimStart}
                         initialTrimDuration={trimDuration}
                         coverUrl={coverUrl}
-                        onCaptureCover={(timeSec) => captureCoverFrame(timeSec)}
+                        onCaptureCover={(timeSec) => { void captureCoverFrame(timeSec); }}
                         onApply={(start, dur) => {
                           handleTrimChange(start, dur);
                           setActiveStudioModal(null);

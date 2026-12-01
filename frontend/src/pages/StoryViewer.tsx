@@ -1104,6 +1104,7 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
                              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-primary"
                            >
                              <Send size={18} />
+                           </button>
                          )}
                        </div>
                      )}

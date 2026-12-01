@@ -153,26 +153,35 @@ const createPersonalWallpaperTheme = (
   colors: { ...DEFAULT_THEME.colors },
 });
 
+// Chat wallpapers ship inside the app bundle by default. Point
+// VITE_WALLPAPER_BASE_URL at a CDN or object store to serve them from there
+// instead, which keeps this media out of the build and the APK. With the
+// variable unset the URLs below are unchanged, so local development works
+// exactly as before.
+const WALLPAPER_BASE = ((import.meta.env.VITE_WALLPAPER_BASE_URL as string | undefined) || '').replace(/\/+$/, '');
+const personalWallpaper = (name: string) => `${WALLPAPER_BASE}/assets/wallpapers/personal/${name}`;
+const wallpaperPoster = (name: string) => `${WALLPAPER_BASE}/assets/wallpapers/posters/${name}`;
+
 export const PERSONAL_WALLPAPER_THEMES: SparkleTheme[] = [
-  createPersonalWallpaperTheme('personal_0fc69247805846634757685da13d2def', 'Personal Photo 01', '/assets/wallpapers/personal/0fc69247805846634757685da13d2def.jpg', 'image'),
-  createPersonalWallpaperTheme('personal_170c9c74f7c79791b392b7a0daacf798', 'Personal Photo 02', '/assets/wallpapers/personal/170c9c74f7c79791b392b7a0daacf798.jpg', 'image'),
-  createPersonalWallpaperTheme('personal_17ad68e4466d38d38cf99abff66d627f', 'Personal Photo 03', '/assets/wallpapers/personal/17ad68e4466d38d38cf99abff66d627f.jpg', 'image'),
-  createPersonalWallpaperTheme('personal_28ede4345a9347b17748f5958f60fb14', 'Personal Photo 04', '/assets/wallpapers/personal/28ede4345a9347b17748f5958f60fb14.jpg', 'image'),
-  createPersonalWallpaperTheme('personal_36b2d904e3535759b3914afb5756179a', 'Personal Photo 05', '/assets/wallpapers/personal/36b2d904e3535759b3914afb5756179a.jpg', 'image'),
-  createPersonalWallpaperTheme('personal_390737e65a6511f574e3f96b43cb5f8d', 'Personal Photo 06', '/assets/wallpapers/personal/390737e65a6511f574e3f96b43cb5f8d.jpg', 'image'),
-  createPersonalWallpaperTheme('personal_43b09c66355ea3a082a372ab141185f1', 'Personal Photo 07', '/assets/wallpapers/personal/43b09c66355ea3a082a372ab141185f1.jpg', 'image'),
-  createPersonalWallpaperTheme('personal_467e9c3de56f843c9ad90f35881ff586', 'Personal Photo 08', '/assets/wallpapers/personal/467e9c3de56f843c9ad90f35881ff586.jpg', 'image'),
-  createPersonalWallpaperTheme('personal_4e6fd24a5bea0c3f07110a0403a521f4', 'Personal Photo 09', '/assets/wallpapers/personal/4e6fd24a5bea0c3f07110a0403a521f4.jpg', 'image'),
-  createPersonalWallpaperTheme('personal_6a45ab82b2c5ae5412b25125b37f519c', 'Personal Photo 10', '/assets/wallpapers/personal/6a45ab82b2c5ae5412b25125b37f519c.jpg', 'image'),
-  createPersonalWallpaperTheme('personal_720519956c10816031add7725fc28b35', 'Personal Photo 11', '/assets/wallpapers/personal/720519956c10816031add7725fc28b35.jpg', 'image'),
-  createPersonalWallpaperTheme('personal_8152ea3bc742580f5a7b7812c7c1e337', 'Personal Photo 12', '/assets/wallpapers/personal/8152ea3bc742580f5a7b7812c7c1e337.jpg', 'image'),
-  createPersonalWallpaperTheme('personal_8624a4892e4f62bb799daa5220273f51', 'Personal Photo 13', '/assets/wallpapers/personal/8624a4892e4f62bb799daa5220273f51.jpg', 'image'),
-  createPersonalWallpaperTheme('personal_96bf250c3b10a9de9c9b2ffd68af1a93', 'Personal Photo 14', '/assets/wallpapers/personal/96bf250c3b10a9de9c9b2ffd68af1a93.jpg', 'image'),
-  createPersonalWallpaperTheme('personal_a5d55763e663e1981dc5e17e2aa697ed', 'Personal Photo 15', '/assets/wallpapers/personal/a5d55763e663e1981dc5e17e2aa697ed.jpg', 'image'),
-  createPersonalWallpaperTheme('personal_e602afeb024a1260b7773f49107a3154', 'Personal Photo 16', '/assets/wallpapers/personal/e602afeb024a1260b7773f49107a3154.jpg', 'image'),
-  createPersonalWallpaperTheme('personal_VID_20261123_201538_791', 'Personal Video 01', '/assets/wallpapers/personal/VID_20261123_201538_791.mp4', 'video', '/assets/wallpapers/posters/VID_20261123_201538_791.png'),
-  createPersonalWallpaperTheme('personal_VID_20261123_201657_693', 'Personal Video 02', '/assets/wallpapers/personal/VID_20261123_201657_693.mp4', 'video', '/assets/wallpapers/posters/VID_20261123_201657_693.png'),
-  createPersonalWallpaperTheme('personal_VID_20261123_202033_836', 'Personal Video 03', '/assets/wallpapers/personal/VID_20261123_202033_836.mp4', 'video', '/assets/wallpapers/posters/VID_20261123_202033_836.png'),
+  createPersonalWallpaperTheme('personal_0fc69247805846634757685da13d2def', 'Personal Photo 01', personalWallpaper('0fc69247805846634757685da13d2def.jpg'), 'image'),
+  createPersonalWallpaperTheme('personal_170c9c74f7c79791b392b7a0daacf798', 'Personal Photo 02', personalWallpaper('170c9c74f7c79791b392b7a0daacf798.jpg'), 'image'),
+  createPersonalWallpaperTheme('personal_17ad68e4466d38d38cf99abff66d627f', 'Personal Photo 03', personalWallpaper('17ad68e4466d38d38cf99abff66d627f.jpg'), 'image'),
+  createPersonalWallpaperTheme('personal_28ede4345a9347b17748f5958f60fb14', 'Personal Photo 04', personalWallpaper('28ede4345a9347b17748f5958f60fb14.jpg'), 'image'),
+  createPersonalWallpaperTheme('personal_36b2d904e3535759b3914afb5756179a', 'Personal Photo 05', personalWallpaper('36b2d904e3535759b3914afb5756179a.jpg'), 'image'),
+  createPersonalWallpaperTheme('personal_390737e65a6511f574e3f96b43cb5f8d', 'Personal Photo 06', personalWallpaper('390737e65a6511f574e3f96b43cb5f8d.jpg'), 'image'),
+  createPersonalWallpaperTheme('personal_43b09c66355ea3a082a372ab141185f1', 'Personal Photo 07', personalWallpaper('43b09c66355ea3a082a372ab141185f1.jpg'), 'image'),
+  createPersonalWallpaperTheme('personal_467e9c3de56f843c9ad90f35881ff586', 'Personal Photo 08', personalWallpaper('467e9c3de56f843c9ad90f35881ff586.jpg'), 'image'),
+  createPersonalWallpaperTheme('personal_4e6fd24a5bea0c3f07110a0403a521f4', 'Personal Photo 09', personalWallpaper('4e6fd24a5bea0c3f07110a0403a521f4.jpg'), 'image'),
+  createPersonalWallpaperTheme('personal_6a45ab82b2c5ae5412b25125b37f519c', 'Personal Photo 10', personalWallpaper('6a45ab82b2c5ae5412b25125b37f519c.jpg'), 'image'),
+  createPersonalWallpaperTheme('personal_720519956c10816031add7725fc28b35', 'Personal Photo 11', personalWallpaper('720519956c10816031add7725fc28b35.jpg'), 'image'),
+  createPersonalWallpaperTheme('personal_8152ea3bc742580f5a7b7812c7c1e337', 'Personal Photo 12', personalWallpaper('8152ea3bc742580f5a7b7812c7c1e337.jpg'), 'image'),
+  createPersonalWallpaperTheme('personal_8624a4892e4f62bb799daa5220273f51', 'Personal Photo 13', personalWallpaper('8624a4892e4f62bb799daa5220273f51.jpg'), 'image'),
+  createPersonalWallpaperTheme('personal_96bf250c3b10a9de9c9b2ffd68af1a93', 'Personal Photo 14', personalWallpaper('96bf250c3b10a9de9c9b2ffd68af1a93.jpg'), 'image'),
+  createPersonalWallpaperTheme('personal_a5d55763e663e1981dc5e17e2aa697ed', 'Personal Photo 15', personalWallpaper('a5d55763e663e1981dc5e17e2aa697ed.jpg'), 'image'),
+  createPersonalWallpaperTheme('personal_e602afeb024a1260b7773f49107a3154', 'Personal Photo 16', personalWallpaper('e602afeb024a1260b7773f49107a3154.jpg'), 'image'),
+  createPersonalWallpaperTheme('personal_VID_20261123_201538_791', 'Personal Video 01', personalWallpaper('VID_20261123_201538_791.mp4'), 'video', wallpaperPoster('VID_20261123_201538_791.png')),
+  createPersonalWallpaperTheme('personal_VID_20261123_201657_693', 'Personal Video 02', personalWallpaper('VID_20261123_201657_693.mp4'), 'video', wallpaperPoster('VID_20261123_201657_693.png')),
+  createPersonalWallpaperTheme('personal_VID_20261123_202033_836', 'Personal Video 03', personalWallpaper('VID_20261123_202033_836.mp4'), 'video', wallpaperPoster('VID_20261123_202033_836.png')),
 ];
 
 export interface ThemeSelectorSection {

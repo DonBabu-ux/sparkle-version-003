@@ -22,9 +22,14 @@ export interface SparkleTheme {
   category: string;
   colors: ThemeColors;
   isDarkDefault: boolean;
-  wallpaperUrl?: string; // Optional custom wallpaper
+  wallpaperUrl?: string; // Optional custom wallpaper (network/bundled path)
   wallpaperType?: WallpaperMediaType;
   wallpaperPosterUrl?: string;
+  // Device-local wallpaper: a key into the wallpaper media store (IndexedDB
+  // on web, Capacitor Data on native). The Blob stays on the device, so a
+  // wallpaper is never base64 in localStorage. services/wallpaperMediaStore.
+  wallpaperMediaKey?: string;
+  wallpaperPosterKey?: string;
   wallpaperOpacity?: number;
   wallpaperOverlay?: number;
   blurIntensity?: number; // 0 to 100
@@ -130,59 +135,34 @@ export const PRESET_THEMES: SparkleTheme[] = [
 
 export const DEFAULT_THEME = PRESET_THEMES[0];
 
-const createPersonalWallpaperTheme = (
-  id: string,
-  name: string,
-  wallpaperUrl: string,
-  wallpaperType: WallpaperMediaType,
-  wallpaperPosterUrl?: string
-): SparkleTheme => ({
-  id,
-  name,
+export const PERSONAL_WALLPAPER_THEMES: SparkleTheme[] = [];
+
+/**
+ * Build a theme for a wallpaper already stored on the device. `mediaKey` is a
+ * wallpaperMediaStore key; the Blob is read back when the theme is applied.
+ */
+export const deviceWallpaperTheme = (opts: {
+  mediaKey: string;
+  posterKey?: string;
+  name: string;
+  kind: 'image' | 'video';
+  colors?: SparkleTheme['colors'];
+}): SparkleTheme => ({
+  id: `wp_${opts.mediaKey}`,
+  name: opts.name,
   category: 'My Wallpapers',
   isDarkDefault: true,
-  wallpaperUrl,
-  wallpaperType,
-  wallpaperPosterUrl,
+  wallpaperMediaKey: opts.mediaKey,
+  wallpaperPosterKey: opts.posterKey,
+  wallpaperType: opts.kind === 'video' ? 'video' : 'image',
   wallpaperStyle: 'cover',
-  wallpaperOpacity: wallpaperType === 'video' ? 0.78 : 0.86,
-  wallpaperOverlay: wallpaperType === 'video' ? 0.24 : 0.18,
+  wallpaperOpacity: opts.kind === 'video' ? 0.78 : 0.86,
+  wallpaperOverlay: opts.kind === 'video' ? 0.24 : 0.18,
   blurIntensity: 0,
   darknessOverlay: 0,
   animationType: 'none',
-  colors: { ...DEFAULT_THEME.colors },
+  colors: opts.colors || DEFAULT_THEME.colors,
 });
-
-// Chat wallpapers ship inside the app bundle by default. Point
-// VITE_WALLPAPER_BASE_URL at a CDN or object store to serve them from there
-// instead, which keeps this media out of the build and the APK. With the
-// variable unset the URLs below are unchanged, so local development works
-// exactly as before.
-const WALLPAPER_BASE = ((import.meta.env.VITE_WALLPAPER_BASE_URL as string | undefined) || '').replace(/\/+$/, '');
-const personalWallpaper = (name: string) => `${WALLPAPER_BASE}/assets/wallpapers/personal/${name}`;
-const wallpaperPoster = (name: string) => `${WALLPAPER_BASE}/assets/wallpapers/posters/${name}`;
-
-export const PERSONAL_WALLPAPER_THEMES: SparkleTheme[] = [
-  createPersonalWallpaperTheme('personal_0fc69247805846634757685da13d2def', 'Personal Photo 01', personalWallpaper('0fc69247805846634757685da13d2def.jpg'), 'image'),
-  createPersonalWallpaperTheme('personal_170c9c74f7c79791b392b7a0daacf798', 'Personal Photo 02', personalWallpaper('170c9c74f7c79791b392b7a0daacf798.jpg'), 'image'),
-  createPersonalWallpaperTheme('personal_17ad68e4466d38d38cf99abff66d627f', 'Personal Photo 03', personalWallpaper('17ad68e4466d38d38cf99abff66d627f.jpg'), 'image'),
-  createPersonalWallpaperTheme('personal_28ede4345a9347b17748f5958f60fb14', 'Personal Photo 04', personalWallpaper('28ede4345a9347b17748f5958f60fb14.jpg'), 'image'),
-  createPersonalWallpaperTheme('personal_36b2d904e3535759b3914afb5756179a', 'Personal Photo 05', personalWallpaper('36b2d904e3535759b3914afb5756179a.jpg'), 'image'),
-  createPersonalWallpaperTheme('personal_390737e65a6511f574e3f96b43cb5f8d', 'Personal Photo 06', personalWallpaper('390737e65a6511f574e3f96b43cb5f8d.jpg'), 'image'),
-  createPersonalWallpaperTheme('personal_43b09c66355ea3a082a372ab141185f1', 'Personal Photo 07', personalWallpaper('43b09c66355ea3a082a372ab141185f1.jpg'), 'image'),
-  createPersonalWallpaperTheme('personal_467e9c3de56f843c9ad90f35881ff586', 'Personal Photo 08', personalWallpaper('467e9c3de56f843c9ad90f35881ff586.jpg'), 'image'),
-  createPersonalWallpaperTheme('personal_4e6fd24a5bea0c3f07110a0403a521f4', 'Personal Photo 09', personalWallpaper('4e6fd24a5bea0c3f07110a0403a521f4.jpg'), 'image'),
-  createPersonalWallpaperTheme('personal_6a45ab82b2c5ae5412b25125b37f519c', 'Personal Photo 10', personalWallpaper('6a45ab82b2c5ae5412b25125b37f519c.jpg'), 'image'),
-  createPersonalWallpaperTheme('personal_720519956c10816031add7725fc28b35', 'Personal Photo 11', personalWallpaper('720519956c10816031add7725fc28b35.jpg'), 'image'),
-  createPersonalWallpaperTheme('personal_8152ea3bc742580f5a7b7812c7c1e337', 'Personal Photo 12', personalWallpaper('8152ea3bc742580f5a7b7812c7c1e337.jpg'), 'image'),
-  createPersonalWallpaperTheme('personal_8624a4892e4f62bb799daa5220273f51', 'Personal Photo 13', personalWallpaper('8624a4892e4f62bb799daa5220273f51.jpg'), 'image'),
-  createPersonalWallpaperTheme('personal_96bf250c3b10a9de9c9b2ffd68af1a93', 'Personal Photo 14', personalWallpaper('96bf250c3b10a9de9c9b2ffd68af1a93.jpg'), 'image'),
-  createPersonalWallpaperTheme('personal_a5d55763e663e1981dc5e17e2aa697ed', 'Personal Photo 15', personalWallpaper('a5d55763e663e1981dc5e17e2aa697ed.jpg'), 'image'),
-  createPersonalWallpaperTheme('personal_e602afeb024a1260b7773f49107a3154', 'Personal Photo 16', personalWallpaper('e602afeb024a1260b7773f49107a3154.jpg'), 'image'),
-  createPersonalWallpaperTheme('personal_VID_20261123_201538_791', 'Personal Video 01', personalWallpaper('VID_20261123_201538_791.mp4'), 'video', wallpaperPoster('VID_20261123_201538_791.png')),
-  createPersonalWallpaperTheme('personal_VID_20261123_201657_693', 'Personal Video 02', personalWallpaper('VID_20261123_201657_693.mp4'), 'video', wallpaperPoster('VID_20261123_201657_693.png')),
-  createPersonalWallpaperTheme('personal_VID_20261123_202033_836', 'Personal Video 03', personalWallpaper('VID_20261123_202033_836.mp4'), 'video', wallpaperPoster('VID_20261123_202033_836.png')),
-];
 
 export interface ThemeSelectorSection {
   name: string;
@@ -191,12 +171,25 @@ export interface ThemeSelectorSection {
 
 const existingThemes = PRESET_THEMES.slice(1);
 
-export const THEME_SELECTOR_SECTIONS: ThemeSelectorSection[] = [
+export const STATIC_THEME_SECTIONS: ThemeSelectorSection[] = [
   { name: 'Default', themes: [DEFAULT_THEME] },
-  { name: 'My Wallpapers', themes: PERSONAL_WALLPAPER_THEMES },
   { name: 'Sparkle Wallpapers', themes: existingThemes.filter(theme => !!theme.wallpaperUrl) },
   { name: 'Colors & Other Themes', themes: existingThemes.filter(theme => !theme.wallpaperUrl) },
 ];
+
+/**
+ * Section list for the theme picker: the user's own device wallpapers come
+ * first, then the shipped looks. Hide an empty 'My Wallpapers' so a fresh
+ * install does not show a blank section.
+ */
+export const themeSectionsWith = (userWallpapers: SparkleTheme[]): ThemeSelectorSection[] => {
+  const mine: ThemeSelectorSection[] = userWallpapers.length > 0
+    ? [{ name: 'My Wallpapers', themes: userWallpapers }]
+    : [];
+  return [...mine, ...STATIC_THEME_SECTIONS];
+};
+
+export const THEME_SELECTOR_SECTIONS: ThemeSelectorSection[] = themeSectionsWith([]);
 
 export const ALL_SELECTABLE_THEMES = THEME_SELECTOR_SECTIONS.flatMap(section => section.themes);
 
@@ -206,6 +199,9 @@ export const getThemeById = (id?: string | null): SparkleTheme =>
 interface ThemeState {
   chatThemes: Record<string, SparkleTheme>; // Maps chatId -> full theme object
   customThemes: SparkleTheme[];
+  // Wallpapers the user chose from their own phone, kept on the device.
+  addCustomWallpaper: (theme: SparkleTheme) => void;
+  removeCustomWallpaper: (themeId: string) => void;
   quickReactions: Record<string, string>; // Maps chatId -> emoji
   chatWordEffects: Record<string, WordEffect[]>; // Maps chatId -> array of effects
   chatNotificationSounds: Record<string, string>; // Maps chatId -> soundKey
@@ -260,6 +256,20 @@ export const useThemeStore = create<ThemeState>()(
           return { chatThemes: newThemes };
         });
       },
+
+  addCustomWallpaper: (theme: SparkleTheme) => {
+    set(state => ({
+      // Newest first, and re-adding the same device media replaces rather than
+      // duplicating it.
+      customThemes: [theme, ...state.customThemes.filter((t) => t.id !== theme.id)],
+    }));
+  },
+
+  removeCustomWallpaper: (themeId: string) => {
+    set(state => ({
+      customThemes: state.customThemes.filter((t) => t.id !== themeId),
+    }));
+  },
 
       getQuickReaction: (chatId: string) => {
         return get().quickReactions[chatId] || '👍';

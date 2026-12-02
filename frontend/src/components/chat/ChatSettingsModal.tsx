@@ -7,7 +7,8 @@ import { useNavigate } from 'react-router-dom';
 import { X, Search, Bell, Users, Image as ImageIcon, Pin, Volume2, Download, Share2, Clock, Eye, MoreHorizontal, Shield, Lock, MinusCircle, ShieldAlert, AlertTriangle, Trash2, ChevronLeft, Palette, Smile, ImagePlus, User, Edit3, Check, Sparkles, Send, Wand2, Play, RotateCcw, Copy, Globe, CheckCircle2, Link2, BarChart2, History } from 'lucide-react';
 import { sanitizePartnerName } from '../../utils/nameSanitizer';
 import { getAvatarUrl, getMediaUrl, isVideoUrl } from '../../utils/imageUtils';
-import { useThemeStore, THEME_SELECTOR_SECTIONS, getThemeById, type SparkleTheme } from '../../store/themeStore';
+import { useThemeStore, themeSectionsWith, DEFAULT_THEME, type SparkleTheme } from '../../store/themeStore';
+import { saveWallpaperMedia, getWallpaperMediaUrl, canStoreWallpaper } from '../../services/wallpaperMediaStore';
 import { clsx } from 'clsx';
 import type { SoundKey } from '../../audio/managers/SoundManager';
 import AudioSessionManager from '../../audio/managers/AudioSessionManager';
@@ -336,12 +337,16 @@ export default function ChatSettingsModal({ chat, onClose, onNavigateProfile, in
   }, [chat.chat_id, chat.id]);
 
   const [customPhoto, setCustomPhoto] = useState<string | null>(null);
+  const [customMediaKey, setCustomMediaKey] = useState<string | null>(null);
+  const [customPosterKey, setCustomPosterKey] = useState<string | null>(null);
+  const [customKind, setCustomKind] = useState<'image' | 'video'>('image');
   const [blurValue, setBlurValue] = useState(20);
   const [darknessValue, setDarknessValue] = useState(40);
   const [transparencyValue, setTransparencyValue] = useState(80);
 
   // Theming state
-  const { setThemeForChat, getThemeForChat, getQuickReaction, setQuickReaction, addWordEffect, removeWordEffect, getWordEffects } = useThemeStore();
+const { setThemeForChat, getThemeForChat, getQuickReaction, setQuickReaction, addWordEffect, removeWordEffect, getWordEffects, customThemes, addCustomWallpaper } = useThemeStore();
+const getThemeById = (id: string | null | undefined) => customThemes.find((t) => t.id === id) || DEFAULT_THEME;
   const globalTheme = getThemeById(user?.chat_theme);
   const currentTheme = getThemeForChat(chat.chat_id || chat.id, globalTheme);
   const quickReaction = getQuickReaction(chat.chat_id || chat.id);
@@ -524,6 +529,9 @@ export default function ChatSettingsModal({ chat, onClose, onNavigateProfile, in
     );
   }
 
+
+// The user's own wallpapers come first; the section is hidden when they have none.
+const sections = themeSectionsWith(customThemes.filter((t) => !!t.wallpaperMediaKey));
   return (
     <div ref={a11yRef} role="dialog" aria-modal="true" tabIndex={-1} className="fixed inset-0 bg-black/60 backdrop-blur-sm z-(--z-sheet) flex justify-center animate-fade-in">
       <div 
@@ -900,7 +908,7 @@ export default function ChatSettingsModal({ chat, onClose, onNavigateProfile, in
                       </button>
                     </div>
                     
-                    {THEME_SELECTOR_SECTIONS.map((section) => (
+{sections.map((section) => (
                       <div key={section.name} className="mb-8">
                         <h3 className="text-xs font-bold text-white/50 uppercase tracking-widest mb-4 px-1">{section.name}</h3>
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -1177,9 +1185,24 @@ export default function ChatSettingsModal({ chat, onClose, onNavigateProfile, in
                         e.target.value = '';
                         return;
                       }
-                      const reader = new FileReader();
-                      reader.onload = (ev) => setCustomPhoto(ev.target?.result as string);
-                      reader.readAsDataURL(file);
+                      void (async () => {
+                        // Kept as a Blob on the device. A data URL would put
+                        // base64 in localStorage (about a 5 MB quota), so a 10 MB
+                        // photo becomes ~13 MB of text and throws on persist.
+                        const gate = canStoreWallpaper(file);
+                        if (!gate.ok) { showError('error' in gate ? gate.error : 'That file cannot be a wallpaper'); return; }
+                        try {
+                          const record = await saveWallpaperMedia(file);
+                          const url = await getWallpaperMediaUrl(record.key);
+                          if (!url) { showError("Could not read that file"); return; }
+                          setCustomPhoto(url);
+                          setCustomMediaKey(record.key);
+                          setCustomPosterKey(record.posterKey || null);
+                          setCustomKind(record.kind);
+                        } catch (err) {
+                          showError(err instanceof Error ? err.message : "Could not save that wallpaper");
+                        }
+                      })();
                     }
                   }} />
                 </label>
@@ -1214,11 +1237,13 @@ export default function ChatSettingsModal({ chat, onClose, onNavigateProfile, in
                   <button 
                     onClick={() => {
                       const customTheme: SparkleTheme = {
-                        id: 'custom_' + Date.now(),
+id: customMediaKey ? `wp_${customMediaKey}` : 'custom_' + Date.now(),
                         name: 'Custom Photo',
                         category: 'User Custom',
                         isDarkDefault: true,
-                        wallpaperUrl: customPhoto,
+wallpaperMediaKey: customMediaKey || undefined,
+wallpaperPosterKey: customPosterKey || undefined,
+wallpaperType: customKind,
                         blurIntensity: blurValue / 5,
                         darknessOverlay: darknessValue,
                         colors: {
@@ -1230,6 +1255,7 @@ export default function ChatSettingsModal({ chat, onClose, onNavigateProfile, in
                           chatBubbleReceivedText: '#ffffff'
                         }
                       };
+addCustomWallpaper(customTheme);
                       setPreviewTheme(customTheme);
                       setView('preview_theme');
                     }}

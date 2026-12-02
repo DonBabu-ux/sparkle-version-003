@@ -817,6 +817,19 @@ const disputeOrder = [
 ];
 
 
+const getSellerAnalytics = async (req, res) => {
+    try {
+        const user = normalizeUser(req.user);
+        if (!user) return res.status(401).json({ success: false, message: "Unauthorized" });
+
+        const analytics = await Marketplace.getSellerAnalytics(user.user_id);
+        res.json({ success: true, analytics });
+    } catch (err) {
+        logger.error("Seller analytics error:", err);
+        res.status(500).json({ success: false, message: "Failed to load your stats" });
+    }
+};
+
 const getMyDisputes = async (req, res) => {
     try {
         const user = normalizeUser(req.user);
@@ -1592,6 +1605,7 @@ module.exports = {
     confirmMeetup,
     disputeOrder,
 getMyDisputes,
+getSellerAnalytics,
 resolveDispute,
     getOrderById,
     getOrders,

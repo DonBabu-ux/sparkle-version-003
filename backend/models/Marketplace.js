@@ -2280,6 +2280,57 @@ class Marketplace {
      * order_disputes was written by createDispute and never read by anything,
      * so a user had no way to see the dispute they had raised.
      */
+
+/**
+     * Seller performance, aggregated server-side. marketplace_listings already
+     * counts views, boosts and shares per listing, and marketplace_orders holds
+     * the deals; the settings screen just had nothing to read.
+     *
+     * One query per figure rather than one per listing: this runs on the
+     * settings screen for a seller with any number of listings.
+     */
+    static async getSellerAnalytics(sellerId) {
+        const [listingRows] = await pool.query(
+            `SELECT
+                COUNT(*) AS total,
+                SUM(CASE WHEN is_sold = 1 THEN 1 ELSE 0 END) AS sold,
+                SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active,
+                COALESCE(SUM(view_count), 0) AS views,
+                COALESCE(SUM(share_count), 0) AS shares,
+                COALESCE(SUM(boost_count), 0) AS boosts
+             FROM marketplace_listings
+             WHERE seller_id = ? AND status <> 'deleted'`,
+            [sellerId]
+        );
+
+        const [orderRows] = await pool.query(
+            `SELECT
+                COUNT(*) AS orders,
+                SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
+                COALESCE(SUM(agreed_price), 0) AS agreed_total
+             FROM marketplace_orders
+             WHERE seller_id = ?`,
+            [sellerId]
+        );
+
+        const listings = Number((listingRows[0] || {}).total) || 0;
+        const views = Number((listingRows[0] || {}).views) || 0;
+        const orders = Number((orderRows[0] || {}).orders) || 0;
+
+        return {
+            listings,
+            active: Number((listingRows[0] || {}).active) || 0,
+            sales: Number((listingRows[0] || {}).sold) || 0,
+            views,
+            shares: Number((listingRows[0] || {}).shares) || 0,
+            boosts: Number((listingRows[0] || {}).boosts) || 0,
+            orders,
+            completed: Number((orderRows[0] || {}).completed) || 0,
+            agreed_total: Number((orderRows[0] || {}).agreed_total) || 0,
+            // Orders per view, guarded so a brand new seller does not get NaN.
+            engagement_rate: views > 0 ? orders / views : 0,
+        };
+    }
     static async getDisputesForUser(userId) {
         const [rows] = await pool.query(
             `SELECT d.dispute_id, d.order_id, d.raised_by, d.reason, d.description,

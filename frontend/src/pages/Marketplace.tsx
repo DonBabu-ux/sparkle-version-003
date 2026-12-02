@@ -1,7 +1,7 @@
 import ErrorRetry from '../components/ui/ErrorRetry';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, Link, useParams, useLocation } from 'react-router-dom';
-import { Search, ShoppingBag, MapPin, Grid, SlidersHorizontal, ChevronDown, ListFilter, Sparkles, ChevronLeft, X } from 'lucide-react';
+import { Search, ShoppingBag, MapPin, Grid, SlidersHorizontal, ChevronDown, ListFilter, Sparkles, ChevronLeft, X, Bell } from 'lucide-react';
 import api from '../api/api';
 import MarketplaceInbox from '../components/marketplace/MarketplaceInbox';
 import SparklyMiniChat from '../components/marketplace/SparklyMiniChat';
@@ -138,6 +138,21 @@ const restoreSearch = (entry: any) => {
   });
   setLocalSearch(entry.search_query || '');
 };
+
+// Price-drop alerts for listings this buyer saved. Counted for the badge and
+// listed in a sheet; the backend clears the unread flag on read.
+const [marketAlerts, setMarketAlerts] = useState<any[]>([]);
+const [alertsOpen, setAlertsOpen] = useState(false);
+
+const loadMarketAlerts = useCallback(() => {
+  api.get('/marketplace/notifications')
+    .then((res) => setMarketAlerts(res.data.notifications || []))
+    .catch(() => { /* alerts are a nicety; never block the feed */ });
+}, []);
+
+useEffect(() => { loadMarketAlerts(); }, [loadMarketAlerts]);
+
+const unreadAlerts = marketAlerts.filter((x) => !x.is_read).length;
 
   const [isFallback, setIsFallback] = useState(false);
   // Stale-closure guard: fetchListings' useCallback deps intentionally exclude
@@ -340,6 +355,20 @@ const restoreSearch = (entry: any) => {
                 <Search size={24} strokeWidth={2.5} />
               </button>
             )}
+            {!isInboxView && (
+              <button
+                onClick={() => { loadMarketAlerts(); setAlertsOpen(true); }}
+                className="relative w-10 h-10 flex items-center justify-center text-marketplace-text hover:bg-marketplace-bg rounded-full transition-colors"
+                aria-label={unreadAlerts > 0 ? `Alerts, ${unreadAlerts} unread` : "Alerts"}
+              >
+                <Bell size={24} strokeWidth={2.5} />
+                {unreadAlerts > 0 && (
+                  <span className="absolute top-1.5 right-1.5 min-w-4 h-4 px-1 rounded-full bg-primary text-white text-[10px] font-black flex items-center justify-center">
+                    {unreadAlerts}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
 
           {/* Recent searches (main home only) */}
@@ -369,6 +398,38 @@ const restoreSearch = (entry: any) => {
             </div>
           )}
 
+
+          {alertsOpen && (
+            <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-sm p-4" onClick={() => setAlertsOpen(false)}>
+              <div className="w-full max-w-md max-h-[70vh] overflow-y-auto bg-white dark:bg-zinc-900 rounded-3xl p-6" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center gap-2 mb-1">
+                  <Bell className="text-primary" size={20} />
+                  <h3 className="text-lg font-black">Alerts</h3>
+                </div>
+                <p className="text-sm text-marketplace-muted mb-4">Price drops on listings you saved.</p>
+                {marketAlerts.length === 0 ? (
+                  <p className="text-sm text-marketplace-muted">No alerts yet.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {marketAlerts.map((x) => (
+                      <button
+                        key={x.notification_id}
+                        onClick={() => { setAlertsOpen(false); if (x.listing_id) navigate(`/marketplace/listings/${x.listing_id}`); }}
+                        className="w-full text-left p-4 rounded-2xl border border-marketplace-border bg-marketplace-bg active:scale-[0.99] transition-transform"
+                      >
+                        <div className="font-black text-sm">{x.title}</div>
+                        {x.content && <p className="text-xs text-marketplace-muted mt-1">{x.content}</p>}
+                        <div className="text-[11px] font-bold text-marketplace-muted mt-2">
+                          {new Date(x.created_at).toLocaleDateString()}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button onClick={() => setAlertsOpen(false)} className="w-full mt-4 h-12 rounded-2xl bg-marketplace-bg font-bold">Close</button>
+              </div>
+            </div>
+          )}
           {/* Action Pills Row (only on main home) */}
           {!isCategoryView && !isInboxView && (
             <div className="flex items-center gap-2 overflow-x-auto no-scrollbar px-3 pb-3">

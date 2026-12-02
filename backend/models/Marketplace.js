@@ -567,6 +567,110 @@ class Marketplace {
      * method did not exist, so editing a listing threw "getListingById is not a
      * function" before it could ever check ownership.
      */
+
+/**
+     * Make an offer on a listing by dropping a structured offer message into the
+     * buyer/seller thread, creating the thread if it does not exist yet.
+     *
+     * The composer's offer modal used to POST /marketplace/listings/:id/offer,
+     * a route that never existed, so every "Send Custom Offer" 404'd and the
+     * typed price went nowhere. The price travels as JSON in message_text so
+     * accept/decline can read it back, and message_type='offer' is already in
+     * the table's ENUM.
+     */
+    static async sendListingOffer({ buyerId, listingId, price }) {
+        const amount = Number(parseFloat(String(price)).toFixed(2));
+        if (!Number.isFinite(amount) || amount <= 0) throw new Error('INVALID_PRICE');
+
+        const listing = await this.getListingById(listingId);
+        if (!listing) throw new Error('LISTING_NOT_FOUND');
+        if (listing.seller_id === buyerId) throw new Error('CANNOT_OFFER_OWN');
+
+        const [existing] = await pool.query(
+            'SELECT id FROM marketplace_conversations WHERE buyer_id = ? AND seller_id = ? AND listing_id = ?',
+            [buyerId, listing.seller_id, listingId]
+        );
+
+        let conversationId = existing[0] && existing[0].id;
+        if (!conversationId) {
+            conversationId = uuidv4();
+            await pool.query(
+                `INSERT INTO marketplace_conversations (id, buyer_id, seller_id, listing_id, last_message, last_activity_at)
+                 VALUES (?, ?, ?, ?, ?, NOW())`,
+                [conversationId, buyerId, listing.seller_id, listingId, `Offered ${amount}`]
+            );
+        }
+
+        const messageId = uuidv4();
+        await pool.query(
+            `INSERT INTO marketplace_messages (id, conversation_id, sender_id, message_text, message_type)
+             VALUES (?, ?, ?, ?, 'offer')`,
+            [messageId, conversationId, buyerId, JSON.stringify({ price: amount })]
+        );
+        await pool.query(
+            'INSERT INTO marketplace_message_status (message_id) VALUES (?)',
+            [messageId]
+        );
+        await pool.query(
+            'UPDATE marketplace_conversations SET last_message = ?, last_activity_at = NOW() WHERE id = ?',
+            [`Offered ${amount}`, conversationId]
+        );
+
+        return { conversationId, messageId, price: amount };
+    }
+
+    /**
+     * Accept or decline an offer. Only the counterpart may answer, and an
+     * accepted offer moves the agreed price of any pending order on that
+     * listing so the two sides stop negotiating in two places.
+     */
+    static async resolveOfferMessage({ messageId, userId, accept }) {
+        const [rows] = await pool.query(
+            `SELECT m.id, m.conversation_id, m.sender_id, m.message_text, m.message_type
+             FROM marketplace_messages m WHERE m.id = ?`,
+            [messageId]
+        );
+        const offer = rows[0];
+        if (!offer || offer.message_type !== 'offer') throw new Error('OFFER_NOT_FOUND');
+        if (offer.sender_id === userId) throw new Error('CANNOT_ANSWER_OWN');
+
+        const [conv] = await pool.query(
+            'SELECT buyer_id, seller_id, listing_id FROM marketplace_conversations WHERE id = ?',
+            [offer.conversation_id]
+        );
+        const c = conv[0];
+        if (!c || (c.buyer_id !== userId && c.seller_id !== userId)) throw new Error('UNAUTHORIZED');
+
+        let price = null;
+        try {
+            const parsed = JSON.parse(offer.message_text || '{}');
+            if (Number.isFinite(parsed.price)) price = Number(parsed.price);
+        } catch { /* an unreadable offer can still be answered, it just has no price */ }
+
+        if (accept && price !== null) {
+            await pool.query(
+                `UPDATE marketplace_orders SET agreed_price = ?
+                 WHERE listing_id = ? AND status = 'pending'
+                   AND ((buyer_id = ? AND seller_id = ?) OR (buyer_id = ? AND seller_id = ?))`,
+                [price, c.listing_id, offer.sender_id, userId, userId, offer.sender_id]
+            );
+        }
+
+        const note = accept ? 'Offer accepted' : 'Offer declined';
+        const replyId = uuidv4();
+        await pool.query(
+            `INSERT INTO marketplace_messages (id, conversation_id, sender_id, message_text, message_type)
+             VALUES (?, ?, ?, ?, 'system')`,
+            [replyId, offer.conversation_id, userId, note]
+        );
+        await pool.query('INSERT INTO marketplace_message_status (message_id) VALUES (?)', [replyId]);
+        await pool.query(
+            'UPDATE marketplace_conversations SET last_message = ?, last_activity_at = NOW() WHERE id = ?',
+            [note, offer.conversation_id]
+        );
+
+        return { conversationId: offer.conversation_id, accepted: !!accept, price };
+    }
     static async getListingById(listingId) {
         const [rows] = await pool.query(
             `SELECT listing_id, seller_id, title, description, price, category,

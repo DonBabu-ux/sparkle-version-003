@@ -84,6 +84,14 @@ exports.resolveDisputeSchema = Joi.object({
   notes: Joi.string().max(2000).optional().allow('', null),
   orderOutcome: Joi.string().valid('completed', 'cancelled').default('cancelled')
 });
+
+exports.listingOfferSchema = Joi.object({
+  price: Joi.number().positive().precision(2).required()
+});
+
+exports.resolveOfferSchema = Joi.object({
+  accept: Joi.boolean().required()
+});
 /**
  * Confirm meetup schema
  */

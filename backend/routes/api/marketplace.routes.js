@@ -47,6 +47,8 @@ router.post('/marketplace/orders/:orderId/confirm-meetup',   authMiddleware, mar
 router.post('/marketplace/orders/:orderId/dispute',          authMiddleware, mutationRateLimiter, ...marketplaceController.disputeOrder);
 router.get('/marketplace/disputes',                        authMiddleware, marketplaceController.getMyDisputes);
 router.get('/marketplace/seller/analytics',                  authMiddleware, marketplaceController.getSellerAnalytics);
+router.post('/marketplace/listings/:id/offer',                 authMiddleware, mutationRateLimiter, ...marketplaceController.sendListingOffer);
+router.post('/marketplace/offers/:messageId/resolve',          authMiddleware, mutationRateLimiter, ...marketplaceController.resolveOfferMessage);
 router.get('/marketplace/search-history',                     authMiddleware, marketplaceController.getSearchHistory);
 router.post('/marketplace/search-history',                   authMiddleware, marketplaceController.recordSearchHistory);
 router.delete('/marketplace/search-history/:searchId',       authMiddleware, marketplaceController.deleteSearchHistory);

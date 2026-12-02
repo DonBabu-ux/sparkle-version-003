@@ -1359,6 +1359,46 @@ const getSafeMeetupLocations = async (req, res) => {
     }
 };
 
+const sendListingOffer = [
+    validate(marketplaceSchemas.listingOfferSchema, 'body'),
+    async (req, res) => {
+        try {
+            const user = normalizeUser(req.user);
+            if (!user) return res.status(401).json({ success: false, message: 'Unauthorized' });
+            const result = await Marketplace.sendListingOffer({
+                buyerId: user.user_id,
+                listingId: req.params.id,
+                price: req.body.price,
+            });
+            res.status(201).json({ success: true, ...result });
+        } catch (error) {
+            const messages = { LISTING_NOT_FOUND: 'Listing not found.', CANNOT_OFFER_OWN: 'You cannot offer on your own listing.', INVALID_PRICE: 'Enter a price greater than zero.' };
+            const status = error.message === 'LISTING_NOT_FOUND' ? 404 : error.message === 'UNAUTHORIZED' ? 403 : 400;
+            res.status(status).json({ success: false, message: messages[error.message] || "Failed to send offer", code: error.message });
+        }
+    }
+];
+
+const resolveOfferMessage = [
+    validate(marketplaceSchemas.resolveOfferSchema, 'body'),
+    async (req, res) => {
+        try {
+            const user = normalizeUser(req.user);
+            if (!user) return res.status(401).json({ success: false, message: 'Unauthorized' });
+            const result = await Marketplace.resolveOfferMessage({
+                messageId: req.params.messageId,
+                userId: user.user_id,
+                accept: !!req.body.accept,
+            });
+            res.json({ success: true, ...result });
+        } catch (error) {
+            const messages = { OFFER_NOT_FOUND: 'Offer not found.', CANNOT_ANSWER_OWN: 'You cannot answer your own offer.', UNAUTHORIZED: 'You are not part of this conversation.' };
+            const status = error.message === 'UNAUTHORIZED' ? 403 : error.message === 'OFFER_NOT_FOUND' ? 404 : 400;
+            res.status(status).json({ success: false, message: messages[error.message] || "Failed to resolve the offer", code: error.message });
+        }
+    }
+];
+
 const boostListing = [
     async (req, res) => {
         try {
@@ -1707,6 +1747,8 @@ resolveDispute,
     replyToReview,
     getUserReviews,
     boostListing,
+sendListingOffer,
+resolveOfferMessage,
     markAsSold,
     relistItem,
     getRecommendations,

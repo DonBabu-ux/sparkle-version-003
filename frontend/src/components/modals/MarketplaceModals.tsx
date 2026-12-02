@@ -5,15 +5,13 @@ import { useMarketplaceStore } from '../../store/marketplaceStore';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { useLocationDetection } from '../../hooks/useLocationDetection';
-import { useSocket } from '../../hooks/useSocket';
+
 import api from '../../api/api';
 import clsx from 'clsx';
-import { logger } from '../../utils/logger';
 import { useModalA11y } from '../../hooks/useModalA11y';
 
 export default function MarketplaceModals() {
   const navigate = useNavigate();
-  const socket = useSocket();
   const { detectLocation } = useLocationDetection();
   const activeModal = useMarketplaceStore(state => state.activeModal);
   const setActiveModal = useMarketplaceStore(state => state.setActiveModal);
@@ -23,13 +21,6 @@ export default function MarketplaceModals() {
   const [localMax, setLocalMax] = useState<string>(storeMax?.toString() || '');
   const [offerPrice, setOfferPrice] = useState<string>('');
   const [isSending, setIsSending] = useState(false);
-  const [jobStatus, setJobStatus] = useState<'IDLE' | 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'>('IDLE');
-  // The job-tracking block below only ever activated from the offer POST,
-  // which now routes to /marketplace/order instead. currentJobId is therefore
-  // permanently null and those effects are inert; the setters are dropped
-  // rather than kept as unused state.
-  const [currentJobId] = useState<string | null>(null);
-  const [lastSequence, setLastSequence] = useState<number>(0);
   const a11yRef = useModalA11y(!!activeModal, () => setActiveModal(null));
 
   useEffect(() => {
@@ -38,74 +29,25 @@ export default function MarketplaceModals() {
     if (selectedListing) setOfferPrice(selectedListing.price.toString());
   }, [storeMin, storeMax, selectedListing]);
 
-  // Sync state if job exists (Recovery Logic: Delta Sync aware)
-  useEffect(() => {
-    if (currentJobId && (jobStatus === 'PENDING' || jobStatus === 'PROCESSING')) {
-      const syncStatus = async () => {
-        try {
-          const res = await api.get(`/marketplace/jobs/${currentJobId}/status?after=${lastSequence}`);
-          if (res.data.success && res.data.history && res.data.history.length > 0) {
-            const latest = res.data.history[res.data.history.length - 1];
-            setJobStatus(latest.status);
-            setLastSequence(latest.sequence);
-            if (latest.status === 'COMPLETED') {
-               setTimeout(() => setActiveModal(null), 1000);
-            }
-          }
-        } catch (e) {
-          logger.warn('Job delta-sync failed:', e);
-        }
-      };
-      const interval = setInterval(syncStatus, 3000); // Polling as fallback for socket
-      return () => clearInterval(interval);
-    }
-  }, [currentJobId, jobStatus, lastSequence, setActiveModal]);
 
-  // Real-time Job Tracking with Sequencing
-  useEffect(() => {
-    if (!socket || !currentJobId) return;
-
-    const handleStatus = (data: any) => {
-      if (data.jobId === currentJobId && data.sequence > lastSequence) {
-        setJobStatus(data.status);
-        setLastSequence(data.sequence);
-
-        if (data.status === 'COMPLETED') {
-          setTimeout(() => {
-            setActiveModal(null);
-            setJobStatus('IDLE');
-            setLastSequence(0);
-          }, 1500);
-        }
-        if (data.status === 'FAILED') {
-          showError(`Offer error: ${data.error || 'System backlog'}`);
-          setJobStatus('IDLE');
-          setLastSequence(0);
-          setIsSending(false);
-        }
-      }
-    };
-
-    socket.on('marketplace:job_status', handleStatus);
-    return () => { socket.off('marketplace:job_status', handleStatus); };
-  }, [socket, currentJobId, lastSequence, setActiveModal]);
-
-  const handleSendOffer = () => {
-    // This used to POST /marketplace/listings/:id/offer, which does not exist —
-    // the route has never been implemented, so every submission 404'd and the
-    // user got "Failed to submit offer. Please try again." The price they typed
-    // was never sent anywhere.
-    //
-    // The order flow that DOES exist is /marketplace/order
-    // (MarketplaceOrder.tsx, routed at App.tsx), which takes the same
-    // agreed-price input and posts to a real endpoint. Send the buyer there
-    // instead of pretending to submit.
-    if (!selectedListing) return;
-    const params = new URLSearchParams({ listingId: selectedListing.listing_id });
-    if (offerPrice) params.set('offerPrice', offerPrice);
-    setActiveModal(null);
-    navigate(`/marketplace/order?${params.toString()}`);
-  };
+const handleSendOffer = async () => {
+  // The route now exists: it creates the buyer/seller thread if needed and
+  // drops an offer message carrying the typed price, which the seller can
+  // accept or decline in chat. This used to navigate to /marketplace/order.
+  if (!selectedListing) return;
+  const price = parseFloat(offerPrice);
+  if (!Number.isFinite(price) || price <= 0) { showError('Enter a price greater than zero'); return; }
+  setIsSending(true);
+  try {
+    const res = await api.post(`/marketplace/listings/${selectedListing.listing_id}/offer`, { price });
+    if (res.data?.success) { showSuccess(`Offer of ${price} sent to the seller`); setActiveModal(null); }
+    else { showError(res.data?.message || 'Could not send your offer'); }
+  } catch (err: any) {
+    showError(err?.response?.data?.message || 'Could not send your offer');
+  } finally {
+    setIsSending(false);
+  }
+};
 
   if (!activeModal) return null;
 
@@ -227,17 +169,10 @@ export default function MarketplaceModals() {
 
                   <button 
                     onClick={handleSendOffer}
-                    disabled={isSending || jobStatus === 'COMPLETED'}
-                    className={clsx(
-                      "w-full py-4 text-white font-black rounded-2xl shadow-xl shadow-slate-200 hover:scale-[1.02] active:scale-[0.98] transition-all disabled:opacity-70",
-                      jobStatus === 'COMPLETED' ? "bg-green-500" : "bg-marketplace-text"
-                    )}
+                    disabled={isSending}
+                    className="w-full py-4 text-white font-black rounded-2xl shadow-xl shadow-slate-200 hover:scale-[1.02] active:scale-[0.98] transition-all disabled:opacity-70 bg-marketplace-text"
                   >
-                    {jobStatus === 'IDLE' && 'Send Custom Offer'}
-                    {jobStatus === 'PENDING' && 'Submitting...'}
-                    {jobStatus === 'PROCESSING' && 'Processing...'}
-                    {jobStatus === 'COMPLETED' && 'Confirmed!'}
-                    {jobStatus === 'FAILED' && 'Retry Offer'}
+                    {isSending ? 'Sending...' : 'Send Custom Offer'}
                   </button>
                 </div>
               )}

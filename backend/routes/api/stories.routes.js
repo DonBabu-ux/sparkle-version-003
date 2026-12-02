@@ -4,6 +4,82 @@ const feedController = require('../../controllers/feed.controller');
 const { authMiddleware } = require('../../middleware/auth.middleware');
 const { upload, storiesUpload } = require('../../middleware/upload.middleware');
 const { mutationRateLimiter } = require('../../middleware/security.middleware');
+const storySettingsService = require('../../services/StorySettingsService');
+const pool = require('../../config/database');
+
+// ── Global Story Settings & Audience Hub (always accessible, even with 0 stories) ──
+router.get('/settings', authMiddleware, async (req, res) => {
+    try {
+        const userId = req.user.userId || req.user.user_id;
+        const settings = await storySettingsService.getSettings(userId);
+        res.json({ success: true, settings });
+    } catch (err) {
+        res.status(500).json({ error: 'Failed to load story settings' });
+    }
+});
+
+router.put('/settings', authMiddleware, mutationRateLimiter, async (req, res) => {
+    try {
+        const userId = req.user.userId || req.user.user_id;
+        const settings = await storySettingsService.updateSettings(userId, req.body || {});
+        res.json({ success: true, settings });
+    } catch (err) {
+        res.status(err.status || 500).json({ error: err.message || 'Failed to update story settings' });
+    }
+});
+
+router.get('/settings/users/search', authMiddleware, async (req, res) => {
+    try {
+        const userId = req.user.userId || req.user.user_id;
+        const users = await storySettingsService.searchUsers(userId, req.query.q || '');
+        res.json({ success: true, users });
+    } catch (err) {
+        res.status(500).json({ error: 'Failed to search users' });
+    }
+});
+
+router.get('/settings/audience/:type', authMiddleware, async (req, res) => {
+    try {
+        const userId = req.user.userId || req.user.user_id;
+        const members = await storySettingsService.listAudienceMembers(userId, req.params.type);
+        res.json({ success: true, members });
+    } catch (err) {
+        res.status(err.status || 500).json({ error: err.message || 'Failed to load audience members' });
+    }
+});
+
+router.post('/settings/audience/:type', authMiddleware, mutationRateLimiter, async (req, res) => {
+    try {
+        const userId = req.user.userId || req.user.user_id;
+        const targetUserId = req.body?.userId || req.body?.targetUserId;
+        const result = await storySettingsService.addAudienceMember(userId, req.params.type, targetUserId);
+        res.json(result);
+    } catch (err) {
+        res.status(err.status || 500).json({ error: err.message || 'Failed to add member' });
+    }
+});
+
+router.delete('/settings/audience/:type/:targetUserId', authMiddleware, mutationRateLimiter, async (req, res) => {
+    try {
+        const userId = req.user.userId || req.user.user_id;
+        const result = await storySettingsService.removeAudienceMember(userId, req.params.type, req.params.targetUserId);
+        res.json(result);
+    } catch (err) {
+        res.status(err.status || 500).json({ error: err.message || 'Failed to remove member' });
+    }
+});
+
+router.post('/:id/restore', authMiddleware, mutationRateLimiter, async (req, res) => {
+    try {
+        const userId = req.user.userId || req.user.user_id;
+        const [rows] = await pool.query('SELECT story_id FROM stories WHERE story_id = ? AND user_id = ?', [req.params.id, userId]);
+        if (!rows.length) return res.status(404).json({ error: 'Archived story not found' });
+        await pool.query('UPDATE stories SET is_archived = 0 WHERE story_id = ? AND user_id = ?', [req.params.id, userId]);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: 'Failed to restore story' });
+    }
+});
 
 // Canonical archive route: the { success, stories } envelope the archive modal
 // parses (feed.controller.getStoryArchive). /highlights/archive stays mounted

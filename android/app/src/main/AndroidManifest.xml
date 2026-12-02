@@ -193,4 +193,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Contacts access for contact discovery and friend invites -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Optional Usage Awareness (strictly opt-in via System Usage Access Settings; aggregated locally only) -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
 </manifest>

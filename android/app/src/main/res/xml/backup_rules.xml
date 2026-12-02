@@ -9,4 +9,5 @@
 <full-backup-content>
     <exclude domain="root" path="app_webview" />
     <exclude domain="root" path="shared_prefs" />
+    <exclude domain="file" path="sparkle_intel" />
 </full-backup-content>

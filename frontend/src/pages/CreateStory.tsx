@@ -15,6 +15,7 @@ import GifPicker, { type GifItem } from '../components/stories/GifPicker';
 import DrawingCanvas, { type DrawingResult } from '../components/stories/DrawingCanvas';
 import MentionPicker from '../components/stories/MentionPicker';
 import * as storyDrafts from '../services/storyDrafts';
+import { storySettingsApi } from '../services/storySettingsApi';
 import { CameraService } from '../services/CameraService';
 import Spinner from '../components/ui/Spinner';
 import { App } from '@capacitor/app';
@@ -134,6 +135,8 @@ const AUDIENCE_LABEL_MAP: Record<string, string> = {
   public: 'Everyone',
   followers: 'Followers',
   close_friends: 'Close Friends',
+  custom: 'Custom Audience',
+  only_share_with: 'Only Share With',
   only_me: 'Only Me',
 };
 
@@ -321,6 +324,16 @@ export default function CreateStory() {
   // Story audience/privacy (mirrors the moments audience model)
   const [audience, setAudience] = useState<string>('public');
   const [showAudienceSheet, setShowAudienceSheet] = useState(false);
+
+  // Pre-load persistent Story defaults before user publishes
+  useEffect(() => {
+    void storySettingsApi
+      .getSettings()
+      .then((s) => {
+        if (s?.default_audience) setAudience(s.default_audience);
+      })
+      .catch(() => {});
+  }, []);
   const [closeFriends, setCloseFriends] = useState<SocialRow[]>([]);
   const [closeFriendLoading, setCloseFriendLoading] = useState(false);
   const [followerPool, setFollowerPool] = useState<SocialRow[]>([]);
@@ -2158,18 +2171,29 @@ export default function CreateStory() {
                       >
                         <X size={22} strokeWidth={2.5} />
                       </button>
-                      <button
-                        onClick={() => setActiveStudioModal('audience')}
-                        aria-haspopup="dialog"
-                        className="h-9 px-3.5 bg-black/30 backdrop-blur-xl border border-white/15 rounded-full flex items-center gap-1.5 text-white active:scale-95 transition-all shadow-lg"
-                      >
-                        {audience === 'public' && <Globe size={13} />}
-                        {audience === 'followers' && <Users size={13} />}
-                        {audience === 'close_friends' && <Heart size={13} />}
-                        {audience === 'only_me' && <Lock size={13} />}
-                        <span className="text-xs font-semibold">{AUDIENCE_LABEL_MAP[audience] || 'Everyone'}</span>
-                        <ChevronDown size={11} />
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => setActiveStudioModal('audience')}
+                          aria-haspopup="dialog"
+                          className="h-9 px-3.5 bg-black/30 backdrop-blur-xl border border-white/15 rounded-full flex items-center gap-1.5 text-white active:scale-95 transition-all shadow-lg"
+                        >
+                          {audience === 'public' && <Globe size={13} />}
+                          {(audience === 'followers' || audience === 'custom' || audience === 'only_share_with') && <Users size={13} />}
+                          {audience === 'close_friends' && <Heart size={13} />}
+                          {audience === 'only_me' && <Lock size={13} />}
+                          <span className="text-xs font-semibold">Sharing with: {AUDIENCE_LABEL_MAP[audience] || 'Everyone'}</span>
+                          <ChevronDown size={11} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigate('/settings/stories')}
+                          aria-label="Global Story Settings"
+                          title="All Story Settings"
+                          className="w-9 h-9 bg-black/30 backdrop-blur-xl border border-white/15 rounded-full flex items-center justify-center text-white active:scale-95 transition-all shadow-lg"
+                        >
+                          <Settings size={15} />
+                        </button>
+                      </div>
                     </div>
                   </div>
 

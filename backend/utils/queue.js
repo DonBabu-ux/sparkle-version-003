@@ -36,8 +36,17 @@ if (redisUrl) {
     // Transient network conditions (idle sleep/reset, DNS flaps) are self-
     // healing via retryStrategy — warn instead of error.
     const TRANSIENT = /ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|socket hang up/i;
+    let lastRateLimitLog = 0;
     connection.on('error', (err) => {
       const msg = err.message || String(err);
+      if (/rate.?limit|max requests/i.test(msg)) {
+        const now = Date.now();
+        if (now - lastRateLimitLog > 60000) {
+          lastRateLimitLog = now;
+          logger.warn('Redis Queue Connection: Upstash rate-limited — throttling retries.');
+        }
+        return;
+      }
       if (TRANSIENT.test(msg)) logger.warn('Redis Queue Connection: reconnecting —', msg);
       else logger.error('Redis Queue Connection Error:', msg);
     });

@@ -87,4 +87,55 @@ router.post('/email-test', requireAdminStepUp, async (req, res) => {
   }
 });
 
+// OTP & Messaging Providers (Infobip SMS + Reawap WhatsApp) — admin only
+router.get('/otp/providers', async (req, res) => {
+  try {
+    const otpRouter = require('../../services/otp/OtpProviderRouter');
+    const overview = await otpRouter.getAdminOverview();
+    return res.json({ success: true, ...overview });
+  } catch (err) {
+    logger.error('[AdminRoute] otp/providers error:', err.message);
+    return res.status(500).json({ error: 'Failed to load OTP provider overview' });
+  }
+});
+
+router.put('/otp/providers', requireAdminStepUp, async (req, res) => {
+  try {
+    const otpRouter = require('../../services/otp/OtpProviderRouter');
+    const actorId = req.user.userId || req.user.user_id;
+    const config = await otpRouter.updateConfig(req.body || {}, actorId);
+    return res.json({ success: true, config });
+  } catch (err) {
+    logger.error('[AdminRoute] update otp/providers error:', err.message);
+    return res.status(500).json({ error: 'Failed to update OTP provider config' });
+  }
+});
+
+router.post('/otp/test-send', requireAdminStepUp, async (req, res) => {
+  const { phone, provider } = req.body || {};
+  if (!phone || String(phone).trim().length < 7) {
+    return res.status(400).json({ error: 'Valid test phone number is required' });
+  }
+  try {
+    const crypto = require('crypto');
+    const otpRouter = require('../../services/otp/OtpProviderRouter');
+    const testCode = String(crypto.randomInt(100000, 999999));
+    const result = await otpRouter.sendOtp({
+      to: String(phone).trim(),
+      code: testCode,
+      forceProvider: provider === 'reawap' || provider === 'infobip' ? provider : null,
+    });
+    return res.json({
+      success: true,
+      provider: result.provider,
+      channel: result.channel,
+      senderUsed: result.senderUsed || null,
+      status: result.status || 'ACCEPTED',
+      otpTransactionId: result.otpTransactionId,
+    });
+  } catch (err) {
+    return res.status(502).json({ error: err.message || 'Test OTP dispatch failed' });
+  }
+});
+
 module.exports = router;

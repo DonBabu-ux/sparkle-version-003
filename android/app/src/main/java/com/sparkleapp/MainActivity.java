@@ -11,10 +11,12 @@ import androidx.core.view.WindowCompat;
 
 import com.getcapacitor.BridgeActivity;
 import com.sparkleapp.plugins.CallPermissionsPlugin;
+import com.sparkleapp.plugins.MediaGalleryPlugin;
 import com.sparkleapp.plugins.MediaStoreSaver;
 import com.sparkleapp.plugins.PrivacyProtectionPlugin;
 import com.sparkleapp.plugins.SparkleCallPlugin;
 import com.sparkleapp.plugins.SparkleInsetsPlugin;
+import com.sparkleapp.plugins.SparkleIntelligencePlugin;
 
 public class MainActivity extends BridgeActivity {
 
@@ -27,10 +29,15 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SparkleInsetsPlugin.class);
         registerPlugin(MediaStoreSaver.class);
         registerPlugin(CallPermissionsPlugin.class);
+        // MediaStore access: powers the automatic phone gallery on the
+        // "Add to Story" screen (MediaGalleryPlugin).
+        registerPlugin(MediaGalleryPlugin.class);
         // Call stack: registers the self-managed Telecom PhoneAccount and call
         // notification channels on bridge load so calls are answerable from the
         // lock screen even on the first launch of the process.
         registerPlugin(SparkleCallPlugin.class);
+        // Local-first encrypted user intelligence, Keystore storage & WorkManager sync
+        registerPlugin(SparkleIntelligencePlugin.class);
         super.onCreate(savedInstanceState);
 
         // Install SparkleWebChromeClient to guarantee WebRTC camera and microphone

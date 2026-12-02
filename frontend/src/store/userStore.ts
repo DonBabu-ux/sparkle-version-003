@@ -119,6 +119,9 @@ export const useUserStore = create<UserState>()(
         );
 
         set({ user, isAuthenticated: true, accounts: newAccounts });
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('sparkle:profile_updated'));
+        }
       },
 
       logout: () => {

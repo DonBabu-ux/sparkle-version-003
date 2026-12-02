@@ -714,7 +714,12 @@ class Marketplace {
             // N round trips (measured at ~20s for 20 listings).
             await attachListingMedia(recommendations);
 
-            return recommendations;
+            try {
+                const sicCore = require('../services/sic/SparkleIntelligenceCore');
+                return await sicCore.getMarketplaceRecommendations(userId, recommendations);
+            } catch {
+                return recommendations;
+            }
         } catch (error) {
             logger.error('Database error in getRecommendations:', error);
             // Fallback to simple recommendations

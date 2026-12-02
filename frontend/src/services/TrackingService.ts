@@ -1,4 +1,6 @@
 import api from '../api/api';
+import { interactionTracker } from './intelligence/InteractionTracker';
+import { deviceContextService } from './intelligence/DeviceContextService';
 
 export interface TrackingSignal {
   postId: string;
@@ -75,6 +77,30 @@ class TrackingService {
 
   public async sendSignal(signal: TrackingSignal) {
     try {
+      // Forward to encrypted local-first User Intelligence first (works offline)
+      const localMap: Record<string, 'post_open' | 'post_like' | 'comment_open' | 'comment_submit' | 'post_share' | 'post_skip'> = {
+        impression: 'post_open',
+        click: 'post_open',
+        like: 'post_like',
+        comment: 'comment_submit',
+        share: 'post_share',
+        skip: 'post_skip',
+      };
+      const localAction = localMap[signal.action];
+      if (localAction) {
+        interactionTracker.trackPostAction(
+          localAction,
+          signal.postId,
+          signal.watchTime ? signal.watchTime * 1000 : undefined
+        );
+      }
+
+      // Skip immediate server request if offline or battery conservation demands deferral
+      const policy = deviceContextService.getAdaptiveDataPolicy();
+      if ((typeof navigator !== 'undefined' && !navigator.onLine) || policy.suspendNonEssentialAnalytics) {
+        return;
+      }
+
       // Mapping internal signal actions to backend action_types
       const actionTypeMap: Record<string, string> = {
         'impression': 'view',
@@ -87,13 +113,16 @@ class TrackingService {
         'click': 'click'
       };
 
+      const start = performance.now();
       await api.post(`/posts/${signal.postId}/action`, {
         action_type: actionTypeMap[signal.action] || signal.action,
         duration: signal.watchTime, // Backend uses duration column for watch time in user_actions
         total_duration: signal.duration,
         timestamp: signal.timestamp
       });
+      deviceContextService.recordNetworkLatency(performance.now() - start, false);
     } catch (err) {
+      deviceContextService.recordNetworkLatency(0, true);
       // Silently fail telemetry to avoid disrupting UX
     }
   }

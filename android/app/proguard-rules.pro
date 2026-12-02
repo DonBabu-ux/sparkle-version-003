@@ -17,6 +17,10 @@
 # attributes the stacks it receives would be useless).
 -keepattributes SourceFile,LineNumberTable
 
+# Preserve WorkManager worker instantiated via reflection
+-keep class com.sparkleapp.plugins.SparkleIntelligenceSyncWorker { *; }
+-keep class com.sparkleapp.plugins.SparkleIntelligencePlugin { *; }
+
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile

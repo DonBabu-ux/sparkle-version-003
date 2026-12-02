@@ -1,38 +1,25 @@
-const infobipService = require('../services/infobip.service');
+const otpProviderRouter = require('../services/otp/OtpProviderRouter');
 const logger = require('./logger');
 
 /**
- * Universal SMS Dispatcher for Sparkle
- * Uses Infobip as the primary SMS delivery provider.
+ * Universal OTP Messaging Dispatcher for Sparkle
+ * Routes through OtpProviderRouter (Infobip SMS + Reawap WhatsApp + fallback).
  */
-const sendSMS = async (phoneNumber, code) => {
+const sendSMS = async (phoneNumber, code, options = {}) => {
     try {
         if (!phoneNumber) {
-            throw new Error('Phone number is required for SMS');
+            throw new Error('Phone number is required for OTP delivery');
         }
-
-        const messageText = `Your Sparkle security verification code is: ${code}. Do not share this code with anyone. Valid for 10 minutes.`;
-
-        if (infobipService.isConfigured()) {
-            return await infobipService.sendSms({
-                to: phoneNumber,
-                text: messageText
-            });
-        }
-
-        // When Infobip is not configured in local development:
-        if (process.env.NODE_ENV !== 'production') {
-            logger.info(`[SMS SIMULATION - INFOBIP NOT CONFIGURED] To: ${phoneNumber}, Code: ${code}`);
-            console.log('--------------------------------------------------');
-            console.log(`📱 [DEV ONLY] SMS CODE FOR ${phoneNumber}: ${code}`);
-            console.log('--------------------------------------------------');
-            return { success: true, messageId: 'dev-simulated-sms-id' };
-        }
-
-        throw new Error('SMS service gateway is not configured on the server.');
+        return await otpProviderRouter.sendOtp({
+            to: phoneNumber,
+            code,
+            expiryMinutes: options.expiryMinutes || 5,
+            otpTransactionId: options.otpTransactionId || null,
+            forceProvider: options.forceProvider || null,
+        });
     } catch (error) {
         const errorMsg = error?.message || String(error).slice(0, 200);
-        logger.error('Send SMS error: ' + errorMsg);
+        logger.error('Send OTP message error: ' + errorMsg);
         throw error;
     }
 };

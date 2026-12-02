@@ -29,6 +29,12 @@ import { AppLockOverlay } from './components/security/AppLockOverlay';
 import { UploadManager } from './services/UploadManager';
 import { initPushNotifications, startPushAuthSync } from './services/PushService';
 import { ensureWebPushSubscription, startWebPushAuthSync } from './services/WebPushService';
+import { smartReminderService } from './services/smartReminders/SmartReminderService';
+import {
+  initIntelligenceSystem,
+  activityTracker,
+  navigationIntelligenceService,
+} from './services/intelligence';
 import UploadNotificationCenter from './components/notifications/UploadNotificationCenter';
 import { useSocket } from './hooks/useSocket';
 import { useFeedStore } from './store/feedStore';
@@ -53,10 +59,14 @@ const AdvancedSettings = lazyWithRetry(() => import('./pages/AdvancedSettings'))
 const AdvancedSettingsDetail = lazyWithRetry(() => import('./pages/AdvancedSettingsDetail'));
 const AppUpdates = lazyWithRetry(() => import('./pages/AppUpdates'));
 const PermissionsPage = lazyWithRetry(() => import('./pages/PermissionsPage'));
+const SmartRemindersSettings = lazyWithRetry(() => import('./pages/SmartRemindersSettings'));
+const IntelligencePrivacySettings = lazyWithRetry(() => import('./pages/IntelligencePrivacySettings'));
+const StorySettingsHub = lazyWithRetry(() => import('./pages/StorySettingsHub'));
 const Notifications = lazyWithRetry(() => import('./pages/Notifications'));
 const Search = lazyWithRetry(() => import('./pages/Search'));
 const SearchHistory = lazyWithRetry(() => import('./pages/SearchHistory'));
 const AdminDashboard = lazyWithRetry(() => import('./pages/AdminDashboard'));
+const AdminIntelligenceDashboard = lazyWithRetry(() => import('./pages/admin/AdminIntelligenceDashboard'));
 const AdminUnlock = lazyWithRetry(() => import('./pages/admin/AdminUnlock'));
 import AdminLayout from './components/admin/AdminLayout';
 import { clearAdminSession } from './api/api';
@@ -162,7 +172,7 @@ const DataCentre = lazyWithRetry(() => import('./pages/DataCentre'));
 const AccountRecoveryPortal = lazyWithRetry(() => import('./pages/AccountRecoveryPortal'));
 
 function App() {
-  const { isAuthenticated, token } = useUserStore();
+  const { isAuthenticated, token, user } = useUserStore();
 
   // The admin elevation session lives only while you are inside /admin:
   // leaving the admin area drops it, so the next visit re-asks for the admin
@@ -170,7 +180,9 @@ function App() {
   const location = useLocation();
   useEffect(() => {
     if (!location.pathname.startsWith('/admin')) clearAdminSession();
+    navigationIntelligenceService.onRouteChange(location.pathname);
   }, [location.pathname]);
+
   // Zustand persist hydrates synchronously from localStorage on subsequent
   // loads — check immediately so the splash NEVER appears on SPA navigation
   // or page reloads where the user is already logged in.
@@ -180,6 +192,18 @@ function App() {
   const [navigationCompleted, setNavigationCompleted] = useState(() => {
     try { return useUserStore.persist.hasHydrated(); } catch { return false; }
   });
+
+  // Initialize Local-First Encrypted User Intelligence System safely
+  useEffect(() => {
+    if (!hydrated) return;
+    const uid = user?.user_id || user?.id || null;
+    void initIntelligenceSystem(uid);
+  }, [hydrated]);
+
+  useEffect(() => {
+    const uid = user?.user_id || user?.id || null;
+    activityTracker.setAuthenticatedUser(uid);
+  }, [user?.user_id, user?.id]);
   const navigate = useNavigate();
   const uploadManagerInitRef = useRef(false);
   const pushInitRef = useRef(false);
@@ -382,8 +406,44 @@ function App() {
     pushInitRef.current = true;
     logger.log('[App] Initializing native push notifications...');
     initPushNotifications().catch(err => logger.warn('[App] Push init error:', err));
+    // Smart Local Engagement Notifications (offline-ready, device-local)
+    smartReminderService.init().catch(err => logger.warn('[App] SmartReminders init error:', err));
     // Web push (browser/PWA): same auth state as FCM, different transport
     ensureWebPushSubscription().catch(err => logger.warn('[App] Web push ensure error:', err));
+  }, [hydrated, isAuthenticated]);
+
+  // ── Smart Local Engagement Reminders: foreground/background lifecycle ──
+  useEffect(() => {
+    if (!hydrated || !isAuthenticated) return;
+    let listenerHandle: { remove: () => Promise<void> } | null = null;
+
+    if (Capacitor.isNativePlatform()) {
+      CapApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) {
+          smartReminderService.onAppForeground().catch(err => logger.warn('[App] SmartReminders foreground error:', err));
+        } else {
+          smartReminderService.onAppBackground().catch(err => logger.warn('[App] SmartReminders background error:', err));
+        }
+      }).then((handle) => {
+        listenerHandle = handle;
+      }).catch(() => {});
+    }
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        smartReminderService.onAppForeground().catch(() => {});
+      } else {
+        smartReminderService.onAppBackground().catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (listenerHandle) {
+        listenerHandle.remove().catch(() => {});
+      }
+    };
   }, [hydrated, isAuthenticated]);
 
   // ── Native push: re-sync the device token on login/account switch ──
@@ -626,6 +686,9 @@ function App() {
                     <Route path="/marketplace" element={isAuthenticated ? <Marketplace /> : <Navigate to="/login" />} />
                     <Route path="/groups" element={isAuthenticated ? <Groups /> : <Navigate to="/login" />} />
                     <Route path="/settings" element={isAuthenticated ? <Settings /> : <Navigate to="/login" />} />
+                    <Route path="/settings/smart-reminders" element={isAuthenticated ? <SmartRemindersSettings /> : <Navigate to="/login" />} />
+                    <Route path="/settings/intelligence-privacy" element={isAuthenticated ? <IntelligencePrivacySettings /> : <Navigate to="/login" />} />
+                    <Route path="/settings/stories" element={isAuthenticated ? <StorySettingsHub /> : <Navigate to="/login" />} />
                     <Route path="/settings/permissions" element={isAuthenticated ? <PermissionsPage /> : <Navigate to="/login" />} />
                     <Route path="/settings/data-centre" element={isAuthenticated ? <DataCentre /> : <Navigate to="/login" />} />
                     <Route path="/settings/security" element={isAuthenticated ? <SecurityCentre /> : <Navigate to="/login" />} />
@@ -642,6 +705,7 @@ function App() {
                     <Route path="/admin" element={isAuthenticated ? (resolveAdminAccess(getRoleFromToken(token)) === 'deny' ? <Navigate to="/dashboard" replace /> : <AdminLayout />) : <Navigate to="/login" />}>
                       <Route index element={isAuthenticated ? <AdminDashboard /> : <Navigate to="/login" />} />
                       <Route path="storage" element={isAuthenticated ? <StorageIntelligencePanel /> : <Navigate to="/login" />} />
+                      <Route path="intelligence" element={isAuthenticated ? <AdminIntelligenceDashboard /> : <Navigate to="/login" />} />
                     </Route>
                     <Route path="/post/:id" element={isAuthenticated ? <PostDetail /> : <Navigate to="/login" />} />
                     <Route path="/groups/create" element={isAuthenticated ? <CreateGroup /> : <Navigate to="/login" />} />

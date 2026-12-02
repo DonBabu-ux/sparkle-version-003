@@ -576,6 +576,13 @@ class AccountLifecycleService {
         invalidateUserCache(userId);
         safeDisconnectSockets(userId, 'deleted');
 
+        try {
+            const ingestionService = require('./intelligence/AdminAnalyticsIngestionService');
+            await ingestionService.eraseUserIntelligenceData({ userId, actorId: 'system_lifecycle_worker' });
+        } catch (intelErr) {
+            logger.warn(`[AccountLifecycle] Intelligence erasure skipped for ${userId}: ${intelErr.message}`);
+        }
+
         // Optional completion email to old address
         if (user.email) {
             emailService.send({

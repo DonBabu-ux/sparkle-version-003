@@ -1364,6 +1364,13 @@ const boostListing = [
         try {
             const user = normalizeUser(req.user);
             const { id } = req.params;
+        if (!user) return res.status(401).json({ success: false, message: "Unauthorized" });
+        // Boosting used to take any listing id with no ownership check.
+        const boostTarget = await Marketplace.getListingById(id);
+        if (!boostTarget) return res.status(404).json({ success: false, message: "Listing not found" });
+        if (boostTarget.seller_id !== user.user_id) {
+            return res.status(403).json({ success: false, message: "Not your listing" });
+        }
             await Marketplace.boostListing(id);
             res.json({ success: true, message: 'Listing boosted!' });
         } catch (error) {

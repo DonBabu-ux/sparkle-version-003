@@ -558,6 +558,25 @@ class Marketplace {
     /**
      * Get a single listing with all its media - FIXED VERSION
      */
+
+/**
+     * Fetch a listing for an ownership check or an edit form. Deliberately not
+     * getListingWithMedia: that one bumps view_count, which an edit must not do.
+     *
+     * The controller called Marketplace.getListingById in three places and the
+     * method did not exist, so editing a listing threw "getListingById is not a
+     * function" before it could ever check ownership.
+     */
+    static async getListingById(listingId) {
+        const [rows] = await pool.query(
+            `SELECT listing_id, seller_id, title, description, price, category,
+                    \`condition\`, campus, location, status, is_sold, tags
+             FROM marketplace_listings
+             WHERE listing_id = ?`,
+            [listingId]
+        );
+        return rows[0] || null;
+    }
     static async getListingWithMedia(listingId, userId = null) {
         const connection = await pool.getConnection();
         try {

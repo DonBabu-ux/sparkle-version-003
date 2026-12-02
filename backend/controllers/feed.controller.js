@@ -284,13 +284,29 @@ const getFeedPosts = async (req, res) => {
         }
 
         // Sanitize
-        const sanitizedPosts = finalPage.map(post => ({
+        let sanitizedPosts = finalPage.map(post => ({
             ...post,
             media_url: getSafeMediaUrl(post.media_url),
             avatar_url: getSafeAvatarUrl(post.avatar_url),
             timestamp: post.created_at,
             _id: post.post_id,
         }));
+
+        try {
+            const sicCore = require('../services/sic/SparkleIntelligenceCore');
+            const sicFeed = await sicCore.getFeedRecommendations(currentUserId, {
+                posts: sanitizedPosts,
+                deviceContext: {
+                    networkTransport: req.headers['x-sparkle-net'] || undefined,
+                    saveData: req.headers['save-data'] === 'on',
+                },
+            });
+            if (Array.isArray(sicFeed?.posts) && sicFeed.posts.length > 0) {
+                sanitizedPosts = sicFeed.posts;
+            }
+        } catch (_) {
+            // fail open
+        }
 
         await redisService.del(lockKey);
 
@@ -392,18 +408,24 @@ const getStories = async (req, res) => {
        AND s.user_id NOT IN (
          SELECT user_id FROM story_privacy_blocks WHERE blocked_user_id = ?
        )
+       AND s.user_id NOT IN (
+         SELECT muted_user_id FROM muted_story_accounts WHERE user_id = ?
+       )
+       AND s.user_id NOT IN (
+         SELECT blocked_id FROM user_blocks WHERE blocker_id = ?
+         UNION
+         SELECT blocker_id FROM user_blocks WHERE blocked_id = ?
+       )
        AND (
-         s.audience = 'public'
+         (s.audience = 'public' AND (COALESCE(u.is_private, 0) = 0 OR EXISTS (SELECT 1 FROM follows f WHERE f.following_id = s.user_id AND f.follower_id = ?)))
          OR s.user_id = ?
          OR (s.audience = 'followers' AND EXISTS (SELECT 1 FROM follows f WHERE f.following_id = s.user_id AND f.follower_id = ?))
-  -- close_friends is still on utf8mb4_unicode_ci while stories/users are on
-  -- utf8mb4_general_ci; COLLATE the side that matches the smaller table so the
-  -- join stays legal until migration 20261102_align_collations has run.
-  OR (s.audience = 'close_friends' AND EXISTS (SELECT 1 FROM close_friends cf WHERE cf.user_id = s.user_id AND cf.friend_id = ?))
-  )
+         OR (s.audience = 'close_friends' AND EXISTS (SELECT 1 FROM close_friends cf WHERE cf.user_id = s.user_id AND (cf.friend_id = ? OR cf.friend_user_id = ?)))
+         OR (s.audience IN ('custom', 'only_share_with') AND EXISTS (SELECT 1 FROM story_audience_members sam WHERE sam.owner_user_id = s.user_id AND sam.audience_type = s.audience AND sam.member_user_id = ?))
+       )
        ORDER BY s.created_at DESC
        LIMIT 200
-    `, [currentUserId, currentUserId, currentUserId, currentUserId, currentUserId, currentUserId, currentUserId, currentUserId, currentUserId]);
+    `, [currentUserId, currentUserId, currentUserId, currentUserId, currentUserId, currentUserId, currentUserId, currentUserId, currentUserId, currentUserId, currentUserId, currentUserId, currentUserId, currentUserId, currentUserId, currentUserId]);
                 rows = result;
                 break;
             } catch (err) {
@@ -544,7 +566,15 @@ const getStories = async (req, res) => {
             logger.error('getStories cache write error:', err);
         }
 
-        res.json(groups);
+        let orderedGroups = groups;
+        try {
+            const sicCore = require('../services/sic/SparkleIntelligenceCore');
+            orderedGroups = await sicCore.getStoryRecommendations(currentUserId, groups);
+        } catch (_) {
+            // fail open
+        }
+
+        res.json(orderedGroups);
     } catch (error) {
         console.error('[Feed Controller] getStories error:', error.message, error.stack);
         res.status(500).json({
@@ -844,9 +874,16 @@ const createStory = async (req, res) => {
         }
 
         const storyThemeVal = req.body.story_theme || null;
-        // Audience/privacy: unknown or missing values fall back to 'public'
-        // so pre-privacy clients keep publishing unchanged.
-        const storyAudienceVal = resolveStoryAudience(req.body.audience);
+        const storySettingsSvc = require('../services/StorySettingsService');
+        const userDefaults = await storySettingsSvc.getSettings(userId).catch(() => ({}));
+        const storyAudienceVal = resolveStoryAudience(req.body.audience || userDefaults.default_audience);
+        const replyPrivacyVal = ['everyone', 'followers', 'off'].includes(req.body.reply_privacy)
+            ? req.body.reply_privacy
+            : (userDefaults.reply_policy === 'close_friends' ? 'followers' : (userDefaults.reply_policy || 'everyone'));
+        const allowSharingVal = req.body.allow_sharing !== undefined ? (req.body.allow_sharing === true || req.body.allow_sharing === 'true' || req.body.allow_sharing === 1 ? 1 : 0) : (userDefaults.allow_sharing !== false ? 1 : 0);
+        const allowMsgSharingVal = req.body.allow_message_sharing !== undefined ? (req.body.allow_message_sharing === true || req.body.allow_message_sharing === 'true' || req.body.allow_message_sharing === 1 ? 1 : 0) : (userDefaults.allow_message_sharing !== false ? 1 : 0);
+        const saveToGalleryVal = req.body.save_to_gallery !== undefined ? (req.body.save_to_gallery === true || req.body.save_to_gallery === 'true' || req.body.save_to_gallery === 1 ? 1 : 0) : (userDefaults.auto_save_device ? 1 : 0);
+        const saveToArchiveVal = req.body.save_to_archive !== undefined ? (req.body.save_to_archive === true || req.body.save_to_archive === 'true' || req.body.save_to_archive === 1 ? 1 : 0) : (userDefaults.save_to_archive !== false ? 1 : 0);
         const storyEffectsVal = req.body.story_effects 
             ? (typeof req.body.story_effects === 'string' ? req.body.story_effects : JSON.stringify(req.body.story_effects))
             : null;
@@ -877,17 +914,54 @@ const createStory = async (req, res) => {
                 like_count, share_count, expires_at, parent_story_id, stickers,
                 music_info, type, collage_data,
                 thumbnail_url, width, height, duration, file_size, processing_status,
-                story_layers, story_duration, story_version, story_theme, story_effects, audience
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                story_layers, story_duration, story_version, story_theme, story_effects, audience,
+                reply_privacy, allow_sharing, allow_message_sharing, save_to_gallery, save_to_archive
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 storyId, userId, finalMediaUrl, media_type, finalCaption,
                 background, resolvedAudioUrl, resolvedAudioSource, audio_start, resolvedAudioDuration,
                 expiresAt, parent_story_id, stickers,
                 musicInfoVal, type, collage_data_val,
                 thumbnail_url, width, height, duration, file_size, processing_status,
-                storyLayersVal, storyDurationVal, 1, storyThemeVal, storyEffectsVal, storyAudienceVal
+                storyLayersVal, storyDurationVal, 1, storyThemeVal, storyEffectsVal, storyAudienceVal,
+                replyPrivacyVal, allowSharingVal, allowMsgSharingVal, saveToGalleryVal, saveToArchiveVal
             ]
         );
+
+        // Snapshot audience & per-story override at publish time so future default changes never alter existing stories
+        try {
+            let customIdsJson = null;
+            if (storyAudienceVal === 'custom' || storyAudienceVal === 'only_share_with') {
+                const members = await storySettingsSvc.listAudienceMembers(userId, storyAudienceVal);
+                customIdsJson = JSON.stringify(members.map((m) => m.user_id));
+            }
+            const hiddenMembers = await storySettingsSvc.listAudienceMembers(userId, 'hidden');
+            const excludedJson = hiddenMembers.length ? JSON.stringify(hiddenMembers.map((m) => m.user_id)) : null;
+
+            await pool.query(
+                `INSERT INTO story_settings_overrides (
+                    story_id, audience_type, custom_member_ids_json, excluded_user_ids_json,
+                    reply_policy, allow_reactions, allow_likes, allow_sharing, allow_resharing,
+                    allow_message_sharing, allow_external_sharing, allow_mentions
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [
+                    storyId,
+                    storyAudienceVal,
+                    customIdsJson,
+                    excludedJson,
+                    req.body.reply_policy || userDefaults.reply_policy || replyPrivacyVal,
+                    userDefaults.allow_reactions !== false ? 1 : 0,
+                    userDefaults.allow_likes !== false ? 1 : 0,
+                    allowSharingVal,
+                    userDefaults.allow_resharing !== false ? 1 : 0,
+                    allowMsgSharingVal,
+                    userDefaults.allow_external_sharing !== false ? 1 : 0,
+                    userDefaults.allow_mentions !== false ? 1 : 0,
+                ]
+            );
+        } catch (snapErr) {
+            logger.warn(`createStory: snapshot override skipped for ${storyId}: ${snapErr.message}`);
+        }
 
         // Persist the interactive sticker rows so the vote / response endpoints
         // have FK targets. Purely additive: story_layers stays the display
@@ -1471,33 +1545,12 @@ const updateStorySettings = async (req, res) => {
     try {
         const storyId = req.params.id;
         const userId = req.user.userId || req.user.user_id;
-        const settings = req.body;
-
-        const allowedSettings = [
-            'reply_privacy', 'comment_privacy', 'allow_sharing',
-            'allow_message_sharing', 'auto_share_fb', 'auto_share_wa',
-            'save_to_gallery', 'save_to_archive'
-        ];
-
-        const updates = [];
-        const values = [];
-
-        Object.keys(settings).forEach(key => {
-            if (allowedSettings.includes(key)) {
-                updates.push(`${key} = ?`);
-                values.push(settings[key]);
-            }
-        });
-
-        if (updates.length === 0) return res.status(400).json({ error: 'No valid settings provided' });
-
-        values.push(storyId, userId);
-        await pool.query(`UPDATE stories SET ${updates.join(', ')} WHERE story_id = ? AND user_id = ?`, values);
-
-        res.json({ success: true });
+        const storySettingsSvc = require('../services/StorySettingsService');
+        const result = await storySettingsSvc.updatePerStorySettings(storyId, userId, req.body || {});
+        res.json(result);
     } catch (error) {
         logger.error('Update Story Settings Error:', error);
-        res.status(500).json({ error: 'Failed to update settings' });
+        res.status(error.status || 500).json({ error: error.message || 'Failed to update settings' });
     }
 };
 

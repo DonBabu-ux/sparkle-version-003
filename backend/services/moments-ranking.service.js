@@ -603,6 +603,19 @@ class MomentsRankingService {
             }
         }
 
+        try {
+            const sicCore = require('./sic/SparkleIntelligenceCore');
+            const sicResult = await sicCore.getReelRecommendations(userId, {
+                reels: finalBatch,
+                logPredictions: !isSearch,
+            });
+            if (Array.isArray(sicResult?.reels) && sicResult.reels.length > 0) {
+                return sicResult.reels;
+            }
+        } catch (_) {
+            // Fail open: return baseline ranked batch if SIC is unavailable
+        }
+
         return finalBatch;
     }
 

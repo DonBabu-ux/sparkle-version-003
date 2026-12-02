@@ -5,6 +5,8 @@ import { useUserStore } from '../store/userStore';
 import api from '../api/api';
 import { logger } from '../utils/logger';
 import { setupNativeNotificationChannels, channelForType } from './notificationChannels';
+import { smartReminderService } from './smartReminders/SmartReminderService';
+import { interactionTracker } from './intelligence/InteractionTracker';
 
 const FCM_TOKEN_KEY = 'sparkle_fcm_token';
 
@@ -61,6 +63,9 @@ export async function clearNotificationForChat(chatId: string): Promise<void> {
         const notifId = getStableNotificationId(`chat_${chatId}`);
         await LocalNotifications.cancel({ notifications: [{ id: notifId }] }).catch(() => {});
         
+        // Also cancel any pending smart engagement reminder for this conversation
+        await smartReminderService.cancelChatReminder(chatId).catch(() => {});
+
         // If no more active chat messages, dismiss summary notification as well
         if (recentChatMessages.size === 0) {
             await LocalNotifications.cancel({ notifications: [{ id: SUMMARY_NOTIFICATION_ID }] }).catch(() => {});
@@ -113,6 +118,7 @@ export async function clearAllLocalNotifications(): Promise<void> {
             ]
         }).catch(() => {});
         SOCIAL_TRAY_KEYS.clear();
+        await smartReminderService.cancelAllSmartReminders().catch(() => {});
     } catch (err) {
         logger.warn('[Push] clearAllLocalNotifications failed:', err);
     }
@@ -440,6 +446,7 @@ export async function initPushNotifications(): Promise<void> {
       // surface message-ish events as a native heads-up ourselves.
       await PushNotifications.addListener('pushNotificationReceived', (n) => {
         const type = n.data ? String((n.data as Record<string, unknown>).type || '') : '';
+        interactionTracker.trackNotificationOutcome('notif_delivered', type || 'general');
         if (type === 'incoming_call') {
           void showIncomingCallNotification(n.data as Record<string, unknown>);
           return;
@@ -456,6 +463,10 @@ export async function initPushNotifications(): Promise<void> {
         const chatId = String(data.chatId || data.conversationId || '');
         const callId = String(data.callId || data.call_id || '');
         const callType = String(data.type || '');
+        interactionTracker.trackNotificationOutcome('notif_opened', callType || 'general');
+        if (chatId) {
+          interactionTracker.trackMessageMetadata('message_notif_open', chatId);
+        }
 
         if (callType === 'incoming_call' && callId) {
           const callAction = actionId === 'answer_call' ? 'answer' : actionId === 'decline_call' ? 'decline' : 'ring';
@@ -499,6 +510,10 @@ export async function initPushNotifications(): Promise<void> {
         const actionId = n.actionId;
         const inputValue = (n as any).inputValue;
         const chatId = String(extra.chatId || extra.conversationId || '');
+        interactionTracker.trackNotificationOutcome(
+          'notif_opened',
+          String(extra.category || extra.type || 'local')
+        );
 
         if (extra.type === 'incoming_call' && extra.callId) {
           const callId = String(extra.callId);

@@ -8,7 +8,7 @@ import AppScreen, { scrollTopTo } from '../components/AppScreen';
 import { useModalStore } from '../store/modalStore';
 import { useFeedStore } from '../store/feedStore';
 import { storyCache, consumeStoryPostedFlag } from '../utils/storyCache';
-import { Image, Video, Smile, Plus, TrendingUp, ChevronRight, Eye } from 'lucide-react';
+import { Image, Video, Smile, Plus, TrendingUp, ChevronRight, Eye, Settings as SettingsIcon } from 'lucide-react';
 import { useLiveStore } from '../store/liveStore';
 import VirtualizedFeed from '../components/VirtualizedFeed';
 import Skeleton from '../components/ui/Skeleton';
@@ -324,6 +324,21 @@ const posts = orderedPostIds.map(id => postsById[id]);
         </div>
             {/* STORIES - GENIUS RING & BADGE IMPLEMENTATION (Requirement) */}
             <div className="animate-fade-in pb-0.5 border-b border-[#e6d8e1] dark:border-zinc-700/80">
+              <div className="flex items-center justify-between px-1 pb-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                  Stories
+                </span>
+                <button
+                  type="button"
+                  onClick={() => navigate('/settings/stories')}
+                  aria-label="Story settings"
+                  title="Story settings & privacy"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-semibold text-slate-600 dark:text-zinc-300 hover:bg-[#f6eef3] dark:hover:bg-zinc-800 transition-colors"
+                >
+                  <SettingsIcon size={13} className="text-[#ff1493]" />
+                  <span>Story settings</span>
+                </button>
+              </div>
               <div className="flex gap-1.5 overflow-x-auto py-0 no-scrollbar">
                 {/* Add Story Card — 128×260 */}
                 {(() => {

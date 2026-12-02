@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import 'axios';
 import api, { authApi } from '../api/api';
 import { useUserStore } from '../store/userStore';
-import { User as UserIcon, Shield, ShieldCheck, EyeOff, MessageSquare, LogOut, Trash2, CheckCircle2, AlertCircle, Lock, Sparkles, FileText, ShoppingBag, ArrowLeft, ChevronRight, Volume2, Moon, Sun, HardDrive, Download, X, UserCheck, PauseCircle, ShieldAlert, Smartphone, Terminal, Layers, Cpu, Mail } from 'lucide-react';
+import { User as UserIcon, Shield, ShieldCheck, EyeOff, MessageSquare, LogOut, Trash2, CheckCircle2, AlertCircle, Lock, Sparkles, FileText, ShoppingBag, ArrowLeft, ChevronRight, Volume2, Moon, Sun, HardDrive, Download, X, UserCheck, PauseCircle, ShieldAlert, Smartphone, Terminal, Layers, Cpu, Mail, Bell, Camera } from 'lucide-react';
 import Spinner from '../components/ui/Spinner';
 import { getPublicLegalDocuments } from '../config/legalDocuments';
 import { getRoleFromToken } from '../utils/tokenUtils';
@@ -315,6 +315,27 @@ export default function Settings() {
             rightElement="toggle"
             toggleValue={theme === 'dark'}
             onToggleChange={handleToggleTheme}
+          />
+          <SettingRow
+            icon={Bell}
+            title="Smart Reminders"
+            description="Offline-ready local check-ins, greetings, quiet hours, and draft nudges"
+            rightElement="chevron"
+            onClick={() => navigate('/settings/smart-reminders')}
+          />
+          <SettingRow
+            icon={Shield}
+            title="Intelligence & Privacy"
+            description="Encrypted on-device analytics, adaptive personalisation, and usage awareness controls"
+            rightElement="chevron"
+            onClick={() => navigate('/settings/intelligence-privacy')}
+          />
+          <SettingRow
+            icon={Camera}
+            title="Stories & Status"
+            description="Audience privacy, Close Friends, replies, sharing, archive, and muted accounts"
+            rightElement="chevron"
+            onClick={() => navigate('/settings/stories')}
           />
           <SettingRow
             icon={MessageSquare}

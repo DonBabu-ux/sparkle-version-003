@@ -39,6 +39,8 @@ const REQUIRED_PROD = [
 // them. Reported as errors, not fatal.
 const REQUIRED_FOR_FEATURE = [
   { key: 'SPARKLE_IDENTITY_BLOOM_HMAC_SECRET', min: 32, feature: 'identity bloom' },
+  { key: 'ANALYTICS_ADMIN_KEYRING_B64', min: 32, feature: 'isolated administrative analytics decryption' },
+  { key: 'ANALYTICS_DECRYPT_SERVICE_SECRET', min: 32, feature: 'isolated decryption service authorization' },
   { key: 'EMAIL_USER', feature: 'signup verification and password reset email' },
   { key: 'EMAIL_PASS', feature: 'signup verification and password reset email' },
   { key: 'EMAIL_HOST', feature: 'email delivery' },

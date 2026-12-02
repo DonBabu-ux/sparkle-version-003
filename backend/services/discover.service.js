@@ -244,11 +244,12 @@ class DiscoverService {
      */
     async getSuggestedUsers(userId, limit = 10) {
         const cacheKey = `discover:suggested_users:${userId || 'guest'}:${limit}`;
-        return cache.getOrSet(cacheKey, CACHE_TTL, async () => {
+        const users = await cache.getOrSet(cacheKey, CACHE_TTL, async () => {
             const antiJoin = userId ? 'LEFT JOIN follows nf ON nf.follower_id = ? AND nf.following_id = u.user_id' : '';
             const excludeCond = userId ? 'AND u.user_id != ? AND nf.following_id IS NULL' : '';
             return safeQuery(`
                 SELECT u.user_id, u.name, u.username, u.avatar_url, u.headline, u.is_verified,
+                       u.campus, u.major, u.creator_reputation,
                        COALESCE(fc.cnt, 0) AS follower_count
                 FROM users u
                 LEFT JOIN (SELECT following_id, COUNT(*) AS cnt FROM follows GROUP BY following_id) fc ON fc.following_id = u.user_id
@@ -259,6 +260,12 @@ class DiscoverService {
                 LIMIT ?
             `, userId ? [userId, userId, limit] : [limit]);
         });
+        try {
+            const sicCore = require('./sic/SparkleIntelligenceCore');
+            return await sicCore.getDiscoveryRecommendations(userId, users);
+        } catch {
+            return users;
+        }
     }
 
     /**

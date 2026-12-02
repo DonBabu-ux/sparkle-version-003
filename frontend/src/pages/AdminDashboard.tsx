@@ -9,6 +9,7 @@ import { Skeleton } from '../components/ui/Skeleton';
 import { getMediaUrl } from '../utils/imageUtils';
 import { logger } from '../utils/logger';
 import { BarSeries, LineSeries } from '../components/admin/AdminCharts';
+import OtpProvidersPanel from '../components/admin/OtpProvidersPanel';
 
 type AdminApiErr = { response?: { status?: number; data?: { code?: string; message?: string } } };
 
@@ -620,6 +621,7 @@ export default function AdminDashboard() {
             { key: 'reports', label: 'Reports', icon: AlertCircle },
             { key: 'reviews', label: 'Reviews', icon: Shield },
             { key: 'support', label: 'Support Tickets', icon: MessageSquare },
+            { key: 'otp', label: 'OTP & Messaging', icon: KeyRound },
             { key: 'logs', label: 'Activity log', icon: Clock },
           ].map(tab => (
             <button
@@ -680,7 +682,16 @@ export default function AdminDashboard() {
             </section>
 
             {/* Quick links */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <button onClick={() => navigate('/admin/intelligence')} className="flex items-center gap-3 p-4 rounded-2xl border border-[#e6d8e1] dark:border-zinc-700 bg-[#fdf8fa] dark:bg-zinc-800 hover:border-primary transition-colors text-left">
+                <div className="w-9 h-9 rounded-xl bg-primary/10 flex items-center justify-center text-primary shrink-0">
+                  <Activity size={17} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-[#18181b] dark:text-zinc-100">Encrypted Intelligence</p>
+                  <p className="text-xs text-slate-600 dark:text-zinc-300 truncate">Predictions, devices & audit log</p>
+                </div>
+              </button>
               <button onClick={() => navigate('/admin/storage')} className="flex items-center gap-3 p-4 rounded-2xl border border-[#e6d8e1] dark:border-zinc-700 bg-[#fdf8fa] dark:bg-zinc-800 hover:border-primary transition-colors text-left">
                 <div className="w-9 h-9 rounded-xl bg-primary/10 flex items-center justify-center text-primary shrink-0">
                   <Database size={17} />
@@ -832,6 +843,8 @@ export default function AdminDashboard() {
               ))}
             </section>
           </div>
+        ) : activeTab === 'otp' ? (
+          <OtpProvidersPanel />
         ) : activeTab === 'reviews' ? (
           <div className="space-y-5">
             {/* Appeals */}

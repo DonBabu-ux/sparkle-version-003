@@ -58,11 +58,15 @@ async function resolveInternalSparklePreview(urlStr) {
             const storyId = storyMatch[1];
             try {
                 const [rows] = await pool.query(`
-                    SELECT s.story_id, s.media_url, s.media_type, s.caption,
-                           u.username, u.name AS user_name, u.avatar_url
+                    SELECT s.story_id, s.media_url, s.media_type, s.caption, s.audience, s.created_at,
+                           u.username, u.name AS user_name, u.avatar_url, u.is_private
                     FROM stories s
                     JOIN users u ON s.user_id = u.user_id
                     WHERE s.story_id = ?
+                      AND s.audience = 'public'
+                      AND COALESCE(u.is_private, 0) = 0
+                      AND s.created_at > NOW() - INTERVAL 24 HOUR
+                      AND s.is_archived = 0
                 `, [storyId]);
                 if (rows && rows.length > 0) {
                     const s = rows[0];

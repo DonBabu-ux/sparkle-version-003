@@ -61,4 +61,19 @@ router.post('/switch-account', authController.switchAccount);
 // Email diagnostics (admin/debug only — controller enforces role check)
 router.post('/email-test', authMiddleware, authController.emailDiagnostic);
 
+// Reawap WhatsApp delivery & test webhook (verified via REAWAP_WEBHOOK_SECRET if configured)
+router.post('/webhooks/reawap', async (req, res) => {
+    try {
+        const reawapService = require('../../services/otp/reawap.service');
+        const otpRouter = require('../../services/otp/OtpProviderRouter');
+        if (!reawapService.verifyWebhook(req)) {
+            return res.status(401).json({ error: 'Invalid webhook signature or payload' });
+        }
+        const out = await otpRouter.recordWebhookEvent(req.body || {});
+        return res.status(200).json(out);
+    } catch (err) {
+        return res.status(500).json({ error: 'Webhook processing failed' });
+    }
+});
+
 module.exports = router;

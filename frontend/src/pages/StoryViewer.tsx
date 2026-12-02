@@ -1447,6 +1447,32 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
              </div>
              <div className="flex-1 overflow-y-auto p-5 space-y-8">
                 <section>
+                   <h3 className="text-white/40 font-semibold text-[11px] mb-3">Audience &amp; Global Hub</h3>
+                   <div className="grid grid-cols-3 gap-2 p-1 bg-white/5 rounded-xl mb-3">
+                      {[
+                        { id: 'public', label: 'Everyone' },
+                        { id: 'followers', label: 'Followers' },
+                        { id: 'close_friends', label: 'Close Friends' },
+                      ].map(opt => (
+                        <button
+                          key={opt.id}
+                          onClick={() => updateSetting('audience', opt.id)}
+                          className={`py-2 text-[12px] font-semibold rounded-lg transition-all ${(currentStory.audience || 'public') === opt.id ? 'bg-white text-[#18181b] shadow' : 'text-white/50'}`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                   </div>
+                   <button
+                     onClick={() => { setShowStorySettings(false); navigate('/settings/stories'); }}
+                     className="w-full flex items-center justify-between py-2.5 px-3 rounded-xl bg-white/5 text-white text-[13px] font-medium"
+                   >
+                     <span className="flex items-center gap-2.5"><Settings size={16} /> Open Full Stories &amp; Status Settings</span>
+                     <ChevronRight size={16} className="text-white/40" />
+                   </button>
+                </section>
+
+                <section>
                    <h3 className="text-white/40 font-semibold text-[11px] mb-3">Viewing</h3>
                    <button onClick={() => { setContactSearch(''); setShowHideFromModal(true); }} className="w-full flex items-center justify-between py-3">
                       <div className="flex items-center gap-3">

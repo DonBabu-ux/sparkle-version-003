@@ -30,7 +30,29 @@ if (connection) {
         }
     }, { 
         connection,
-        concurrency: 5
+        concurrency: 5,
+        // Upstash-friendly intervals to prevent burning daily/second Redis command quotas
+        drainDelay: 30,
+        stalledInterval: 120000,
+        lockDuration: 60000,
+    });
+
+    let rateLimitPauseTimer = null;
+    worker.on('error', (err) => {
+        const msg = err?.message || String(err);
+        if (/rate.?limit|max requests/i.test(msg)) {
+            if (!rateLimitPauseTimer) {
+                logger.warn('[NotificationWorker] Upstash rate-limit detected — pausing BullMQ worker for 5 minutes (direct delivery fallback active).');
+                worker.pause(true).catch(() => {});
+                rateLimitPauseTimer = setTimeout(() => {
+                    rateLimitPauseTimer = null;
+                    worker.resume();
+                }, 5 * 60 * 1000);
+                rateLimitPauseTimer.unref?.();
+            }
+            return;
+        }
+        logger.error('[NotificationWorker] Worker error:', msg);
     });
 
     worker.on('completed', (job) => {

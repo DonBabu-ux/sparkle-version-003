@@ -31,6 +31,7 @@ export const SPARKLE_CHANNELS: SparkleChannel[] = [
   { id: 'calls', name: 'Incoming Calls', importance: 5, sound: 'hangouts_ringingtone' },
   { id: 'sparkle_ai', name: 'Sparkle AI Assistant', importance: 4, sound: 'comment' },
   { id: 'system', name: 'System updates', importance: 3, sound: 'notification' },
+  { id: 'reminders', name: 'Smart Reminders', importance: 3, sound: 'notification' },
 ];
 
 /**
@@ -40,7 +41,7 @@ export const SPARKLE_CHANNELS: SparkleChannel[] = [
  * changes above would reach only fresh installs and every existing device
  * would keep the old sounds forever.
  */
-const CHANNEL_SCHEMA_VERSION = 4;
+const CHANNEL_SCHEMA_VERSION = 5;
 const CHANNEL_VERSION_KEY = 'sparkle_channel_schema_version';
 
 // Maps backend notification `type` (createNotification / worker / FCM data
@@ -83,7 +84,10 @@ const CHANNEL_BY_TYPE: Record<string, string> = {
   system: 'system',
   announcement: 'system',
   security: 'system',
-  reminder: 'system',
+  reminder: 'reminders',
+  smart_reminder: 'reminders',
+  smart_reminders: 'reminders',
+  engagement: 'reminders',
 };
 
 export function channelForType(type?: string): string {

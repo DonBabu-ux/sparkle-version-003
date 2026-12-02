@@ -15,6 +15,8 @@ const AUDIENCE_OPTIONS = [
   { id: 'public', label: 'Everyone', description: 'Anyone permitted by Sparkle account visibility rules', icon: Globe },
   { id: 'followers', label: 'Followers', description: 'Only eligible followers can view this story', icon: Users },
   { id: 'close_friends', label: 'Close Friends', description: 'Only people on your Close Friends list', icon: Heart },
+  { id: 'custom', label: 'Custom Audience', description: 'Your saved custom Story audience list', icon: Users },
+  { id: 'only_share_with', label: 'Only Share With', description: 'Only specific selected accounts', icon: Users },
   { id: 'only_me', label: 'Only Me', description: 'Private — only visible to you', icon: Lock },
 ] as const;
 

@@ -45,6 +45,8 @@ router.get('/marketplace/orders/:orderId',                   authMiddleware, mar
 router.patch('/marketplace/orders/:orderId/status',          authMiddleware, ...marketplaceController.updateOrderStatus);
 router.post('/marketplace/orders/:orderId/confirm-meetup',   authMiddleware, marketplaceController.confirmMeetup);
 router.post('/marketplace/orders/:orderId/dispute',          authMiddleware, mutationRateLimiter, ...marketplaceController.disputeOrder);
+router.get('/marketplace/disputes',                        authMiddleware, marketplaceController.getMyDisputes);
+router.post('/marketplace/disputes/:disputeId/resolve',    authMiddleware, mutationRateLimiter, ...marketplaceController.resolveDispute);
 
 // ── Chats ─────────────────────────────────────────────────────────────────────
 router.get('/marketplace/chats',                   authMiddleware, marketplaceController.getUserChats);

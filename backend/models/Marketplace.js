@@ -1611,7 +1611,13 @@ class Marketplace {
             'rejected': {},
             'cancelled': {},
             'completed': {},
-            'disputed': {}
+            // 'disputed' used to be a dead end: nothing could move the order
+            // out of it, so one raised dispute froze the order permanently. Either side
+            // can cancel out of one, and an admin resolves it through resolveDispute,
+            // which bypasses this table for the 'completed' outcome.
+            'disputed': {
+              'cancelled': isBuyer || isSeller
+            }
         };
 
         if (!transitions[oldStatus] || transitions[oldStatus][newStatus] === undefined) {
@@ -2268,6 +2274,85 @@ class Marketplace {
             return [];
         }
     }
+
+/**
+     * Disputes for orders this user is a party to (buyer or seller), newest first.
+     * order_disputes was written by createDispute and never read by anything,
+     * so a user had no way to see the dispute they had raised.
+     */
+    static async getDisputesForUser(userId) {
+        const [rows] = await pool.query(
+            `SELECT d.dispute_id, d.order_id, d.raised_by, d.reason, d.description,
+                    d.status, d.resolution_notes, d.resolved_at, d.created_at,
+                    o.listing_title, o.status AS order_status, o.buyer_id, o.seller_id
+             FROM order_disputes d
+             JOIN marketplace_orders o ON o.order_id = d.order_id
+             WHERE o.buyer_id = ? OR o.seller_id = ?
+             ORDER BY d.created_at DESC
+             LIMIT 100`,
+            [userId, userId]
+        );
+        return rows;
+    }
+
+    /**
+     * Resolve a dispute. Admin only: the controller checks req.user.role, because
+     * the transition table deliberately leaves 'completed' from 'disputed'
+     * closed so only a human can put the deal back together.
+     */
+    static async resolveDispute({ disputeId, adminId, resolution, notes, orderOutcome }) {
+        const outcome = orderOutcome === 'completed' ? 'completed' : 'cancelled';
+        const [rows] = await pool.query(
+            'SELECT order_id FROM order_disputes WHERE dispute_id = ?',
+            [disputeId]
+        );
+        if (rows.length === 0) throw new Error('DISPUTE_NOT_FOUND');
+        const orderId = rows[0].order_id;
+
+        await pool.query(
+            `UPDATE order_disputes
+             SET status = ?, resolution_notes = ?, resolved_by = ?, resolved_at = NOW()
+             WHERE dispute_id = ?`,
+            [resolution, notes || null, adminId, disputeId]
+        );
+
+        // Allow-listed columns only, so a caller can never write an arbitrary field.
+        const fields = ['last_action_by = ?', 'last_action_at = NOW()', 'status = ?'];
+        const values = [adminId, outcome];
+        if (outcome === 'completed') {
+            fields.push('completed_at = NOW()');
+        } else {
+            fields.push('cancelled_at = NOW()', 'cancelled_by = ?');
+            values.push(adminId);
+        }
+        values.push(orderId);
+        await pool.query(
+            `UPDATE marketplace_orders SET ${fields.join(', ')} WHERE order_id = ?`,
+            values
+        );
+
+        // A deal settled in the buyer's favour still hands the item over, so the
+        // listing is marked sold exactly as the normal completion path does.
+        if (outcome === 'completed') {
+            await pool.query(
+                `UPDATE marketplace_listings SET is_sold = 1, status = 'sold'
+                 WHERE listing_id = (SELECT listing_id FROM marketplace_orders WHERE order_id = ?)`,
+                [orderId]
+            );
+        }
+
+        await pool.query(
+            `INSERT INTO order_audit_log
+             (log_id, order_id, actor_id, action, old_status, new_status, changes)
+             VALUES (?, ?, ?, 'DISPUTE_RESOLVED', 'disputed', ?, ?)`,
+            [uuidv4(), orderId, adminId, outcome, JSON.stringify({ dispute_id: disputeId, resolution, notes })]
+        );
+
+        return { orderId, outcome };
+    }
+
 }
+
+
 
 module.exports = Marketplace;

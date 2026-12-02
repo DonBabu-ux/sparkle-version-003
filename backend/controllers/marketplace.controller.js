@@ -816,6 +816,66 @@ const disputeOrder = [
     }
 ];
 
+
+const getMyDisputes = async (req, res) => {
+    try {
+        const user = normalizeUser(req.user);
+        if (!user) return res.status(401).json({ success: false, message: 'Unauthorized' });
+
+        const disputes = await Marketplace.getDisputesForUser(user.user_id);
+        res.json({ success: true, disputes });
+    } catch (err) {
+        logger.error('Get disputes error:', err);
+        res.status(500).json({ success: false, message: 'Failed to load your disputes' });
+    }
+};
+
+/**
+ * Resolve a dispute. Admin only. This is the one path out of the terminal
+ * 'disputed' state besides either side cancelling, and the only way an order
+ * can reach 'completed' after a dispute.
+ */
+const resolveDispute = [
+    validate(marketplaceSchemas.resolveDisputeSchema, 'body'),
+    async (req, res) => {
+        try {
+            const admin = normalizeUser(req.user);
+            if (!admin) return res.status(401).json({ success: false, message: 'Unauthorized' });
+
+            const role = admin.role || 'user';
+            if (role !== 'admin' && role !== 'moderator') {
+                return res.status(403).json({ success: false, message: 'Admins only' });
+            }
+
+            const { disputeId } = req.params;
+            const { resolution, notes, orderOutcome } = req.body;
+
+            const result = await Marketplace.resolveDispute({
+                disputeId,
+                adminId: admin.user_id,
+                resolution,
+                notes,
+                orderOutcome
+            });
+
+            res.json({
+                success: true,
+                orderId: result.orderId,
+                outcome: result.outcome,
+                message: 'Dispute resolved'
+            });
+        } catch (err) {
+            logger.error('Resolve dispute error:', err);
+            const status = err.message === 'DISPUTE_NOT_FOUND' ? 404 : 400;
+            res.status(status).json({
+                success: false,
+                message: err.message === 'DISPUTE_NOT_FOUND' ? 'Dispute not found' : 'Failed to resolve dispute',
+                code: err.message
+            });
+        }
+    }
+];
+
 const getOrderById = async (req, res) => {
     try {
         const user = normalizeUser(req.user);
@@ -1531,6 +1591,8 @@ module.exports = {
     updateOrderStatus,
     confirmMeetup,
     disputeOrder,
+getMyDisputes,
+resolveDispute,
     getOrderById,
     getOrders,
 

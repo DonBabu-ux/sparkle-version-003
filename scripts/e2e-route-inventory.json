@@ -53,6 +53,7 @@
     "/marketplace/inbox",
     "/marketplace/sell",
     "/marketplace/order",
+    "/marketplace/disputes",
     "/marketplace/my-shop",
     "/marketplace/my-listings",
     "/marketplace/orders",

@@ -87,6 +87,7 @@ const MarketplaceSafety = lazyWithRetry(() => import('./pages/MarketplaceSafety'
 import MarketplaceModals from './components/modals/MarketplaceModals';
 const MarketplaceChat = lazyWithRetry(() => import('./pages/MarketplaceChat'));
 const MarketplaceSettings = lazyWithRetry(() => import('./pages/MarketplaceSettings'));
+const Disputes = lazyWithRetry(() => import('./pages/Disputes'));
 const SparklyBot = lazyWithRetry(() => import('./pages/SparklyBot'));
 
 // Phase 2 — Social & Community
@@ -660,6 +661,7 @@ function App() {
                     <Route path="/marketplace/my-shop" element={isAuthenticated ? <SellerProfile /> : <Navigate to="/login" />} />
                     <Route path="/marketplace/orders" element={isAuthenticated ? <Orders /> : <Navigate to="/login" />} />
                     <Route path="/marketplace/orders/:orderId" element={isAuthenticated ? <OrderDetail /> : <Navigate to="/login" />} />
+                    <Route path="/marketplace/disputes" element={isAuthenticated ? <Disputes /> : <Navigate to="/login" />} />
                     <Route path="/marketplace/my-listings" element={isAuthenticated ? <MyListings /> : <Navigate to="/login" />} />
                     <Route path="/marketplace/listings/:id" element={isAuthenticated ? <ListingDetail /> : <Navigate to="/login" />} />
                     <Route path="/marketplace/order" element={isAuthenticated ? <MarketplaceOrder /> : <Navigate to="/login" />} />

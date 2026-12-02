@@ -141,27 +141,46 @@ describe('OrderDetail — acting', () => {
 });
 
 describe('OrderDetail — disputes', () => {
-  beforeEach(() => {
-    vi.spyOn(window, 'prompt').mockReturnValue('Seller never showed up');
-  });
+  const openDisputeSheet = async () => {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Report problem/i })); });
+  };
 
-  it('opens a dispute with the description the user typed', async () => {
+  it('opens a dispute with the reason picked and the description typed', async () => {
     apiGet.mockResolvedValue({ data: { order: order({ status: 'accepted' }) } });
     await loaded();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Report problem/i })); });
+    await openDisputeSheet();
+
+    fireEvent.change(screen.getByPlaceholderText(/what happened/i), {
+      target: { value: 'Seller never showed up' },
+    });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Submit dispute/i })); });
 
     expect(apiPost).toHaveBeenCalledWith('/marketplace/orders/O1/dispute', {
-      reason: 'other',
+      reason: 'item_not_as_described',
       description: 'Seller never showed up',
     });
     await waitFor(() => expect(showSuccess).toHaveBeenCalledWith('Dispute opened. Our team will review it.'));
   });
 
-  it('a cancelled prompt opens nothing', async () => {
-    vi.spyOn(window, 'prompt').mockReturnValue(null);
+  it('sends the real reason instead of always reporting other', async () => {
     apiGet.mockResolvedValue({ data: { order: order({ status: 'accepted' }) } });
     await loaded();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Report problem/i })); });
+    await openDisputeSheet();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Safety concern/i })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Submit dispute/i })); });
+
+    expect(apiPost).toHaveBeenCalledWith('/marketplace/orders/O1/dispute', {
+      reason: 'safety_concern',
+      description: '',
+    });
+  });
+
+  it('a sheet closed without sending opens nothing', async () => {
+    apiGet.mockResolvedValue({ data: { order: order({ status: 'accepted' }) } });
+    await loaded();
+    await openDisputeSheet();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Not now/i })); });
 
     expect(apiPost).not.toHaveBeenCalled();
   });
@@ -170,7 +189,8 @@ describe('OrderDetail — disputes', () => {
     apiPost.mockRejectedValue({ response: { data: { message: 'Disputes are closed for this order' } } });
     apiGet.mockResolvedValue({ data: { order: order({ status: 'accepted' }) } });
     await loaded();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Report problem/i })); });
+    await openDisputeSheet();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Submit dispute/i })); });
 
     await waitFor(() => expect(showError).toHaveBeenCalledWith('Disputes are closed for this order'));
   });

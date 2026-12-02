@@ -53,6 +53,19 @@ export default function OrderDetail() {
   const [rateComment, setRateComment] = useState('');
   const [submittingRate, setSubmittingRate] = useState(false);
   const [working, setWorking] = useState(false);
+  const [showDispute, setShowDispute] = useState(false);
+  // Dispute draft. The schema accepts five reasons; the screen used to send
+  // reason: "other" for everything, so the real reason was lost.
+  const [disputeReason, setDisputeReason] = useState('item_not_as_described');
+  const [disputeDescription, setDisputeDescription] = useState('');
+
+  const DISPUTE_REASONS = [
+    { id: 'item_not_as_described', label: 'Not as described' },
+    { id: 'no_show', label: 'The other person did not show up' },
+    { id: 'payment_issue', label: 'Payment problem' },
+    { id: 'safety_concern', label: 'Safety concern' },
+    { id: 'other', label: 'Something else' },
+  ];
 
   const loadOrder = useCallback(async () => {
     if (!orderId) return;
@@ -152,20 +165,36 @@ export default function OrderDetail() {
     }
   };
 
-  const openDispute = async () => {
+  const submitDispute = async () => {
     if (!order) return;
-    const description = window.prompt('Briefly describe what went wrong with this order.');
-    if (!description) return;
     setWorking(true);
     try {
       await api.post(`/marketplace/orders/${order.order_id}/dispute`, {
-        reason: 'other',
-        description
+        reason: disputeReason,
+        description: disputeDescription.trim()
       });
       showSuccess('Dispute opened. Our team will review it.');
+      setShowDispute(false);
+      setDisputeDescription('');
       await loadOrder();
     } catch (err: any) {
       showError(err.response?.data?.message || 'Could not open a dispute');
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  // A disputed order is no longer a dead end: either side can cancel out of
+  // one, and an admin resolves it into completed or cancelled.
+  const cancelFromDispute = async () => {
+    if (!order) return;
+    setWorking(true);
+    try {
+      await api.patch(`/marketplace/orders/${order.order_id}/status`, { status: 'cancelled', reason: 'Cancelled from an open dispute' });
+      showSuccess('Order cancelled.');
+      await loadOrder();
+    } catch (err: any) {
+      showError(err.response?.data?.message || 'Could not cancel this order');
     } finally {
       setWorking(false);
     }
@@ -300,13 +329,33 @@ export default function OrderDetail() {
               </button>
               <button
                 disabled={working}
-                onClick={openDispute}
+onClick={() => setShowDispute(true)}
                 className="h-14 rounded-2xl bg-amber-50 text-amber-700 border border-amber-100 font-black disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 <ShieldAlert size={18} /> Report problem
               </button>
             </div>
           </>
+        )}
+        {order.status === 'disputed' && (
+          <div className="space-y-3">
+            <div className="bg-amber-50 border border-amber-100 rounded-[28px] p-5 text-sm text-amber-800">
+              This order is under review. Our team is looking at it, and you can still cancel it here if you reach an agreement with the other person.
+            </div>
+            <button
+              disabled={working}
+              onClick={cancelFromDispute}
+              className="w-full h-14 rounded-2xl bg-rose-50 text-rose-600 border border-rose-100 font-black disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              <XCircle size={18} /> Cancel this order
+            </button>
+            <button
+              onClick={() => navigate("/marketplace/disputes")}
+              className="w-full h-12 rounded-2xl bg-marketplace-bg font-black disabled:opacity-50"
+            >
+              View my disputes
+            </button>
+          </div>
         )}
         {order.status === 'completed' && (
           <button
@@ -351,6 +400,42 @@ export default function OrderDetail() {
           </div>
         )}
       </main>
+        {showDispute && order && (
+          <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-sm p-4" onClick={() => setShowDispute(false)}>
+            <div className="w-full max-w-md bg-white dark:bg-zinc-900 rounded-[28px] p-6" onClick={(e) => e.stopPropagation()}>
+              <h3 className="text-lg font-black mb-1">Report a problem</h3>
+              <p className="text-sm text-marketplace-muted mb-5">Tell us what went wrong. Our team reviews every dispute.</p>
+              <div className="space-y-2 mb-4">
+                {DISPUTE_REASONS.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => setDisputeReason(r.id)}
+                    className={`w-full text-left p-4 rounded-2xl border font-black text-sm ${disputeReason === r.id ? 'border-amber-400 bg-amber-50 text-amber-800' : 'border-slate-100 bg-slate-50'}`}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                value={disputeDescription}
+                onChange={(e) => setDisputeDescription(e.target.value)}
+                rows={3}
+                maxLength={2000}
+                placeholder="Optional: what happened?"
+                className="w-full rounded-2xl border border-slate-100 bg-slate-50 dark:bg-zinc-800 p-4 text-sm outline-none focus:border-primary/50"
+              />
+              <div className="grid grid-cols-2 gap-3 mt-5">
+                <button disabled={working} onClick={() => setShowDispute(false)} className="h-14 rounded-2xl bg-marketplace-bg font-black disabled:opacity-50">
+                  Not now
+                </button>
+                <button disabled={working} onClick={submitDispute} className="h-14 rounded-2xl bg-amber-500 text-white font-black disabled:opacity-50">
+                  {working ? 'Sending...' : 'Submit dispute'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
     </div>
   );
 }

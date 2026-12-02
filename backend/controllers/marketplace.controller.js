@@ -442,6 +442,19 @@ const updateListing = [
             );
             
             await Marketplace.updateListing(listingId, updateData, user.user_id);
+
+// A price cut is the one change worth telling somebody about. Fire and
+// forget: an alert must never fail the update.
+const oldPrice = Number(listing?.price);
+const newPrice = updateData.price;
+if (newPrice !== undefined && Number.isFinite(oldPrice) && newPrice < oldPrice) {
+    Marketplace.notifyPriceDrop({
+        listingId,
+        sellerId: user.user_id,
+        oldPrice: listing.price,
+        newPrice,
+    }).catch((err) => logger.error("Price drop alert failed:", err));
+}
             
             res.json({
                 success: true,
@@ -819,6 +832,19 @@ const disputeOrder = [
 
 // Marketplace search history: the words AND the filters, so the composer can
 // restore the whole search. marketplace_search_history was never written.
+const getMarketplaceNotifications = async (req, res) => {
+    try {
+        const user = normalizeUser(req.user);
+        if (!user) return res.status(401).json({ success: false, message: "Unauthorized" });
+        const notifications = await Marketplace.getMarketplaceNotifications(user.user_id);
+        await Marketplace.markMarketplaceNotificationsRead(user.user_id);
+        res.json({ success: true, notifications });
+    } catch (err) {
+        logger.error("Marketplace notifications error:", err);
+        res.status(500).json({ success: false, message: "Failed to load your alerts" });
+    }
+};
+
 const recordSearchHistory = async (req, res) => {
     try {
         const user = normalizeUser(req.user);
@@ -1659,6 +1685,7 @@ module.exports = {
 getMyDisputes,
 getSellerAnalytics,
 getSearchHistory,
+getMarketplaceNotifications,
 recordSearchHistory,
 deleteSearchHistory,
 resolveDispute,

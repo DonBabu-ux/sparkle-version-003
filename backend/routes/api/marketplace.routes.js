@@ -50,6 +50,7 @@ router.get('/marketplace/seller/analytics',                  authMiddleware, mar
 router.get('/marketplace/search-history',                     authMiddleware, marketplaceController.getSearchHistory);
 router.post('/marketplace/search-history',                   authMiddleware, marketplaceController.recordSearchHistory);
 router.delete('/marketplace/search-history/:searchId',       authMiddleware, marketplaceController.deleteSearchHistory);
+router.get('/marketplace/notifications',                    authMiddleware, marketplaceController.getMarketplaceNotifications);
 router.post('/marketplace/disputes/:disputeId/resolve',    authMiddleware, mutationRateLimiter, ...marketplaceController.resolveDispute);
 
 // ── Chats ─────────────────────────────────────────────────────────────────────

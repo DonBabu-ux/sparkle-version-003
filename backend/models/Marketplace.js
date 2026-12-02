@@ -2298,6 +2298,62 @@ class Marketplace {
      * Re-issuing the same query moves it back to the top rather than stacking
      * duplicates, and the list is capped so it cannot grow without bound.
      */
+
+/**
+     * Tell everyone who saved this listing that its price dropped.
+     * `marketplace_notifications` has had a price_drop type since the schema was
+     * written and nothing has ever filled it.
+     *
+     * One insert for all watchers rather than one query per watcher, and the
+     * seller's own row is skipped because they already know.
+     */
+    static async notifyPriceDrop({ listingId, sellerId, oldPrice, newPrice }) {
+        const [watchers] = await pool.query(
+            `SELECT DISTINCT user_id FROM marketplace_wishlist
+             WHERE listing_id = ? AND user_id <> ?`,
+            [listingId, sellerId]
+        );
+        if (watchers.length === 0) return { notified: 0 };
+
+        const rows = watchers
+            .map(() => "(UUID(), ?, 'price_drop', ?, ?, ?, NOW())")
+            .join(', ');
+        const values = watchers.flatMap((w) => [
+            w.user_id,
+            listingId,
+            `Price drop: ${oldPrice} → ${newPrice}`,
+            'A listing you saved just got cheaper.',
+        ]);
+
+        await pool.query(
+            `INSERT INTO marketplace_notifications
+             (notification_id, user_id, listing_id, title, content, created_at)
+             VALUES ${rows}`,
+            values
+        );
+        return { notified: watchers.length };
+    }
+
+    static async getMarketplaceNotifications(userId) {
+        const [rows] = await pool.query(
+            `SELECT notification_id, type, listing_id, title, content, is_read, created_at
+             FROM marketplace_notifications
+             WHERE user_id = ?
+             ORDER BY created_at DESC
+             LIMIT 50`,
+            [userId]
+        );
+        return rows;
+    }
+
+    static async markMarketplaceNotificationsRead(userId) {
+        await pool.query(
+            `UPDATE marketplace_notifications
+             SET is_read = 1, read_at = NOW()
+             WHERE user_id = ? AND is_read = 0`,
+            [userId]
+        );
+    }
     static async recordMarketplaceSearch(userId, params) {
         const searchId = uuidv4();
         await pool.query(

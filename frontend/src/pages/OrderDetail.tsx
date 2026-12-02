@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft, CheckCircle2, Clock, MapPin, Package, ShieldAlert, XCircle, Star } from 'lucide-react';
 import api from '../api/api';
 import { useUserStore } from '../store/userStore';
+import { useSocket } from '../hooks/useSocket';
 import { showError, showSuccess } from '../utils/toast';
 import { logger } from '../utils/logger';
 import Spinner from '../components/ui/Spinner';
@@ -69,6 +70,20 @@ export default function OrderDetail() {
   }, [orderId]);
 
   useEffect(() => { loadOrder(); }, [loadOrder]);
+
+  // The API already emits marketplace:order_update to both parties (socket/index.js
+  // notifyOrderUpdate), but nothing listened: an accept, cancel or completion by the
+  // other side only showed up after a manual refresh. Listen and reload in place.
+  const socket = useSocket('');
+  useEffect(() => {
+    if (!socket || !orderId) return;
+    const onOrderUpdate = (payload: { orderId?: string } | undefined) => {
+      if (payload && payload.orderId && payload.orderId !== orderId) return;
+      loadOrder();
+    };
+    socket.on('marketplace:order_update', onOrderUpdate);
+    return () => { socket.off('marketplace:order_update', onOrderUpdate); };
+  }, [socket, orderId, loadOrder]);
 
   const userId = user?.user_id;
   const isBuyer = Boolean(order && userId && order.buyer_id === userId);

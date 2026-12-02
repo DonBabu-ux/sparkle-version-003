@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ChevronLeft, CheckCircle2, Clock, MapPin, Package, ShieldAlert, XCircle } from 'lucide-react';
+import { ChevronLeft, CheckCircle2, Clock, MapPin, Package, ShieldAlert, XCircle, Star } from 'lucide-react';
 import api from '../api/api';
 import { useUserStore } from '../store/userStore';
+import { useSocket } from '../hooks/useSocket';
 import { showError, showSuccess } from '../utils/toast';
 import { logger } from '../utils/logger';
 import Spinner from '../components/ui/Spinner';
@@ -46,7 +47,25 @@ export default function OrderDetail() {
   const [order, setOrder] = useState<OrderDetailData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  // Review the other side once the order is done (buyer rates seller, seller rates buyer).
+  const [showRate, setShowRate] = useState(false);
+  const [rateValue, setRateValue] = useState(0);
+  const [rateComment, setRateComment] = useState('');
+  const [submittingRate, setSubmittingRate] = useState(false);
   const [working, setWorking] = useState(false);
+  const [showDispute, setShowDispute] = useState(false);
+  // Dispute draft. The schema accepts five reasons; the screen used to send
+  // reason: "other" for everything, so the real reason was lost.
+  const [disputeReason, setDisputeReason] = useState('item_not_as_described');
+  const [disputeDescription, setDisputeDescription] = useState('');
+
+  const DISPUTE_REASONS = [
+    { id: 'item_not_as_described', label: 'Not as described' },
+    { id: 'no_show', label: 'The other person did not show up' },
+    { id: 'payment_issue', label: 'Payment problem' },
+    { id: 'safety_concern', label: 'Safety concern' },
+    { id: 'other', label: 'Something else' },
+  ];
 
   const loadOrder = useCallback(async () => {
     if (!orderId) return;
@@ -64,6 +83,20 @@ export default function OrderDetail() {
   }, [orderId]);
 
   useEffect(() => { loadOrder(); }, [loadOrder]);
+
+  // The API already emits marketplace:order_update to both parties (socket/index.js
+  // notifyOrderUpdate), but nothing listened: an accept, cancel or completion by the
+  // other side only showed up after a manual refresh. Listen and reload in place.
+  const socket = useSocket('');
+  useEffect(() => {
+    if (!socket || !orderId) return;
+    const onOrderUpdate = (payload: { orderId?: string } | undefined) => {
+      if (payload && payload.orderId && payload.orderId !== orderId) return;
+      loadOrder();
+    };
+    socket.on('marketplace:order_update', onOrderUpdate);
+    return () => { socket.off('marketplace:order_update', onOrderUpdate); };
+  }, [socket, orderId, loadOrder]);
 
   const userId = user?.user_id;
   const isBuyer = Boolean(order && userId && order.buyer_id === userId);
@@ -101,20 +134,67 @@ export default function OrderDetail() {
     }
   };
 
-  const openDispute = async () => {
+  const submitReview = async () => {
+    if (!order || rateValue < 1) {
+      showError('Pick a star rating first');
+      return;
+    }
+    const revieweeId = isBuyer ? order.seller_id : order.buyer_id;
+    if (!order.listing_id || !revieweeId) {
+      showError('This order cannot be reviewed');
+      return;
+    }
+    setSubmittingRate(true);
+    try {
+      await api.post('/marketplace/reviews', {
+        listing_id: order.listing_id,
+        reviewee_id: revieweeId,
+        rating: rateValue,
+        comment: rateComment.trim(),
+        transaction_type: isBuyer ? 'buyer' : 'seller'
+      });
+      showSuccess('Thanks - your rating was posted');
+      setShowRate(false);
+      setRateValue(0);
+      setRateComment('');
+    } catch (err: any) {
+      logger.error('Review submit failed', err);
+      showError(err.response?.data?.message || 'Could not post your rating');
+    } finally {
+      setSubmittingRate(false);
+    }
+  };
+
+  const submitDispute = async () => {
     if (!order) return;
-    const description = window.prompt('Briefly describe what went wrong with this order.');
-    if (!description) return;
     setWorking(true);
     try {
       await api.post(`/marketplace/orders/${order.order_id}/dispute`, {
-        reason: 'other',
-        description
+        reason: disputeReason,
+        description: disputeDescription.trim()
       });
       showSuccess('Dispute opened. Our team will review it.');
+      setShowDispute(false);
+      setDisputeDescription('');
       await loadOrder();
     } catch (err: any) {
       showError(err.response?.data?.message || 'Could not open a dispute');
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  // A disputed order is no longer a dead end: either side can cancel out of
+  // one, and an admin resolves it into completed or cancelled.
+  const cancelFromDispute = async () => {
+    if (!order) return;
+    setWorking(true);
+    try {
+      await api.patch(`/marketplace/orders/${order.order_id}/status`, { status: 'cancelled', reason: 'Cancelled from an open dispute' });
+      showSuccess('Order cancelled.');
+      await loadOrder();
+    } catch (err: any) {
+      showError(err.response?.data?.message || 'Could not cancel this order');
     } finally {
       setWorking(false);
     }
@@ -249,7 +329,7 @@ export default function OrderDetail() {
               </button>
               <button
                 disabled={working}
-                onClick={openDispute}
+onClick={() => setShowDispute(true)}
                 className="h-14 rounded-2xl bg-amber-50 text-amber-700 border border-amber-100 font-black disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 <ShieldAlert size={18} /> Report problem
@@ -257,7 +337,105 @@ export default function OrderDetail() {
             </div>
           </>
         )}
+        {order.status === 'disputed' && (
+          <div className="space-y-3">
+            <div className="bg-amber-50 border border-amber-100 rounded-[28px] p-5 text-sm text-amber-800">
+              This order is under review. Our team is looking at it, and you can still cancel it here if you reach an agreement with the other person.
+            </div>
+            <button
+              disabled={working}
+              onClick={cancelFromDispute}
+              className="w-full h-14 rounded-2xl bg-rose-50 text-rose-600 border border-rose-100 font-black disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              <XCircle size={18} /> Cancel this order
+            </button>
+            <button
+              onClick={() => navigate("/marketplace/disputes")}
+              className="w-full h-12 rounded-2xl bg-marketplace-bg font-black disabled:opacity-50"
+            >
+              View my disputes
+            </button>
+          </div>
+        )}
+        {order.status === 'completed' && (
+          <button
+            disabled={submittingRate}
+            onClick={() => setShowRate(true)}
+            className="w-full h-14 rounded-2xl bg-amber-50 text-amber-700 border border-amber-100 font-black disabled:opacity-50 flex items-center justify-center gap-2"
+          >
+            <Star size={18} />
+            {isBuyer ? 'Rate the seller' : 'Rate the buyer'}
+          </button>
+        )}
+
+        {showRate && order && (
+          <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-sm p-4" onClick={() => setShowRate(false)}>
+            <div className="w-full max-w-md bg-white dark:bg-zinc-900 rounded-[28px] p-6" onClick={(e) => e.stopPropagation()}>
+              <h3 className="text-lg font-black mb-1">Rate {isBuyer ? order.seller_username || 'the seller' : order.buyer_username || 'the buyer'}</h3>
+              <p className="text-sm text-marketplace-muted mb-5">How did the meetup go?</p>
+              <div className="flex items-center justify-center gap-2 mb-6">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button key={n} type="button" aria-label={`${n} star${n > 1 ? 's' : ''}`} onClick={() => setRateValue(n)} className="p-1 active:scale-90 transition-transform">
+                    <Star size={36} className={n <= rateValue ? 'text-amber-500 fill-amber-500' : 'text-marketplace-muted'} />
+                  </button>
+                ))}
+              </div>
+              <textarea
+                value={rateComment}
+                onChange={(e) => setRateComment(e.target.value)}
+                rows={3}
+                maxLength={1000}
+                placeholder="Optional: say something about the deal"
+                className="w-full rounded-2xl border border-marketplace-bg bg-marketplace-bg/40 p-4 text-sm outline-none focus:border-primary/50"
+              />
+              <div className="grid grid-cols-2 gap-3 mt-5">
+                <button disabled={submittingRate} onClick={() => setShowRate(false)} className="h-14 rounded-2xl bg-marketplace-bg font-black disabled:opacity-50">
+                  Not now
+                </button>
+                <button disabled={submittingRate || rateValue < 1} onClick={submitReview} className="h-14 rounded-2xl bg-marketplace-text text-white font-black disabled:opacity-50">
+                  {submittingRate ? 'Sending...' : 'Post rating'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </main>
+        {showDispute && order && (
+          <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-sm p-4" onClick={() => setShowDispute(false)}>
+            <div className="w-full max-w-md bg-white dark:bg-zinc-900 rounded-[28px] p-6" onClick={(e) => e.stopPropagation()}>
+              <h3 className="text-lg font-black mb-1">Report a problem</h3>
+              <p className="text-sm text-marketplace-muted mb-5">Tell us what went wrong. Our team reviews every dispute.</p>
+              <div className="space-y-2 mb-4">
+                {DISPUTE_REASONS.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => setDisputeReason(r.id)}
+                    className={`w-full text-left p-4 rounded-2xl border font-black text-sm ${disputeReason === r.id ? 'border-amber-400 bg-amber-50 text-amber-800' : 'border-slate-100 bg-slate-50'}`}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                value={disputeDescription}
+                onChange={(e) => setDisputeDescription(e.target.value)}
+                rows={3}
+                maxLength={2000}
+                placeholder="Optional: what happened?"
+                className="w-full rounded-2xl border border-slate-100 bg-slate-50 dark:bg-zinc-800 p-4 text-sm outline-none focus:border-primary/50"
+              />
+              <div className="grid grid-cols-2 gap-3 mt-5">
+                <button disabled={working} onClick={() => setShowDispute(false)} className="h-14 rounded-2xl bg-marketplace-bg font-black disabled:opacity-50">
+                  Not now
+                </button>
+                <button disabled={working} onClick={submitDispute} className="h-14 rounded-2xl bg-amber-500 text-white font-black disabled:opacity-50">
+                  {working ? 'Sending...' : 'Submit dispute'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
     </div>
   );
 }

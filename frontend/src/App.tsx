@@ -97,6 +97,7 @@ const MarketplaceSafety = lazyWithRetry(() => import('./pages/MarketplaceSafety'
 import MarketplaceModals from './components/modals/MarketplaceModals';
 const MarketplaceChat = lazyWithRetry(() => import('./pages/MarketplaceChat'));
 const MarketplaceSettings = lazyWithRetry(() => import('./pages/MarketplaceSettings'));
+const Disputes = lazyWithRetry(() => import('./pages/Disputes'));
 const SparklyBot = lazyWithRetry(() => import('./pages/SparklyBot'));
 
 // Phase 2 — Social & Community
@@ -159,6 +160,7 @@ const WalletHistory = lazyWithRetry(() => import('./pages/WalletHistory'));
 import { getRoleFromToken } from './utils/tokenUtils';
 import { getPostLoginRoute, resolveAdminAccess } from './utils/adminRoute';
 import { ensureFreshAccessToken } from './services/tokenRefresh';
+import { useSessionKeepAlive } from './hooks/useSessionKeepAlive';
 import { useAppPermissions } from './hooks/useAppPermissions';
 
 import { SplashScreen } from './components/ui/SplashScreen';
@@ -518,6 +520,9 @@ function App() {
     return () => clearInterval(interval);
   }, [isAuthenticated]);
 
+  // Renew the access token ahead of expiry so a signed-in account stays signed in.
+  useSessionKeepAlive();
+
   useEffect(() => {
     if (!socket) return;
     const onStreamStarted = (data: any) => {
@@ -720,6 +725,7 @@ function App() {
                     <Route path="/marketplace/my-shop" element={isAuthenticated ? <SellerProfile /> : <Navigate to="/login" />} />
                     <Route path="/marketplace/orders" element={isAuthenticated ? <Orders /> : <Navigate to="/login" />} />
                     <Route path="/marketplace/orders/:orderId" element={isAuthenticated ? <OrderDetail /> : <Navigate to="/login" />} />
+                    <Route path="/marketplace/disputes" element={isAuthenticated ? <Disputes /> : <Navigate to="/login" />} />
                     <Route path="/marketplace/my-listings" element={isAuthenticated ? <MyListings /> : <Navigate to="/login" />} />
                     <Route path="/marketplace/listings/:id" element={isAuthenticated ? <ListingDetail /> : <Navigate to="/login" />} />
                     <Route path="/marketplace/order" element={isAuthenticated ? <MarketplaceOrder /> : <Navigate to="/login" />} />

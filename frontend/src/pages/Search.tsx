@@ -556,7 +556,7 @@ export default function Search() {
                                                     <Hash size={24} className="text-primary" />
                                                 </div>
                                             ) : (
-                                                <img src={g.image || '/uploads/groups/default.png'} className="w-14 h-14 rounded-xl object-cover border border-gray-100 dark:border-white/10 group-hover:scale-105 transition-all shrink-0" alt="" />
+                                                <img src={g.image || '/uploads/avatars/no-profile.png'} className="w-14 h-14 rounded-xl object-cover border border-gray-100 dark:border-white/10 group-hover:scale-105 transition-all shrink-0" alt="" />
                                             )}
                                             <div className="flex-1 min-w-0">
                                                 <div className="text-lg font-bold text-[#18181b] dark:text-zinc-100 leading-none mb-1 italic uppercase tracking-tight truncate">{g.title}</div>

@@ -6,6 +6,7 @@ import PostCard from '../components/PostCard';
 import api from '../api/api';
 import type { Post } from '../types/post';
 import { useCallback } from 'react';
+import { showError } from '../utils/toast';
 import { logger } from '../utils/logger';
 
 interface ClubMember {
@@ -80,7 +81,10 @@ export default function ClubDetail() {
         setClub(prev => prev ? { ...prev, is_member: true, member_count: prev.member_count + 1 } : prev);
       }
     } catch (err) {
+      // The member count stays put, so silently swallowing this leaves the
+      // user wondering why the button did nothing.
       logger.error('Join/leave error:', err);
+      showError(club.is_member ? 'Could not leave the club. Try again.' : 'Could not join the club. Try again.');
     } finally {
       setJoining(false);
     }

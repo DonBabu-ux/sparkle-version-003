@@ -44,11 +44,13 @@ export default function ListingModal({ onClose, onSuccess }: ListingModalProps) 
   };
 
   const removeFile = (i: number) => {
-    setFiles(files.filter((_, idx) => idx !== i));
-    setPreviews(previews.filter((_, idx) => {
-      if (idx === i && previews[i]?.startsWith('blob:')) URL.revokeObjectURL(previews[i]);
-      return idx !== i;
-    }));
+    // Functional updates: removing two photos in the same tick must not
+    // resurrect the first one.
+    setFiles(prev => prev.filter((_, idx) => idx !== i));
+    setPreviews(prev => {
+      if (prev[i]?.startsWith('blob:')) URL.revokeObjectURL(prev[i]);
+      return prev.filter((_, idx) => idx !== i);
+    });
   };
 
   const handleSubmit = async () => {

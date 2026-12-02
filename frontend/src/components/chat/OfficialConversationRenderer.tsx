@@ -1,5 +1,4 @@
 import React from 'react';
-import { OnboardingProgressCard } from './OnboardingProgressCard';
 import { ShieldAlert, AlertTriangle, Info, ShieldCheck } from 'lucide-react';
 import { format } from 'date-fns';
 
@@ -38,9 +37,6 @@ export const OfficialConversationRenderer: React.FC<OfficialConversationRenderer
     if (isWelcome) {
       return (
         <div key={msg.message_id} className="flex flex-col gap-3 items-center w-full py-4 select-none">
-          <div className="w-full flex justify-center max-w-sm sm:max-w-md">
-            <OnboardingProgressCard />
-          </div>
           <span className="text-[10px] text-zinc-300 dark:text-zinc-300 mt-1">
             {formattedTime()}
           </span>

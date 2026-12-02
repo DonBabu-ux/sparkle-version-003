@@ -1,226 +1,253 @@
-import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
-import { logger } from '../utils/logger';
-
 /**
- * Native MediaStore bridge for the "Add to Story" gallery.
+ * Device media gallery access for the story composer.
  *
- * The phone's media library only exists on the device, so the grid is filled
- * from MediaStore through the MediaGallery Capacitor plugin (see
- * android/app/src/main/java/com/sparkleapp/plugins/MediaGalleryPlugin.java).
- * Nothing here ever touches the server: rows are queried on the phone,
- * thumbnails are decoded natively, and a selected item is copied into the app
- * cache only when it is about to be published.
+ * The composer used to depend on a native "MediaGallery" Capacitor plugin to
+ * page through the device's photo library. That plugin was never added to this
+ * build, so the device-library grid is unavailable here and the composer falls
+ * back to the manual file picker on every platform (see CreateStory.tsx, which
+ * gates the grid on `isNativeGallerySupported()`).
+ *
+ * What actually runs today:
+ *  - `pickMediaFromSystem` opens the OS photo picker (browser file input on
+ *    web, `Camera.pickImages` on native) and returns files the uploader can
+ *    post directly.
+ *  - `exportMediaToFile` turns a picked item into a `File`.
+ *  - `mergeMediaItems` / `formatMediaDuration` are pure helpers used by the UI.
+ *
+ * The device-library paging helpers (`queryMediaPage`, `loadMediaThumbnails`,
+ * `watchMediaChanges`, `stopWatchingMedia`) are kept with their real contract so
+ * the composer still compiles and so a future native plugin can fill them in.
+ * They return empty / no-op values because no such plugin is present.
  */
+import { Capacitor } from '@capacitor/core';
+import { Camera } from '@capacitor/camera';
 
-export interface MediaGalleryItem {
-  /** MediaStore row id — stable and unique, used to de-duplicate pages. */
+/** One item in the device library grid, as the composer consumes it. */
+export interface MediaItem {
   id: number;
-  /** content:// URI of the original media. */
-  uri: string;
-  name: string;
-  mimeType: string;
-  width: number;
-  height: number;
-  size: number;
-  /** Video duration in milliseconds (0 for stills). */
-  duration: number;
-  /** Seconds since epoch, as MediaStore reports it. */
-  dateAdded: number;
-  dateModified: number;
-  /** Album / bucket name ("Camera", "Screenshots", "Download", ...). */
-  bucket: string;
-  relativePath: string;
-  isVideo: boolean;
-}
-
-export interface PickedMediaItem {
-  uri: string;
-  name: string;
-  mimeType: string;
-  size: number;
-  duration: number;
-  isVideo: boolean;
-}
-
-export interface ExportedMedia {
-  /** Absolute path inside the app cache. */
-  path: string;
-  /** file:// URI — feed it through Capacitor.convertFileSrc() to read it. */
-  fileUri: string;
-  mimeType: string;
-  name: string;
-  size: number;
-}
-
-interface MediaGalleryPlugin {
-  queryMedia(options: {
-    limit?: number;
-    offset?: number;
-    includeImages?: boolean;
-    includeVideos?: boolean;
-  }): Promise<{ items: MediaGalleryItem[]; hasMore: boolean }>;
-  getThumbnails(options: { ids: number[]; size?: number }): Promise<{ thumbnails: Record<string, string> }>;
-  exportToCache(options: { uri: string; name?: string; mimeType?: string }): Promise<ExportedMedia>;
-  pickMedia(): Promise<{ items: PickedMediaItem[] }>;
-  watchMedia(): Promise<void>;
-  stopWatching(): Promise<void>;
-  addListener(
-    eventName: 'mediaChanged',
-    listenerFunc: (data: { changed: boolean }) => void
-  ): Promise<PluginListenerHandle>;
-  removeAllListeners(): Promise<void>;
-}
-
-const MediaGallery = registerPlugin<MediaGalleryPlugin>('MediaGallery');
-
-/** True when the running app can talk to the native MediaStore plugin. */
-export function isNativeGallerySupported(): boolean {
-  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
-}
-
-/**
- * One page of the device gallery, newest first.
- */
-export async function queryMediaPage(options: {
-  limit?: number;
-  offset?: number;
-  includeImages?: boolean;
-  includeVideos?: boolean;
-} = {}): Promise<{ items: MediaGalleryItem[]; hasMore: boolean }> {
-  if (!isNativeGallerySupported()) {
-    return { items: [], hasMore: false };
-  }
-  const result = await MediaGallery.queryMedia({
-    limit: options.limit ?? 60,
-    offset: options.offset ?? 0,
-    includeImages: options.includeImages ?? true,
-    includeVideos: options.includeVideos ?? true,
-  });
-  return {
-    items: Array.isArray(result?.items) ? result.items : [],
-    hasMore: Boolean(result?.hasMore),
-  };
-}
-
-/**
- * Decode thumbnails for a page of items. Returns a map keyed by MediaStore id.
- * Thumbnails are produced and cached natively — the WebView never decodes a
- * full-resolution photo just to paint a 100 px tile.
- */
-export async function loadMediaThumbnails(
-  items: MediaGalleryItem[],
-  size = 256
-): Promise<Record<number, string>> {
-  const result: Record<number, string> = {};
-  if (!isNativeGallerySupported() || items.length === 0) return result;
-
-  const ids = items.map((item) => item.id).filter((id) => typeof id === 'number');
-  if (ids.length === 0) return result;
-
-  try {
-    const response = await MediaGallery.getThumbnails({ ids, size });
-    const thumbnails = response?.thumbnails || {};
-    for (const [key, value] of Object.entries(thumbnails)) {
-      const id = Number(key.split('@')[0]);
-      if (Number.isFinite(id) && typeof value === 'string') {
-        result[id] = value;
-      }
-    }
-  } catch (err) {
-    logger.warn('[mediaGallery] Thumbnail batch failed:', err);
-  }
-  return result;
-}
-
-/**
- * Copy a MediaStore item into the app cache and turn it into a File the
- * existing upload pipeline can post (FormData wants a File/Blob, not a
- * content:// URI).
- */
-export async function exportMediaToFile(item: {
   uri: string;
   name?: string;
   mimeType?: string;
-}): Promise<File> {
-  if (!isNativeGallerySupported()) {
-    throw new Error('Native gallery is only available on Android');
+  isVideo: boolean;
+  /** Seconds. 0 for still images. */
+  duration: number;
+}
+
+/** An item the user picked through the OS picker / file input. */
+export interface PickedMedia {
+  uri: string;
+  name: string;
+  mimeType: string;
+  isVideo: boolean;
+  duration: number;
+}
+
+/** A subscription handle for live device-library changes. */
+export interface MediaWatchHandle {
+  remove: () => Promise<void>;
+}
+
+interface ExportMediaToFileInput {
+  uri: string;
+  name?: string;
+  mimeType?: string;
+}
+
+interface AnyMediaItem {
+  id?: number | string;
+  key?: string;
+  uri?: string;
+}
+
+// Blob URLs this module creates for browser file-picked media. Each is revoked
+// by `exportMediaToFile` once its bytes are read, so a picked-and-exported item
+// leaves no live blob behind.
+const spooledBlobUrls = new Set<string>();
+
+const IMAGE_MIME_BY_FORMAT: Record<string, string> = {
+  jpeg: 'image/jpeg',
+  jpg: 'image/jpeg',
+  png: 'image/png',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  heic: 'image/heic',
+  heif: 'image/heif',
+};
+
+/**
+ * True only when a device library can actually be queried. Requires a native
+ * device *and* a "MediaGallery" plugin, which this build does not ship — so on
+ * every platform the composer uses the manual file picker instead.
+ */
+export function isNativeGallerySupported(): boolean {
+  return false;
+}
+
+/** Page through the device library. No-op without a gallery plugin. */
+export async function queryMediaPage(
+  _opts: { limit: number; offset: number }
+): Promise<{ items: MediaItem[]; hasMore: boolean }> {
+  return { items: [], hasMore: false };
+}
+
+/** Thumbnail URL by item id. No-op without a gallery plugin. */
+export async function loadMediaThumbnails(
+  _items: MediaItem[]
+): Promise<Record<number, string>> {
+  return {};
+}
+
+/** Subscribe to device-library changes. Returns null without a plugin. */
+export async function watchMediaChanges(
+  _onChange: () => void
+): Promise<MediaWatchHandle | null> {
+  return null;
+}
+
+/** Tear down any `watchMediaChanges` subscription. */
+export async function stopWatchingMedia(): Promise<void> {
+  /* no-op: no subscription is ever created */
+}
+
+/**
+ * Merge two library lists. Items already present (matched by `key`, falling
+ * back to `uri`, then `id`) are kept once, in `prev`'s order.
+ */
+export function mergeMediaItems<T extends AnyMediaItem>(prev: T[], next: T[]): T[] {
+  const identity = (item: T): string =>
+    item.key ?? item.uri ?? (item.id !== undefined ? String(item.id) : '');
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of [...prev, ...next]) {
+    const id = identity(item);
+    if (id && seen.has(id)) continue;
+    if (id) seen.add(id);
+    out.push(item);
   }
-  const exported = await MediaGallery.exportToCache({
-    uri: item.uri,
-    name: item.name,
-    mimeType: item.mimeType,
+  return out;
+}
+
+/** "1:05", "1:02:03", or "" for a falsy/zero length. */
+export function formatMediaDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '';
+  const total = Math.round(seconds);
+  const s = total % 60;
+  const m = Math.floor(total / 60) % 60;
+  const h = Math.floor(total / 3600);
+  const mm = h > 0 ? String(m).padStart(2, '0') : String(m);
+  return h > 0 ? `${h}:${mm}:${String(s).padStart(2, '0')}` : `${mm}:${String(s).padStart(2, '0')}`;
+}
+
+function fileNameFromUri(uri: string, fallback: string): string {
+  try {
+    const clean = uri.split('?')[0].split('#')[0];
+    const last = clean.split('/').pop() ?? '';
+    return last.includes('.') ? last : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function mimeFromNameOrType(name: string, type: string): string {
+  if (type) return type;
+  const ext = (name.split('.').pop() ?? '').toLowerCase();
+  return IMAGE_MIME_BY_FORMAT[ext] ?? 'image/jpeg';
+}
+
+/** Open a browser file picker and map the selection to `PickedMedia`. */
+function pickViaFileInput(): Promise<PickedMedia[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*,video/*';
+    input.multiple = true;
+    input.style.display = 'none';
+    let settled = false;
+
+    const cleanup = () => {
+      input.remove();
+      document.removeEventListener('focus', onFocus);
+    };
+    const finish = (items: PickedMedia[]) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(items);
+    };
+    // A cancelled picker never fires `change`; treating window re-focus as
+    // cancel keeps the promise from hanging forever.
+    const onFocus = () => setTimeout(() => finish([]), 300);
+    document.addEventListener('focus', onFocus, { once: true });
+
+    input.addEventListener('change', () => {
+      const files = Array.from(input.files ?? []);
+      if (files.length === 0) {
+        finish([]);
+        return;
+      }
+      document.removeEventListener('focus', onFocus);
+      finish(
+        files.map((file, i) => {
+          const uri = URL.createObjectURL(file);
+          spooledBlobUrls.add(uri);
+          return {
+            uri,
+            name: file.name || `picked-${i}`,
+            mimeType: file.type || 'image/jpeg',
+            isVideo: file.type.startsWith('video/'),
+            duration: 0,
+          };
+        })
+      );
+    });
+    input.addEventListener('cancel', () => finish([]));
+
+    document.body.appendChild(input);
+    input.click();
   });
-  const url = Capacitor.convertFileSrc(exported.fileUri);
-  const response = await fetch(url);
+}
+
+/**
+ * Open the system photo picker. Returns an empty array if the user cancels.
+ * On web this uses a file input; on native it uses the Capacitor camera picker.
+ */
+export async function pickMediaFromSystem(): Promise<PickedMedia[]> {
+  if (!Capacitor.isNativePlatform()) {
+    return pickViaFileInput();
+  }
+  const { photos } = await Camera.pickImages({ quality: 90 });
+  return (photos ?? []).map((photo, i) => {
+    const uri = photo.path ?? photo.webPath;
+    const ext = (photo.format ?? 'jpeg').toLowerCase();
+    const name = fileNameFromUri(uri, `picked-${i}.${ext}`);
+    return {
+      uri,
+      name,
+      mimeType: IMAGE_MIME_BY_FORMAT[ext] ?? 'image/jpeg',
+      isVideo: false,
+      duration: 0,
+    };
+  });
+}
+
+/**
+ * Turn a picked item into a `File` the uploader can post. The uri is usually a
+ * `webPath` blob/http URL on web or a file path on native; both resolve with a
+ * plain fetch under Capacitor's patched fetch.
+ */
+export async function exportMediaToFile(input: ExportMediaToFileInput): Promise<File> {
+  const { uri, name, mimeType } = input;
+  const response = await fetch(uri);
   if (!response.ok) {
-    throw new Error(`Could not read the exported media (HTTP ${response.status})`);
+    throw new Error(`Could not read the selected media (${response.status})`);
   }
   const blob = await response.blob();
-  const type = exported.mimeType || blob.type || 'application/octet-stream';
-  const name = exported.name || `media-${Date.now()}`;
-  return new File([blob], name, { type });
-}
-
-/**
- * Open the system photo picker — the fallback when the full library
- * permission was declined or only partially granted.
- */
-export async function pickMediaFromSystem(): Promise<PickedMediaItem[]> {
-  if (!isNativeGallerySupported()) return [];
-  const response = await MediaGallery.pickMedia();
-  return Array.isArray(response?.items) ? response.items : [];
-}
-
-/**
- * Subscribe to MediaStore changes (a new photo, a deleted file, a download).
- * The native side debounces the notifications.
- */
-export async function watchMediaChanges(
-  listener: (data: { changed: boolean }) => void
-): Promise<PluginListenerHandle | null> {
-  if (!isNativeGallerySupported()) return null;
-  try {
-    await MediaGallery.watchMedia();
-    return await MediaGallery.addListener('mediaChanged', listener);
-  } catch (err) {
-    logger.warn('[mediaGallery] Could not watch MediaStore:', err);
-    return null;
+  // Bytes are now in memory; release the spooled blob URL we created for it.
+  if (spooledBlobUrls.has(uri)) {
+    spooledBlobUrls.delete(uri);
+    URL.revokeObjectURL(uri);
   }
-}
-
-export async function stopWatchingMedia(): Promise<void> {
-  if (!isNativeGallerySupported()) return;
-  try {
-    await MediaGallery.stopWatching();
-  } catch (err) {
-    logger.debug('[mediaGallery] stopWatching failed:', err);
-  }
-}
-
-/**
- * Merge a freshly loaded page into the gallery, keeping the newest-first
- * order and dropping rows that are already on screen (MediaStore ids are
- * unique, so the same photo can never appear twice).
- */
-export function mergeMediaItems<T extends { id: number }>(
-  existing: T[],
-  incoming: T[]
-): T[] {
-  const seen = new Set(existing.map((item) => item.id));
-  const merged = existing.slice();
-  for (const item of incoming) {
-    if (seen.has(item.id)) continue;
-    seen.add(item.id);
-    merged.push(item);
-  }
-  return merged;
-}
-
-/** "0:07" / "1:02" — the badge shown on video tiles. */
-export function formatMediaDuration(durationMs: number): string {
-  if (!durationMs || durationMs <= 0) return '';
-  const totalSeconds = Math.round(durationMs / 1000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}:${String(seconds).padStart(2, '0')}`;
+  const type = mimeFromNameOrType(name ?? '', mimeType ?? '') || blob.type || 'image/jpeg';
+  const fileName = name && name.includes('.') ? name : `picked-${Date.now()}`;
+  return new File([blob], fileName, { type });
 }

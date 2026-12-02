@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ShoppingCart, Package, ChevronLeft, CreditCard, Clock, ChevronRight } from 'lucide-react';
 import api from '../api/api';
@@ -7,6 +7,7 @@ import { motion } from 'framer-motion';
 import { logger } from '../utils/logger';
 import ErrorRetry from '../components/ui/ErrorRetry';
 import { useUserStore } from '../store/userStore';
+import { useSocket } from '../hooks/useSocket';
 import Skeleton from '../components/ui/Skeleton';
 
 interface Order {
@@ -34,11 +35,7 @@ export default function Orders() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
-  useEffect(() => {
-    fetchOrders();
-  }, []);
-
-  const fetchOrders = async () => {
+  const fetchOrders = useCallback(async () => {
     setLoading(true);
     setError(false);
     try {
@@ -50,7 +47,21 @@ export default function Orders() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchOrders();
+  }, [fetchOrders]);
+
+  // order_update is emitted to both parties; reload the list so a status the
+  // other side changed (accepted, cancelled, completed) shows up without a refresh.
+  const socket = useSocket('');
+  useEffect(() => {
+    if (!socket) return;
+    const onOrderUpdate = () => { fetchOrders(); };
+    socket.on('marketplace:order_update', onOrderUpdate);
+    return () => { socket.off('marketplace:order_update', onOrderUpdate); };
+  }, [socket, fetchOrders]);
 
   return (
     <div className="min-h-dvh bg-[#f8e7ed] dark:bg-zinc-900 text-marketplace-text font-sans pb-[env(safe-area-inset-bottom)]">

@@ -441,7 +441,20 @@ const updateListing = [
                 updateData[key] === undefined && delete updateData[key]
             );
             
-            await Marketplace.updateListing(listingId, updateData);
+            await Marketplace.updateListing(listingId, updateData, user.user_id);
+
+// A price cut is the one change worth telling somebody about. Fire and
+// forget: an alert must never fail the update.
+const oldPrice = Number(listing?.price);
+const newPrice = updateData.price;
+if (newPrice !== undefined && Number.isFinite(oldPrice) && newPrice < oldPrice) {
+    Marketplace.notifyPriceDrop({
+        listingId,
+        sellerId: user.user_id,
+        oldPrice: listing.price,
+        newPrice,
+    }).catch((err) => logger.error("Price drop alert failed:", err));
+}
             
             res.json({
                 success: true,
@@ -501,8 +514,10 @@ const contactSeller = [
             const buyerId = user.user_id || user.id;
 
             // Block check: neither party may contact the other if a block exists in either direction
+            // block_id is the primary key on this table; `id` does not exist, and
+            // selecting it aborted every contact-seller request with a 500.
             const [blockRows] = await pool.query(
-                `SELECT id FROM marketplace_user_blocks
+                `SELECT block_id FROM marketplace_user_blocks
                  WHERE (blocker_id = ? AND blocked_id = ?)
                     OR (blocker_id = ? AND blocked_id = ?)
                  LIMIT 1`,
@@ -624,8 +639,9 @@ const sendMessage = async (req, res) => {
         if (chatRows.length > 0) {
             const chat = chatRows[0];
             const otherId = chat.participant1_id === user.user_id ? chat.participant2_id : chat.participant1_id;
+            // block_id is the primary key on this table; `id` does not exist.
             const [blockRows] = await pool.query(
-                `SELECT id FROM marketplace_user_blocks
+                `SELECT block_id FROM marketplace_user_blocks
                  WHERE (blocker_id = ? AND blocked_id = ?)
                     OR (blocker_id = ? AND blocked_id = ?)
                  LIMIT 1`,
@@ -808,6 +824,144 @@ const disputeOrder = [
                 success: false,
                 message: messages[error.message] || 'Failed to open dispute',
                 code: error.message
+            });
+        }
+    }
+];
+
+
+// Marketplace search history: the words AND the filters, so the composer can
+// restore the whole search. marketplace_search_history was never written.
+const getMarketplaceNotifications = async (req, res) => {
+    try {
+        const user = normalizeUser(req.user);
+        if (!user) return res.status(401).json({ success: false, message: "Unauthorized" });
+        const notifications = await Marketplace.getMarketplaceNotifications(user.user_id);
+        await Marketplace.markMarketplaceNotificationsRead(user.user_id);
+        res.json({ success: true, notifications });
+    } catch (err) {
+        logger.error("Marketplace notifications error:", err);
+        res.status(500).json({ success: false, message: "Failed to load your alerts" });
+    }
+};
+
+const recordSearchHistory = async (req, res) => {
+    try {
+        const user = normalizeUser(req.user);
+        if (!user) return res.status(401).json({ success: false, message: "Unauthorized" });
+
+        await Marketplace.recordMarketplaceSearch(user.user_id, {
+            query: req.body?.query,
+            category: req.body?.category,
+            campus: req.body?.campus,
+            minPrice: req.body?.minPrice,
+            maxPrice: req.body?.maxPrice,
+        });
+        res.status(201).json({ success: true });
+    } catch (err) {
+        logger.error("Record search history error:", err);
+        // A history row is a nicety; never fail the screen over it.
+        res.status(201).json({ success: true });
+    }
+};
+
+const getSearchHistory = async (req, res) => {
+    try {
+        const user = normalizeUser(req.user);
+        if (!user) return res.status(401).json({ success: false, message: "Unauthorized" });
+        const history = await Marketplace.getMarketplaceSearchHistory(user.user_id);
+        res.json({ success: true, history });
+    } catch (err) {
+        logger.error("Search history error:", err);
+        res.status(500).json({ success: false, message: "Failed to load your searches" });
+    }
+};
+
+const deleteSearchHistory = async (req, res) => {
+    try {
+        const user = normalizeUser(req.user);
+        if (!user) return res.status(401).json({ success: false, message: "Unauthorized" });
+
+        const { searchId } = req.params;
+        if (searchId === "all") {
+            await Marketplace.clearMarketplaceSearchHistory(user.user_id);
+        } else {
+            await Marketplace.deleteMarketplaceSearch(user.user_id, searchId);
+        }
+        res.json({ success: true });
+    } catch (err) {
+        logger.error("Delete search history error:", err);
+        res.status(500).json({ success: false, message: "Failed to remove that search" });
+    }
+};
+
+const getSellerAnalytics = async (req, res) => {
+    try {
+        const user = normalizeUser(req.user);
+        if (!user) return res.status(401).json({ success: false, message: "Unauthorized" });
+
+        const analytics = await Marketplace.getSellerAnalytics(user.user_id);
+        res.json({ success: true, analytics });
+    } catch (err) {
+        logger.error("Seller analytics error:", err);
+        res.status(500).json({ success: false, message: "Failed to load your stats" });
+    }
+};
+
+const getMyDisputes = async (req, res) => {
+    try {
+        const user = normalizeUser(req.user);
+        if (!user) return res.status(401).json({ success: false, message: 'Unauthorized' });
+
+        const disputes = await Marketplace.getDisputesForUser(user.user_id);
+        res.json({ success: true, disputes });
+    } catch (err) {
+        logger.error('Get disputes error:', err);
+        res.status(500).json({ success: false, message: 'Failed to load your disputes' });
+    }
+};
+
+/**
+ * Resolve a dispute. Admin only. This is the one path out of the terminal
+ * 'disputed' state besides either side cancelling, and the only way an order
+ * can reach 'completed' after a dispute.
+ */
+const resolveDispute = [
+    validate(marketplaceSchemas.resolveDisputeSchema, 'body'),
+    async (req, res) => {
+        try {
+            const admin = normalizeUser(req.user);
+            if (!admin) return res.status(401).json({ success: false, message: 'Unauthorized' });
+
+            const role = admin.role || 'user';
+            if (role !== 'admin' && role !== 'moderator') {
+                return res.status(403).json({ success: false, message: 'Admins only' });
+            }
+
+            const { disputeId } = req.params;
+            const { resolution, notes, orderOutcome } = req.body;
+
+            const result = await Marketplace.resolveDispute({
+                disputeId,
+                adminId: admin.user_id,
+                resolution,
+                notes,
+                orderOutcome
+            });
+
+            res.json({
+                success: true,
+                orderId: result.orderId,
+                outcome: result.outcome,
+                message: 'Dispute resolved'
+            });
+        } catch (err) {
+            logger.error('Resolve dispute error:', err);
+            const status = err.message === 'DISPUTE_NOT_FOUND' ? 404 : 400;
+            res.status(status).json({
+                success: false,
+                message: err.message === 'DISPUTE_NOT_FOUND' ? 'Dispute not found' : 'Failed to resolve dispute',
+                code: err.message
             });
         }
     }
@@ -1205,11 +1359,58 @@ const getSafeMeetupLocations = async (req, res) => {
     }
 };
 
+const sendListingOffer = [
+    validate(marketplaceSchemas.listingOfferSchema, 'body'),
+    async (req, res) => {
+        try {
+            const user = normalizeUser(req.user);
+            if (!user) return res.status(401).json({ success: false, message: 'Unauthorized' });
+            const result = await Marketplace.sendListingOffer({
+                buyerId: user.user_id,
+                listingId: req.params.id,
+                price: req.body.price,
+            });
+            res.status(201).json({ success: true, ...result });
+        } catch (error) {
+            const messages = { LISTING_NOT_FOUND: 'Listing not found.', CANNOT_OFFER_OWN: 'You cannot offer on your own listing.', INVALID_PRICE: 'Enter a price greater than zero.' };
+            const status = error.message === 'LISTING_NOT_FOUND' ? 404 : error.message === 'UNAUTHORIZED' ? 403 : 400;
+            res.status(status).json({ success: false, message: messages[error.message] || "Failed to send offer", code: error.message });
+        }
+    }
+];
+
+const resolveOfferMessage = [
+    validate(marketplaceSchemas.resolveOfferSchema, 'body'),
+    async (req, res) => {
+        try {
+            const user = normalizeUser(req.user);
+            if (!user) return res.status(401).json({ success: false, message: 'Unauthorized' });
+            const result = await Marketplace.resolveOfferMessage({
+                messageId: req.params.messageId,
+                userId: user.user_id,
+                accept: !!req.body.accept,
+            });
+            res.json({ success: true, ...result });
+        } catch (error) {
+            const messages = { OFFER_NOT_FOUND: 'Offer not found.', CANNOT_ANSWER_OWN: 'You cannot answer your own offer.', UNAUTHORIZED: 'You are not part of this conversation.' };
+            const status = error.message === 'UNAUTHORIZED' ? 403 : error.message === 'OFFER_NOT_FOUND' ? 404 : 400;
+            res.status(status).json({ success: false, message: messages[error.message] || "Failed to resolve the offer", code: error.message });
+        }
+    }
+];
+
 const boostListing = [
     async (req, res) => {
         try {
             const user = normalizeUser(req.user);
             const { id } = req.params;
+        if (!user) return res.status(401).json({ success: false, message: "Unauthorized" });
+        // Boosting used to take any listing id with no ownership check.
+        const boostTarget = await Marketplace.getListingById(id);
+        if (!boostTarget) return res.status(404).json({ success: false, message: "Listing not found" });
+        if (boostTarget.seller_id !== user.user_id) {
+            return res.status(403).json({ success: false, message: "Not your listing" });
+        }
             await Marketplace.boostListing(id);
             res.json({ success: true, message: 'Listing boosted!' });
         } catch (error) {
@@ -1528,6 +1729,13 @@ module.exports = {
     updateOrderStatus,
     confirmMeetup,
     disputeOrder,
+getMyDisputes,
+getSellerAnalytics,
+getSearchHistory,
+getMarketplaceNotifications,
+recordSearchHistory,
+deleteSearchHistory,
+resolveDispute,
     getOrderById,
     getOrders,
 
@@ -1539,6 +1747,8 @@ module.exports = {
     replyToReview,
     getUserReviews,
     boostListing,
+sendListingOffer,
+resolveOfferMessage,
     markAsSold,
     relistItem,
     getRecommendations,

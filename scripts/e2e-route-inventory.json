@@ -1,0 +1,262 @@
+{
+  "$comment": "Every route App.tsx renders a page for. Single source of truth shared by scripts/e2e-walk.cjs and frontend/src/__tests__/e2eRouteCoverage.test.ts — if a route is missing here the guard test fails.",
+  "staticRoutes": [
+    "/login",
+    "/signup",
+    "/forgot-password",
+    "/reset-password",
+    "/verify-email",
+    "/recovery",
+    "/onboarding",
+    "/onboarding/about",
+    "/onboarding/sheets",
+    "/onboarding/sheet",
+    "/onboarding-sheet",
+    "/about",
+    "/legal",
+    "/learn-more",
+    "/help",
+    "/invite",
+    "/dashboard",
+    "/moments",
+    "/moments/studio",
+    "/moments/drafts",
+    "/moments/create",
+    "/afterglow/create",
+    "/streams",
+    "/search",
+    "/search/history",
+    "/notifications",
+    "/settings",
+    "/settings/permissions",
+    "/settings/data-centre",
+    "/settings/security",
+    "/settings/change-password",
+    "/settings/advanced",
+    "/settings/blocked",
+    "/settings/audio-diagnostics",
+    "/settings/app-updates",
+    "/settings/accounts",
+    "/messages",
+    "/messages/settings",
+    "/explore",
+    "/groups",
+    "/groups/create",
+    "/confessions",
+    "/events",
+    "/events/admin",
+    "/clubs",
+    "/connect",
+    "/follow-requests",
+    "/polls",
+    "/marketplace",
+    "/marketplace/inbox",
+    "/marketplace/sell",
+    "/marketplace/order",
+    "/marketplace/disputes",
+    "/marketplace/my-shop",
+    "/marketplace/my-listings",
+    "/marketplace/orders",
+    "/marketplace/safety",
+    "/marketplace/settings",
+    "/wishlist",
+    "/skill-market",
+    "/skill-market/hub",
+    "/ai",
+    "/ai/search",
+    "/ai/friend",
+    "/ai/sparkly",
+    "/ai/sparkly-bot",
+    "/sparkly",
+    "/sparklybot",
+    "/sparkly-bot",
+    "/marketplace/sparkly",
+    "/hub",
+    "/developer",
+    "/lost-found",
+    "/support",
+    "/memories",
+    "/gallery",
+    "/verified",
+    "/report-issue",
+    "/professional-dashboard",
+    "/ads",
+    "/studio",
+    "/analytics",
+    "/wallet/history",
+    "/admin/login",
+    "/story-preview"
+  ],
+  "dynamicRoutes": [
+    {
+      "route": "/profile/:username",
+      "resolver": { "staticIds": ["$username"] }
+    },
+    {
+      "route": "/messages/:targetId",
+      "resolver": {
+        "endpoints": ["/api/users/suggestions?limit=3", "/api/users/search?q=a"],
+        "pickRows": ["users", "suggestions", "data"],
+        "pickId": ["user_id", "id"]
+      }
+    },
+    {
+      "route": "/moments/:id",
+      "emits": ["/moments/:id", "/moments/:id/sticker"],
+      "resolver": {
+        "endpoints": ["/api/moments/stream?limit=5"],
+        "pickRows": ["moments", "data"],
+        "pickId": ["moment_id", "id"]
+      }
+    },
+    {
+      "route": "/story/:storyId",
+      "resolver": {
+        "endpoints": ["/api/stories/active"],
+        "pickRows": ["stories", "data"],
+        "pickId": ["story_id", "id"]
+      }
+    },
+    {
+      "route": "/stories/:userId",
+      "resolver": { "staticIds": ["$userId"] }
+    },
+    {
+      "route": "/post/:id",
+      "resolver": {
+        "endpoints": ["/api/posts/feed?limit=5"],
+        "pickRows": ["posts", "data"],
+        "pickId": ["post_id", "id"]
+      }
+    },
+    {
+      "route": "/groups/:id",
+      "emits": ["/groups/:id", "/groups/:id/settings"],
+      "resolver": {
+        "endpoints": ["/api/groups"],
+        "pickRows": ["groups", "data"],
+        "pickId": ["group_id", "id"]
+      }
+    },
+    {
+      "route": "/confessions/:id",
+      "resolver": {
+        "endpoints": ["/api/confessions"],
+        "pickRows": ["confessions", "data"],
+        "pickId": ["confession_id", "id"]
+      }
+    },
+    {
+      "route": "/clubs/:id",
+      "resolver": {
+        "endpoints": ["/api/clubs"],
+        "pickRows": ["clubs", "data"],
+        "pickId": ["club_id", "id"]
+      }
+    },
+    {
+      "route": "/polls/:id",
+      "resolver": {
+        "endpoints": ["/api/polls"],
+        "pickRows": ["polls", "data"],
+        "pickId": ["poll_id", "id"]
+      }
+    },
+    {
+      "route": "/marketplace/category/:categoryId",
+      "resolver": {
+        "endpoints": ["/api/marketplace/categories"],
+        "pickRows": ["categories", "data"],
+        "pickId": ["category_id", "id"]
+      }
+    },
+    {
+      "route": "/marketplace/listings/:id",
+      "emits": ["/marketplace/listings/:id", "/marketplace/report/:id"],
+      "resolver": {
+        "endpoints": ["/api/marketplace/listings?limit=5"],
+        "pickRows": ["listings", "data"],
+        "pickId": ["listing_id", "id"]
+      }
+    },
+    {
+      "route": "/marketplace/seller/:id",
+      "resolver": {
+        "endpoints": ["/api/marketplace/listings?limit=5"],
+        "pickRows": ["listings", "data"],
+        "pickId": ["seller_id", "user_id", "id"]
+      }
+    },
+    {
+      "route": "/marketplace/orders/:orderId",
+      "resolver": {
+        "endpoints": ["/api/marketplace/orders"],
+        "pickRows": ["orders", "data"],
+        "pickId": ["order_id", "id"]
+      }
+    },
+    {
+      "route": "/marketplace/messages/:conversationId",
+      "resolver": {
+        "endpoints": ["/api/marketplace/conversations"],
+        "pickRows": ["conversations", "data"],
+        "pickId": ["conversation_id", "id"]
+      }
+    },
+    {
+      "route": "/support/ticket/:ticketId",
+      "resolver": {
+        "method": "POST",
+        "endpoint": "/api/support/tickets",
+        "body": { "subject": "QA walk smoke ticket", "message": "Automated coverage walk. Safe to close.", "category": "other" },
+        "pickId": ["ticket_id", "id"]
+      }
+    },
+    {
+      "route": "/legal/:documentId",
+      "resolver": { "staticIds": ["terms", "privacy", "community-guidelines", "acceptable-use", "cookies", "copyright"] }
+    },
+    {
+      "route": "/help/category/:categoryId",
+      "resolver": { "staticIds": ["getting-started", "account", "feed", "messaging", "marketplace", "live", "groups", "privacy", "technical"] }
+    },
+    {
+      "route": "/help/article/:articleId",
+      "resolver": { "staticIds": ["create-account", "profile-setup", "community-guidelines", "recover-account", "manage-privacy", "create-post"] }
+    },
+    {
+      "route": "/settings/advanced/:section",
+      "resolver": { "staticIds": ["privacy", "security", "account", "messaging", "content", "data", "notifications", "creator", "accessibility", "developer", "automation", "transparency"] }
+    },
+    {
+      "route": "/hashtag/:tag",
+      "resolver": { "staticIds": ["sparkle"] }
+    },
+    {
+      "route": "/invite/:code",
+      "resolver": { "staticIds": ["demo-code"] }
+    }
+  ],
+  "adminOnlyRoutes": [
+    "/admin",
+    "/admin/storage"
+  ],
+  "redirectRoutes": [
+    "/",
+    "/home",
+    "/live",
+    "/upload",
+    "/shop"
+  ],
+  "catchAllRoute": "/this-page-does-not-exist",
+  "aliases": {
+    "$comment": "Routes that render the same page as another route. They are still walked; this documents why several paths appear for one component.",
+    "/moments/:id": "/moments",
+    "/confessions/:id": "/confessions",
+    "/sparklybot": "/sparkly-bot",
+    "/ai/sparkly-bot": "/ai/sparkly",
+    "/marketplace/sparkly": "/sparkly",
+    "/onboarding/sheet": "/onboarding/sheets",
+    "/onboarding-sheet": "/onboarding/sheets"
+  }
+}

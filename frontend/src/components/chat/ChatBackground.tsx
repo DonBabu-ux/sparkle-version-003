@@ -2,6 +2,7 @@ import type { SparkleTheme } from '../../store/themeStore';
 import { useEffect, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { getMediaUrl, isVideoUrl } from '../../utils/imageUtils';
+import { getWallpaperMediaUrl, revokeWallpaperUrl } from '../../services/wallpaperMediaStore';
 import LiveAnimations from './LiveAnimations';
 
 const preloadedWallpapers = new Set<string>();
@@ -32,12 +33,33 @@ function hasReducedMotionPreference(): boolean {
 }
 
 const ChatBackground = ({ theme, mode = 'dark' }: { theme: SparkleTheme | null; mode?: 'light' | 'dark' }) => {
-  const wallpaperUrl = theme?.wallpaperUrl
-    ? getMediaUrl(lightenWallpaperUrl(theme.wallpaperUrl)) || null
-    : null;
-  const posterUrl = theme?.wallpaperPosterUrl
-    ? getMediaUrl(theme.wallpaperPosterUrl) || null
-    : null;
+  // A device wallpaper lives as a Blob in the wallpaper media store, so it has
+  // no URL. Read the Blob back once and hand the renderer an object URL.
+  const mediaKey = theme?.wallpaperMediaKey;
+  const [mediaUrl, setMediaUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!mediaKey) { setMediaUrl(null); return; }
+    let url: string | null = null;
+    let cancelled = false;
+    void getWallpaperMediaUrl(mediaKey).then((next) => {
+      if (cancelled) { revokeWallpaperUrl(next); return; }
+      url = next;
+      setMediaUrl(next);
+    }).catch(() => setMediaUrl(null));
+    return () => { cancelled = true; revokeWallpaperUrl(url); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mediaKey]);
+
+  const wallpaperUrl = mediaUrl
+    ? mediaUrl
+    : theme?.wallpaperUrl
+      ? getMediaUrl(lightenWallpaperUrl(theme.wallpaperUrl)) || null
+      : null;
+  const posterUrl = theme?.wallpaperPosterKey
+    ? undefined
+    : theme?.wallpaperPosterUrl
+      ? getMediaUrl(theme.wallpaperPosterUrl) || null
+      : null;
   const isVideo = theme?.wallpaperType === 'video' || isVideoUrl(theme?.wallpaperUrl);
   const effectivePosterUrl = posterUrl || FALLBACK_VIDEO_POSTER;
   const [imageFailed, setImageFailed] = useState(false);

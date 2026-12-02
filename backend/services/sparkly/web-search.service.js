@@ -4,6 +4,7 @@
 const axios = require('axios');
 const logger = require('../../utils/logger');
 const { SafetyService } = require('./safety.service');
+const BaseWebSearch = require('../webSearch.service');
 
 // In-memory cache for search queries (10-minute TTL) to control costs & latency
 const memorySearchCache = new Map();
@@ -76,29 +77,9 @@ class WebSearchService {
             const html = response.data || '';
             const results = [];
 
-            // Regex parsing of DuckDuckGo HTML results
-            const resultRegex = /<a class="result__url" href="([^"]+)">[\s\S]*?<a class="result__snippet[^"]*"[^>]*>([\s\S]*?)<\/a>/g;
-            const titleRegex = /<a class="result__a"[^>]*>([\s\S]*?)<\/a>/g;
-
-            const snippets = [];
-            let match;
-            while ((match = resultRegex.exec(html)) !== null) {
-                let rawUrl = match[1];
-                let rawSnippet = match[2];
-                let actualUrl = rawUrl;
-                if (rawUrl.includes('uddg=')) {
-                    try {
-                        const uddg = rawUrl.split('uddg=')[1].split('&')[0];
-                        actualUrl = decodeURIComponent(uddg);
-                    } catch (e) {}
-                }
-                snippets.push({ url: actualUrl, snippet: this.sanitizeSnippet(rawSnippet) });
-            }
-
-            const titles = [];
-            while ((match = titleRegex.exec(html)) !== null) {
-                titles.push(this.sanitizeSnippet(match[1]));
-            }
+            const { snippets: rawSnippets, titles: rawTitles } = BaseWebSearch.parseDuckDuckGo(html);
+            const snippets = rawSnippets.map((s) => ({ url: s.url, snippet: this.sanitizeSnippet(s.raw) }));
+            const titles = rawTitles.map((t) => this.sanitizeSnippet(t));
 
             const maxResults = Math.min(titles.length, snippets.length, parseInt(limit, 10) || 4);
             const nowIso = new Date().toISOString();

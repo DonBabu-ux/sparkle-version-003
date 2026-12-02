@@ -154,7 +154,10 @@ const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(({
         loop={loop}
         playsInline
         autoPlay={active}
-        crossOrigin="anonymous"
+        // Deliberately NOT crossOrigin: the media bucket serves the bytes but
+        // sends no Access-Control-Allow-Origin for any origin, so a CORS-mode
+        // request is blocked outright. Nothing here reads video pixels (canvas
+        // capture is camera-only), so plain playback is correct.
         preload="auto"
         onTimeUpdate={onTimeUpdate}
         onWaiting={() => {}}

@@ -4,7 +4,6 @@ import { BarChart2, Plus, ChevronRight, Calendar, Sparkles, Zap, Users, Trash2, 
 import PollModal from '../components/modals/PollModal';
 import api from '../api/api';
 import CountdownTimer from '../components/ui/CountdownTimer';
-import { useUserStore } from '../store/userStore';
 import { useModalStore } from '../store/modalStore';
 import ModernOfflineState from '../components/ui/ModernOfflineState';
 import { logger } from '../utils/logger';
@@ -39,7 +38,6 @@ interface Poll {
 }
 
 export default function Polls() {
-  const { } = useUserStore();
   const { setActiveModal } = useModalStore();
   const navigate = useNavigate();
   const [polls, setPolls] = useState<Poll[]>([]);

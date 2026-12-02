@@ -73,6 +73,26 @@ exports.disputeOrderSchema = Joi.object({
 });
 
 /**
+ * Resolve a dispute (admin). `orderOutcome` says where the order goes:
+ * completed when the deal is settled and the item changed hands, cancelled
+ * when it is called off.
+ */
+exports.resolveDisputeSchema = Joi.object({
+  resolution: Joi.string().valid(
+    'resolved_completed', 'resolved_cancelled', 'dismissed'
+  ).required(),
+  notes: Joi.string().max(2000).optional().allow('', null),
+  orderOutcome: Joi.string().valid('completed', 'cancelled').default('cancelled')
+});
+
+exports.listingOfferSchema = Joi.object({
+  price: Joi.number().positive().precision(2).required()
+});
+
+exports.resolveOfferSchema = Joi.object({
+  accept: Joi.boolean().required()
+});
+/**
  * Confirm meetup schema
  */
 exports.confirmMeetupSchema = Joi.object({}); // No body params needed

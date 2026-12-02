@@ -89,12 +89,15 @@ export default function DataCentre() {
     }, []);
 
     const toggleCategory = (id: string) => {
-        if (selectedCategories.includes(id)) {
-            if (selectedCategories.length === 1) return; // Must keep at least one
-            setSelectedCategories(selectedCategories.filter(c => c !== id));
-        } else {
-            setSelectedCategories([...selectedCategories, id]);
-        }
+        // Functional updates: clicking two chips in one tick must not undo the
+        // first toggle.
+        setSelectedCategories(prev => {
+            if (prev.includes(id)) {
+                if (prev.length === 1) return prev; // Must keep at least one
+                return prev.filter(c => c !== id);
+            }
+            return [...prev, id];
+        });
     };
 
     const handleSelectAll = () => {
@@ -128,6 +131,12 @@ export default function DataCentre() {
                     text: res.data.message || 'Export job queued successfully. We will email you once your file is ready.'
                 });
                 await fetchHistory();
+            } else {
+                // A 200 that did not queue anything must not read as success.
+                setStatusMessage({
+                    type: 'error',
+                    text: res.data?.message || res.data?.error || 'Export could not be queued. Try again.'
+                });
             }
         } catch (err: any) {
             setStatusMessage({

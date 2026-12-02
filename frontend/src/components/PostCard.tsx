@@ -26,7 +26,7 @@ import type { Post as FeedPost } from '../types/post';
 // The canonical feed shape is shared with every other feed consumer via
 // types/post.ts; this re-export keeps existing `from './PostCard'` imports
 // working while guaranteeing the feed store and this component agree.
-export interface Post extends FeedPost {}
+export type Post = FeedPost;
 export type { FeedPost };
 
 interface PostCardProps {
@@ -130,16 +130,10 @@ const PostCard: React.FC<PostCardProps> = ({ post }) => {
   const isGroupAdmin = post.group_id && (post.user_role === 'admin' || post.user_role === 'owner' || post.user_role === 'moderator');
   const canDelete = isOwner || isGroupAdmin || currentUser?.role === 'admin';
 
-  const handleSpark = async (e?: React.MouseEvent, fromDoubleTap = false) => {
-    if (e) {
-      e.stopPropagation();
-      if (fromDoubleTap) {
-        spawnTikTokHeart(e.clientX, e.clientY);
-        if (isSparked) return; // Don't unlike on double tap
-      }
-    }
-    
-    const newSparked = fromDoubleTap ? true : !isSparked;
+  const handleSpark = async (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+
+    const newSparked = !isSparked;
     const newCount = Math.max(0, sparkCount + (newSparked ? 1 : -1));
 
     // Optimistically update normalized store
@@ -545,11 +539,7 @@ avatarClassName="shrink-0 mt-0.5"
       {!isTextOnly && (
         <div 
           className="relative bg-black/5 dark:bg-zinc-900 cursor-pointer overflow-hidden w-full"
-          onClick={(e) => {
-            spawnTikTokHeart(e.clientX, e.clientY);
-            setActiveModal('media_preview', null, { post });
-          }}
-          onDoubleClick={(e) => handleSpark(e, true)}
+          onClick={() => setActiveModal('media_preview', null, { post })}
         >
 {post.media_files && post.media_files.length > 0 ? (
 <div className={`grid gap-0.5 ${
@@ -670,7 +660,6 @@ imageClassName="w-full h-auto object-cover sm:object-contain transition-transfor
             <button
               onClick={(e) => {
                 e.stopPropagation();
-                spawnTikTokHeart(e.clientX, e.clientY, 'v');
                 setActiveModal('post_comments', null, { post });
               }}
               className="p-1 text-black/90 dark:text-white/90 hover:text-primary transition-all active:scale-90 group"
@@ -685,7 +674,6 @@ imageClassName="w-full h-auto object-cover sm:object-contain transition-transfor
             <button
               onClick={(e) => {
                 e.stopPropagation();
-                spawnTikTokHeart(e.clientX, e.clientY, 'v');
                 setActiveModal('share', null, { post });
               }}
               className="flex items-center justify-center p-1 text-black/90 dark:text-white/90 hover:text-primary transition-all active:scale-90 group"
@@ -702,7 +690,6 @@ imageClassName="w-full h-auto object-cover sm:object-contain transition-transfor
           </span>
           <button
             onClick={(e) => {
-              spawnTikTokHeart(e.clientX, e.clientY, 'v');
               handleSavePost(e);
             }}
             className={`p-1 transition-colors ${

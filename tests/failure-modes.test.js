@@ -14,11 +14,14 @@ const jwt = require('jsonwebtoken');
 const ROOT = join(__dirname, '..');
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-failure-modes';
-// Point the real pool at a closed port BEFORE the module is required so the
-// circuit-breaker suite observes genuine network failures (no local MySQL
-// exists here, and config/database pins DB_HOST at require time).
-process.env.DB_HOST = '127.0.0.1';
-process.env.DB_PORT = '3306';
+// Point the real pool at an unreachable host BEFORE the module is required so
+// the circuit-breaker suite observes genuine network failures. A *.invalid
+// name is reserved (RFC 6761) and never resolves, giving a deterministic
+// DNS-layer outage on any machine - including ones that run a local MySQL on
+// 127.0.0.1:3306, where connecting would succeed at TCP and then fail auth
+// (a domain error, not the outage this suite exercises). config/database pins
+// DB_HOST at require time.
+process.env.DB_HOST = 'sparkle-test-no-such-db.invalid';
 
 const db = require('../backend/config/database');
 const { serverError, statusError, apiError, clientError } = require('../backend/utils/serverError');

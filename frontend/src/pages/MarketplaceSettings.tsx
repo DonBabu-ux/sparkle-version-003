@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import api from '../api/api';
 import Spinner from '../components/ui/Spinner';
 import { logger } from '../utils/logger';
-import { showInfo, showSuccess } from '../utils/toast';
+import { showError, showInfo, showSuccess } from '../utils/toast';
 import { promptDialog } from '../store/dialogStore';
 import IdentityVerificationModal from '../components/modals/IdentityVerificationModal';
 
@@ -28,8 +28,21 @@ const MarketplaceSettings = () => {
 
   // Sub-view state (ported from MarketplaceSettingsModal — one marketplace settings surface)
   const [activeView, setActiveView] = useState<'main' | 'analytics' | 'payouts' | 'privacy' | 'support' | 'blocked'>('main');
-  const [viewLoading] = useState(false);
-  const [viewData] = useState<any>(null);
+// Performance stats for the signed-in seller, fetched when the view opens.
+const [viewLoading, setViewLoading] = useState(false);
+const [viewData, setViewData] = useState<any>(null);
+
+useEffect(() => {
+    if (activeView !== 'analytics' || viewData) return;
+    let cancelled = false;
+    setViewLoading(true);
+    api.get('/marketplace/seller/analytics')
+      .then((res) => { if (!cancelled) setViewData(res.data.analytics || null); })
+      .catch((err) => logger.error("Failed to load seller analytics:", err))
+      .finally(() => { if (!cancelled) setViewLoading(false); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeView]);
   const [isVerificationOpen, setIsVerificationOpen] = useState(false);
 
   const sections = [
@@ -44,7 +57,7 @@ const MarketplaceSettings = () => {
     {
       title: 'Business Tools',
       items: [
-        { id: 'analytics', icon: <BarChart3 className="text-indigo-600" />, label: 'Performance Stats', desc: 'Views, clicks & engagement (coming soon)', action: () => showInfo('Performance stats are not available yet.'), disabled: true },
+        { id: 'analytics', icon: <BarChart3 className="text-indigo-600" />, label: 'Performance Stats', desc: 'Views, orders & engagement', action: () => showInfo('Performance stats are not available yet.'), disabled: true },
         { id: 'payouts', icon: <CreditCard className="text-amber-600" />, label: 'Payout Settings', desc: 'Payout setup is not available yet.', action: () => showInfo('Payouts are not available yet.'), disabled: true },
         { id: 'seller_tools', icon: <Settings className="text-slate-600 dark:text-zinc-300" />, label: 'Seller Tools', desc: 'Bulk actions & auto-replies', action: () => showInfo('Auto-replies enabled. Bulk actions coming later.') }
       ]
@@ -320,9 +333,6 @@ const MarketplaceSettings = () => {
 
         {activeView === 'analytics' && (
           <div className="space-y-6">
-            <div className="bg-amber-50 p-4 rounded-xl border border-amber-100 mb-6">
-              <p className="text-xs font-bold text-amber-700">Stats are being generated. Check back after more activity on your listings.</p>
-            </div>
             {viewLoading ? (
               <div className="flex justify-center py-20"><Spinner size="medium" color="text-primary" /></div>
             ) : viewData ? (
@@ -491,7 +501,10 @@ function MarketplaceSupportView() {
       showSuccess('Ticket submitted successfully!');
       setMode('options');
     } catch (err) {
+      // The form sat there doing nothing, so a user with a stuck checkout had
+      // no way to tell whether their ticket reached anyone.
       logger.error(err);
+      showError('Could not submit your ticket. Please try again.');
     } finally {
       setLoading(false);
     }

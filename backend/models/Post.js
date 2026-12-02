@@ -35,7 +35,7 @@ const MASKED_AUTHOR_SELECT = `CASE
      ELSE u.name
    END as user_name,
    CASE
-     WHEN ${DELETED_AUTHOR_COND} THEN '/uploads/avatars/deleted.png'
+     WHEN ${DELETED_AUTHOR_COND} THEN '/uploads/avatars/no-profile.png'
      WHEN u.anonymous_mode_enabled = 1 THEN '/uploads/avatars/no-profile.png'
      ELSE u.avatar_url
    END as avatar_url`;

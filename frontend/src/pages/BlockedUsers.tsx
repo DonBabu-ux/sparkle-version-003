@@ -39,7 +39,9 @@ export default function BlockedUsers() {
     if (await confirmDialog('Are you sure you want to unblock this user?')) {
       try {
         await api.delete(`/users/block/${userId}`);
-        setBlockedUsers(blockedUsers.filter(u => u.user_id !== userId));
+        // Functional update: unblocking a second person before the first
+        // removal re-renders must not resurrect them.
+        setBlockedUsers(prev => prev.filter(u => u.user_id !== userId));
       } catch (error) {
         logger.error('Failed to unblock user:', error);
       }

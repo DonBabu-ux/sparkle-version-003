@@ -122,7 +122,7 @@ export default function SkillHub() {
                   <div key={b.booking_id} className="sh-card">
                     <div className="sh-card-header">
                       <div className="sh-card-user">
-                        <img src={b.provider_avatar || '/uploads/default-avatar.png'} alt="" className="sh-avatar" />
+                        <img src={b.provider_avatar || '/uploads/avatars/no-profile.png'} alt="" className="sh-avatar" />
                         <div>
                           <p className="sh-name">{b.provider_name}</p>
                           <p className="sh-user">@{b.provider_username}</p>
@@ -163,7 +163,7 @@ export default function SkillHub() {
                   <div key={b.booking_id} className="sh-card">
                     <div className="sh-card-header">
                       <div className="sh-card-user">
-                        <img src={b.client_avatar || '/uploads/default-avatar.png'} alt="" className="sh-avatar" />
+                        <img src={b.client_avatar || '/uploads/avatars/no-profile.png'} alt="" className="sh-avatar" />
                         <div>
                           <p className="sh-name">{b.client_name}</p>
                           <p className="sh-user">@{b.client_username}</p>

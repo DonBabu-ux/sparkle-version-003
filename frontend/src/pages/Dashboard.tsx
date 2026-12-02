@@ -19,8 +19,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import type { User } from '../types/user';
 import { getAvatarUrl } from '../utils/imageUtils';
 import { useUploadStore } from '../store/uploadStore';
-import { CloudUpload, RefreshCw, X as XIcon, User as UserIcon, VolumeX, Ban } from 'lucide-react';
+import { CloudUpload, RefreshCw, X as XIcon, User as UserIcon, VolumeX } from 'lucide-react';
 import { useUploadNotificationStore } from '../components/notifications/UploadNotificationCenter';
+import SetupNudgeBanner from '../components/setup/SetupNudgeBanner';
+import SetupSheet from '../components/setup/SetupSheet';
 import { logger } from '../utils/logger';
 import { showError, showSuccess } from '../utils/toast';
 import { validateFiles } from '../utils/fileValidation';
@@ -280,6 +282,7 @@ const posts = orderedPostIds.map(id => postsById[id]);
   
   return (
     <>
+    <SetupSheet />
     <AppScreen immersive={true} className="flex min-h-dvh font-sans overflow-x-hidden transition-colors duration-300">
       <Navbar />
 
@@ -322,6 +325,8 @@ const posts = orderedPostIds.map(id => postsById[id]);
             </button>
           </div>
         </div>
+{/* One setup card for everything still outstanding (email, photo, bio) */}
+            <SetupNudgeBanner />
             {/* STORIES - GENIUS RING & BADGE IMPLEMENTATION (Requirement) */}
             <div className="animate-fade-in pb-0.5 border-b border-[#e6d8e1] dark:border-zinc-700/80">
               <div className="flex items-center justify-between px-1 pb-1.5">
@@ -873,7 +878,7 @@ const posts = orderedPostIds.map(id => postsById[id]);
                     const targetId = storyContextMenu.user_id;
                     const uname = storyContextMenu.username;
                     setStoryContextMenu(null);
-                    setStories(prev => prev.filter(g => g.user_id !== targetId));
+                    setStories(stories.filter(g => g.user_id !== targetId));
                     showSuccess(`Muted @${uname}'s stories`);
                   }}
                   className="w-full h-12 px-4 rounded-2xl bg-white/5 hover:bg-white/10 flex items-center gap-3 text-sm font-semibold text-zinc-300 transition-all active:scale-[0.98]"

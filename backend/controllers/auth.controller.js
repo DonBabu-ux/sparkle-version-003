@@ -1124,11 +1124,15 @@ const logout = async (req, res) => {
         const { refreshToken, fcmToken, pushEndpoint } = req.body;
         const userId = req.user?.userId || req.user?.user_id;
 
-        if (refreshToken) {
-            await query('DELETE FROM refresh_tokens WHERE token = ?', [refreshToken]);
-        } else if (userId) {
-            // Fallback: clear all tokens for this user on this device (optional)
+        // Logging out ends the session, as opposed to merely closing one tab: every
+        // refresh token for this user goes, so no stale device can renew into a
+        // session the user has explicitly ended.
+        if (userId) {
             await query('DELETE FROM refresh_tokens WHERE user_id = ?', [userId]);
+        }
+        if (refreshToken) {
+            // Belt and braces for a token that belongs to another account.
+            await query('DELETE FROM refresh_tokens WHERE token = ?', [refreshToken]);
         }
 
         // Clean up device notification tokens so notification keys are strictly wired to one active account

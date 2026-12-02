@@ -270,6 +270,19 @@ const repairUsersTable = async () => {
             logger.warn('security_transactions purpose ENUM update skipped:', e.message);
         }
 
+        // marketplace_messages.message_type must accept 'video' | 'gif' |
+        // 'sticker' - MarketplaceChat.tsx sends all three (a picked video, a
+        // Giphy GIF, a chat sticker) and the shipped ENUM omitted them, so
+        // every one of those sends hard-failed and the UI rolled the text
+        // back out. MODIFY is idempotent, so it is safe to re-run.
+        try {
+            await pool.query(
+                "ALTER TABLE marketplace_messages MODIFY message_type ENUM('text','image','video','gif','sticker','offer','system') DEFAULT 'text'"
+            );
+        } catch (e) {
+            logger.warn('marketplace_messages message_type ENUM update skipped:', e.message);
+        }
+
         // Admin elevation sessions — only the token HASH is stored, so a DB
         // dump can never replay an admin session. 15-minute TTL.
         try {
@@ -2380,7 +2393,7 @@ const RECOVERED_TABLES = [
             conversation_id VARCHAR(36) NOT NULL,
             sender_id VARCHAR(36) NOT NULL,
             message_text TEXT,
-            message_type ENUM('text', 'image', 'offer', 'system') DEFAULT 'text',
+            message_type ENUM('text', 'image', 'video', 'gif', 'sticker', 'offer', 'system') DEFAULT 'text',
             media_url VARCHAR(500) DEFAULT NULL,
             reply_to_id VARCHAR(36) DEFAULT NULL,
             is_edited BOOLEAN DEFAULT FALSE,

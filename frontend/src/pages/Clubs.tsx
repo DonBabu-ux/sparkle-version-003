@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Users, Plus, MapPin, X, Camera, Image as ImageIcon, Search } from 'lucide-react';
 import api from '../api/api';
 import { useUserStore } from '../store/userStore';
+import { showError } from '../utils/toast';
 import { logger } from '../utils/logger';
 import Skeleton from '../components/ui/Skeleton';
 
@@ -56,7 +57,9 @@ export default function Clubs() {
       const clubId = res.data.club_id || res.data.clubId;
       if (clubId) navigate(`/clubs/${clubId}`);
     } catch (err) {
+      // Without a message the modal just closes its spinner and sits there.
       logger.error('Create club error:', err);
+      showError('Could not create the club. Please try again.');
     } finally {
       setCreating(false);
     }
@@ -154,7 +157,7 @@ export default function Clubs() {
               >
                 <div className="relative h-32 overflow-hidden">
                   <img
-                    src={club.banner_url || '/uploads/groups/default.png'}
+                    src={club.banner_url || '/uploads/avatars/no-profile.png'}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     alt=""
                   />
@@ -166,7 +169,7 @@ export default function Clubs() {
                   <div className="mb-3">
                     <div className="p-0.5 rounded-2xl bg-[#fdf8fa] dark:bg-zinc-800 inline-block border border-[#e6d8e1] dark:border-zinc-700">
                       <img
-                        src={club.logo_url || '/uploads/groups/default.png'}
+                        src={club.logo_url || '/uploads/avatars/no-profile.png'}
                         className="w-14 h-14 rounded-2xl object-cover"
                         alt=""
                       />

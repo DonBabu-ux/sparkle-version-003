@@ -34,6 +34,36 @@ class WebSearchService {
     }
 
     /**
+     * Parse DuckDuckGo HTML into raw titles and snippets (no sanitizing here -
+     * callers apply their own text policy). Returns:
+     *   { snippets: [{ url, raw }], titles: [rawTitle] }
+     * `url` already resolves DuckDuckGo's redirect. This is the single place
+     * that knows DuckDuckGo's markup; both web-search consumers reuse it so a
+     * markup change is fixed once, not twice.
+     */
+    static parseDuckDuckGo(html) {
+        const resultRegex = /<a class="result__url" href="([^"]+)">[\s\S]*?<a class="result__snippet[^"]*"[^>]*>([\s\S]*?)<\/a>/g;
+        const titleRegex = /<a class="result__a"[^>]*>([\s\S]*?)<\/a>/g;
+
+        const snippets = [];
+        const titles = [];
+        let m;
+        while ((m = resultRegex.exec(html)) !== null) {
+            let actualUrl = m[1];
+            if (actualUrl.includes('uddg=')) {
+                try {
+                    actualUrl = decodeURIComponent(actualUrl.split('uddg=')[1].split('&')[0]);
+                } catch (e) { /* keep the raw url if it is malformed */ }
+            }
+            snippets.push({ url: actualUrl, raw: m[2] });
+        }
+        while ((m = titleRegex.exec(html)) !== null) {
+            titles.push(m[1]);
+        }
+        return { snippets, titles };
+    }
+
+    /**
      * Perform server-side web search via DuckDuckGo HTML / fallback
      */
     static async search({ query, limit = 5 }) {
@@ -58,33 +88,9 @@ class WebSearchService {
             const html = response.data || '';
             const results = [];
 
-            // Match DuckDuckGo result blocks
-            const resultRegex = /<a class="result__url" href="([^"]+)">[\s\S]*?<a class="result__snippet[^"]*"[^>]*>([\s\S]*?)<\/a>/g;
-            const titleRegex = /<a class="result__a"[^>]*>([\s\S]*?)<\/a>/g;
-
-            // Extract titles, links, snippets
-            const snippets = [];
-            let match;
-            while ((match = resultRegex.exec(html)) !== null) {
-                let rawUrl = match[1];
-                let rawSnippet = match[2];
-                // Handle DDG redirect URLs (/l/?uddg=URL)
-                let actualUrl = rawUrl;
-                if (rawUrl.includes('uddg=')) {
-                    try {
-                        const uddg = rawUrl.split('uddg=')[1].split('&')[0];
-                        actualUrl = decodeURIComponent(uddg);
-                    } catch (e) {
-                        logger.debug('webSearch: DDG redirect URL decodeURIComponent failed', e?.message || e);
-                    }
-                }
-                snippets.push({ url: actualUrl, snippet: this.sanitizeText(rawSnippet) });
-            }
-
-            const titles = [];
-            while ((match = titleRegex.exec(html)) !== null) {
-                titles.push(this.sanitizeText(match[1]));
-            }
+            const { snippets: rawSnippets, titles: rawTitles } = this.parseDuckDuckGo(html);
+            const snippets = rawSnippets.map((s) => ({ url: s.url, snippet: this.sanitizeText(s.raw) }));
+            const titles = rawTitles.map((t) => this.sanitizeText(t));
 
             const count = Math.min(titles.length, snippets.length, parseInt(limit, 10) || 5);
             for (let i = 0; i < count; i++) {

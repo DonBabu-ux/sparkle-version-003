@@ -21,7 +21,7 @@ export default function FloatingAction() {
     { icon: <Store className="w-5 h-5" />, label: 'Sell Item', color: 'bg-emerald-500', onClick: () => setActiveModal('listing') },
     { icon: <PenTool className="w-5 h-5" />, label: 'New Post', color: 'bg-indigo-500', onClick: () => setActiveModal('post') },
     { icon: <PlayCircle className="w-5 h-5" />, label: 'Moment', color: 'bg-orange-500', onClick: () => navigate('/moments/create') },
-    { icon: <ShieldAlert className="w-5 h-5" />, label: 'Urgent', color: 'bg-amber-500', onClick: () => navigate('/support') },
+    { icon: <ShieldAlert className="w-5 h-5" />, label: 'Urgent', color: 'bg-amber-500', onClick: () => setActiveModal('urgent') },
   ];
 
   return (

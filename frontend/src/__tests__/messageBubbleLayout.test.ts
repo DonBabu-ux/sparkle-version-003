@@ -7,6 +7,8 @@ import {
     PERSONAL_WALLPAPER_THEMES,
     PRESET_THEMES,
     THEME_SELECTOR_SECTIONS,
+  deviceWallpaperTheme,
+  themeSectionsWith,
 } from '../store/themeStore';
 
 const css = fs.readFileSync(path.resolve(__dirname, '..', 'index.css'), 'utf8');
@@ -90,48 +92,51 @@ describe('chat wallpaper contract', () => {
     });
 });
 
-describe('personal wallpaper catalog contract', () => {
-    const personalDirectory = path.resolve(
-        __dirname,
-        '..',
-        '..',
-        'public',
-        'assets',
-        'wallpapers',
-        'personal'
-    );
-
-    it('keeps the original default first and personal media immediately after it', () => {
-        expect(ALL_SELECTABLE_THEMES[0].id).toBe(PRESET_THEMES[0].id);
-        expect(ALL_SELECTABLE_THEMES[0].id).toBe(DEFAULT_THEME.id);
-        expect(ALL_SELECTABLE_THEMES.slice(1, 20)).toEqual(PERSONAL_WALLPAPER_THEMES);
+describe('personal wallpaper contract', () => {
+    // The app used to ship 22 wallpaper files (one a 31 MB clip) in
+    // public/assets/wallpapers, copied into every build and APK. Those were one
+    // developer's phone photos. A user's wallpapers now live on their own device
+    // in the wallpaper media store, so a fresh install ships none.
+    it('ships no personal wallpaper media', () => {
+        expect(PERSONAL_WALLPAPER_THEMES).toEqual([]);
+        expect(fs.existsSync(path.resolve(__dirname, '..', '..', 'public', 'assets', 'wallpapers', 'personal'))).toBe(false);
     });
 
-    it('registers all 16 images and 3 videos with stable identifiers', () => {
-        expect(PERSONAL_WALLPAPER_THEMES).toHaveLength(19);
-        expect(PERSONAL_WALLPAPER_THEMES.filter(theme => theme.wallpaperType === 'image')).toHaveLength(16);
-        expect(PERSONAL_WALLPAPER_THEMES.filter(theme => theme.wallpaperType === 'video')).toHaveLength(3);
-        expect(new Set(PERSONAL_WALLPAPER_THEMES.map(theme => theme.id)).size).toBe(19);
+  it('builds a device wallpaper theme that points at the media store, not a URL', () => {
+        const theme = deviceWallpaperTheme({
+            mediaKey: 'key-1',
+            posterKey: 'poster-1',
+            name: 'My photo',
+            kind: 'video',
+        });
+        expect(theme.wallpaperMediaKey).toBe('key-1');
+        expect(theme.wallpaperPosterKey).toBe('poster-1');
+        expect(theme.wallpaperUrl).toBeUndefined();
+        expect(theme.wallpaperType).toBe('video');
     });
 
-    it('matches every transferred personal media file', () => {
-        const transferredFiles = fs.readdirSync(personalDirectory).sort();
-        const registeredFiles = PERSONAL_WALLPAPER_THEMES
-            .map(theme => path.basename(theme.wallpaperUrl || ''))
-            .sort();
-        expect(transferredFiles).toHaveLength(19);
-        expect(registeredFiles).toEqual(transferredFiles);
-    });
-
-    it('preserves every existing theme while applying the required section order', () => {
-        expect(THEME_SELECTOR_SECTIONS.map(section => section.name)).toEqual([
+    it("puts the user's wallpapers first and hides the section when they have none", () => {
+        expect(THEME_SELECTOR_SECTIONS.map((s) => s.name)).toEqual([
             'Default',
-            'My Wallpapers',
             'Sparkle Wallpapers',
             'Colors & Other Themes',
         ]);
-        const selectableIds = new Set(ALL_SELECTABLE_THEMES.map(theme => theme.id));
-        expect(PRESET_THEMES.every(theme => selectableIds.has(theme.id))).toBe(true);
-        expect(selectableIds.size).toBe(PRESET_THEMES.length + PERSONAL_WALLPAPER_THEMES.length);
+
+        const mine = deviceWallpaperTheme({ mediaKey: 'key-1', name: 'Mine', kind: 'image' });
+        expect(themeSectionsWith([mine]).map((s) => s.name)).toEqual([
+            'My Wallpapers',
+            'Default',
+            'Sparkle Wallpapers',
+            'Colors & Other Themes',
+        ]);
+        expect(themeSectionsWith([mine])[0].themes).toEqual([mine]);
+        expect(themeSectionsWith([]).some((s) => s.name === 'My Wallpapers')).toBe(false);
+    });
+
+    it('preserves every shipped theme', () => {
+        const selectableIds = new Set(ALL_SELECTABLE_THEMES.map((theme) => theme.id));
+        expect(PRESET_THEMES.every((theme) => selectableIds.has(theme.id))).toBe(true);
+        expect(ALL_SELECTABLE_THEMES[0].id).toBe(DEFAULT_THEME.id);
+        expect(selectableIds.size).toBe(PRESET_THEMES.length);
     });
 });

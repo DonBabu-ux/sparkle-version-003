@@ -31,6 +31,12 @@ export default function StorySnapshot() {
                 const response = await api.get(`/stories/single/${storyId}`);
                 const data = response.data.story;
 
+                // A 200 with no story (deleted between link and open) must land
+                // in the unavailable state, not throw on `data.is_expired`.
+                if (!data) {
+                    setError(true);
+                    return;
+                }
                 if (!data.is_expired) {
                     // Story is still active, redirect to the normal viewer
                     navigate(`/stories/${data.user_id}`);

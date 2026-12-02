@@ -5,6 +5,28 @@ const logger = require('../utils/logger');
 const { JWT_SECRET } = require('../config/constants');
 
 /**
+ * Session lifetimes, in one place so they cannot drift or be conflated.
+ *
+ * The ADMIN-panel elevation TTL lives in admin-credential.service.js and is a
+ * separate, shorter credential on purpose. Nothing here changes it.
+ */
+const SERVICE_CONSTANTS = {
+    /** Access token: short by design, so a leaked one dies quickly. */
+    ACCESS_TOKEN_TTL: '15m',
+    /**
+     * Refresh token lifetime. Long enough that a signed-in account stays
+     * signed in across weeks without re-authenticating, and short enough that
+     * an abandoned device eventually stops being trusted.
+     */
+    REFRESH_TOKEN_TTL_DAYS: 180,
+    /**
+     * How far a refresh slides `expires_at` forward on each use, so an
+     * actively-used session keeps renewing up to REFRESH_TOKEN_TTL_DAYS.
+     */
+    REFRESH_SLIDE_DAYS: 180,
+};
+
+/**
  * Mark a rejection as one the caller may be told about.
  *
  * `refreshAccessToken` throws three authored messages a user can act on, and
@@ -22,6 +44,18 @@ class AuthService {
     /**
      * Generate Access and Refresh tokens
      */
+    /**
+     * How long a signed-in account's access token lives.
+     *
+     * NOT the admin-panel gate. That is a separate, deliberately short
+     * credential (admin-credential.service.js ADMIN_SESSION_TTL_MINUTES) and is
+     * intentionally independent of a user's session. The two only ever shared a
+     * number by coincidence, which is why they are now named separately.
+     *
+     * 15 minutes is kept on purpose: it bounds the damage if an access token
+     * leaks. Staying signed in is the refresh token's job (REFRESH_TOKEN_TTL_Days
+     * below), not this one's.
+     */
     async generateTokens(user, deviceId = 'unknown') {
         const accessToken = jwt.sign(
             {
@@ -31,12 +65,12 @@ class AuthService {
                 role: user.role
             },
             JWT_SECRET,
-            { expiresIn: '15m' } // Short lived
+            { expiresIn: SERVICE_CONSTANTS.ACCESS_TOKEN_TTL }
         );
 
         const refreshToken = crypto.randomBytes(40).toString('hex');
         const expiresAt = new Date();
-        expiresAt.setDate(expiresAt.getDate() + 30); // 30 days
+        expiresAt.setDate(expiresAt.getDate() + SERVICE_CONSTANTS.REFRESH_TOKEN_TTL_DAYS);
 
         // Store refresh token in DB
         await safeQuery('INSERT INTO refresh_tokens (token_id, user_id, token, device_id, expires_at) VALUES (?, ?, ?, ?, ?)', [crypto.randomUUID(), user.user_id, refreshToken, deviceId, expiresAt]);
@@ -45,7 +79,19 @@ class AuthService {
     }
 
     /**
-     * Verify and rotate refresh token
+     * Exchange a refresh token for a fresh access token.
+     *
+     * The refresh token is NOT rotated. This used to mint a new refresh token and
+     * DELETE the old one "to prevent reuse" — but that made any stale copy of the
+     * old token fatal: a second tab, or a page that navigated away before the
+     * rotated token was persisted, presented the deleted token, got a 401, and was
+     * logged out. That is the opposite of "sign in once and stay signed in".
+     *
+     * The same token stays valid for its whole lifetime, and each use slides
+     * `expires_at` forward so an actively-used session keeps renewing. The
+     * tradeoff is that a stolen refresh token is not detected by reuse — the
+     * compensating controls are the short ACCESS_TOKEN_TTL, and logout deleting
+     * every token for the user.
      */
     async refreshAccessToken(oldRefreshToken) {
         // 1. Find token in DB
@@ -74,13 +120,24 @@ class AuthService {
             throw domainError('Account is not active');
         }
 
-        // 3. Generate new tokens (Rotation)
-        const newTokens = await this.generateTokens(user, tokenData.device_id);
+        // 3. Mint a new ACCESS token only; the refresh token is reused as-is.
+        const accessToken = jwt.sign(
+            {
+                userId: user.user_id,
+                email: user.email,
+                username: user.username,
+                role: user.role
+            },
+            JWT_SECRET,
+            { expiresIn: SERVICE_CONSTANTS.ACCESS_TOKEN_TTL }
+        );
 
-        // 4. Delete old refresh token (to prevent reuse)
-        await safeQuery('DELETE FROM refresh_tokens WHERE token = ?', [oldRefreshToken]);
+        // 4. Slide the window so an actively-used session never hits the ceiling.
+        const newExpiry = new Date();
+        newExpiry.setDate(newExpiry.getDate() + SERVICE_CONSTANTS.REFRESH_SLIDE_DAYS);
+        await safeQuery('UPDATE refresh_tokens SET expires_at = ? WHERE token = ?', [newExpiry, oldRefreshToken]);
 
-        return newTokens;
+        return { accessToken, refreshToken: oldRefreshToken };
     }
 
     /**

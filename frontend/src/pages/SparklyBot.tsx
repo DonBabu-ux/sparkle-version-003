@@ -605,8 +605,12 @@ export default function SparklyBot() {
 
   const currentPersonaObj = PERSONAS.find(p => p.id === activePersona) || PERSONAS[0];
 
+  // w-full, not w-screen: w-screen is 100vw, which counts the scrollbar and so
+  // overflows the document by the scrollbar width whenever the page content
+  // scrolls (16px on desktop). overflow-hidden then hides the symptom instead
+  // of fixing it, so the leak reaches every child.
   return (
-    <div className="flex h-[100dvh] w-screen bg-[#111116] text-slate-100 font-sans overflow-hidden select-none">
+      <div className="flex h-[100dvh] w-full bg-[#111116] text-slate-100 font-sans overflow-hidden select-none">
       
       {/* ── Left Sidebar Drawer (Chat History) ──────────────────────────────── */}
       <AnimatePresence>

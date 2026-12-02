@@ -58,7 +58,10 @@ export default function LostFound() {
       setForm({ category: 'Electronics', title: '', description: '', location: '' });
       fetchItems();
     } catch (err) {
+      // A lost-item report that fails silently reads as posted — the item
+      // just never appears and nobody knows why.
       logger.error('Report submit error:', err);
+      showError('Failed to post your report. Please try again.');
     } finally {
       setSubmitting(false);
     }

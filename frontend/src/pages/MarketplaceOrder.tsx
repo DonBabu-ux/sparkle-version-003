@@ -23,6 +23,27 @@ export default function MarketplaceOrder() {
   const [agreedPrice, setAgreedPrice] = useState<string>('');
   const [campus, setCampus] = useState(user?.campus || '');
   const [location, setLocation] = useState('');
+  // Suggested safe spots: the seeded, verified campus pick-up points. The
+  // /marketplace/safe-locations endpoint and its table already existed; the order
+  // form simply never asked for them, so buyers typed an ad-hoc place.
+  const [safeSpots, setSafeSpots] = useState<any[]>([]);
+  const [showSafeSpots, setShowSafeSpots] = useState(false);
+  const [loadingSafeSpots, setLoadingSafeSpots] = useState(false);
+
+  const openSafeSpots = async () => {
+    setShowSafeSpots(true);
+    if (safeSpots.length > 0) return;
+    setLoadingSafeSpots(true);
+    try {
+      const res = await api.get('/marketplace/safe-locations', { params: { campus: campus || 'all' } });
+      setSafeSpots(res.data.locations || []);
+    } catch (err) {
+      logger.error('Failed to load safe meetup spots:', err);
+      showError('Could not load suggested spots');
+    } finally {
+      setLoadingSafeSpots(false);
+    }
+  };
   const message = '';
   const [scheduledTime, setScheduledTime] = useState('');
   const [timeError, setTimeError] = useState('');
@@ -83,6 +104,9 @@ export default function MarketplaceOrder() {
       if (res.data.success) {
         setSuccess(true);
         setTimeout(() => navigate('/marketplace/orders'), 2000);
+      } else {
+        // The buyer is left staring at an enabled button with no feedback.
+        showError(res.data.message || 'Could not send your request. Try again.');
       }
     } catch (err: any) {
       showError(err.response?.data?.message || 'Failed to send request');
@@ -225,6 +249,13 @@ export default function MarketplaceOrder() {
                     placeholder="e.g. Student Union, Library Gate"
                     className="w-full bg-slate-50 dark:bg-zinc-800 border border-slate-100 rounded-2xl p-4 font-bold text-[#18181b] dark:text-white focus:ring-2 ring-blue-500/20 outline-none transition-all"
                   />
+                  <button
+                    type="button"
+                    onClick={openSafeSpots}
+                    className="mt-2 ml-1 inline-flex items-center gap-1.5 text-xs font-black text-emerald-600"
+                  >
+                    <ShieldCheck size={14} /> Use a suggested safe spot
+                  </button>
                 </div>
                 <div>
                   <label className="text-xs font-black text-[#18181b] dark:text-white uppercase tracking-widest mb-1.5 block ml-1">Preferred Time</label>
@@ -241,6 +272,47 @@ export default function MarketplaceOrder() {
                 </div>
               </div>
             </div>
+
+            {showSafeSpots && (
+              <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-sm p-4" onClick={() => setShowSafeSpots(false)}>
+                <div className="w-full max-w-md max-h-[70vh] overflow-y-auto bg-white dark:bg-zinc-900 rounded-3xl p-6" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center gap-2 mb-1">
+                    <ShieldCheck className="text-emerald-500" size={20} />
+                    <h3 className="text-lg font-black">Suggested safe spots</h3>
+                  </div>
+                  <p className="text-sm text-slate-500 mb-4">Public, monitored places to meet. Tap one to fill the location in.</p>
+                  {loadingSafeSpots ? (
+                    <Skeleton className="h-16 rounded-2xl mb-2" />
+                  ) : safeSpots.length === 0 ? (
+                    <p className="text-sm text-slate-500">No suggested spots for this campus yet. You can still type one above.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {safeSpots.map((spot) => (
+                        <button
+                          key={spot.id}
+                          type="button"
+                          onClick={() => { setLocation(spot.name); setShowSafeSpots(false); }}
+                          className="w-full text-left p-4 rounded-2xl border border-slate-100 bg-slate-50 dark:bg-zinc-800 active:scale-[0.98] transition-transform"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-black text-sm">{spot.name}</span>
+                            {spot.is_verified === 1 || spot.is_verified === true ? (
+                              <span className="text-[10px] font-black uppercase text-emerald-600">Verified</span>
+                            ) : null}
+                          </div>
+                          {spot.description && <p className="text-xs text-slate-500 mt-1">{spot.description}</p>}
+                          <div className="flex items-center gap-3 mt-2 text-[11px] font-bold text-slate-500">
+                            {spot.is_24_7 ? <span>Open 24/7</span> : null}
+                            {spot.has_security ? <span>Security on site</span> : null}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <button onClick={() => setShowSafeSpots(false)} className="w-full mt-4 h-12 rounded-2xl bg-slate-100 dark:bg-zinc-800 font-black">Close</button>
+                </div>
+              </div>
+            )}
 
             <div className="bg-blue-50/50 border border-blue-100 rounded-3xl p-6 flex gap-4">
               <ShieldCheck className="text-[#1877F2] flex-shrink-0" size={24} />

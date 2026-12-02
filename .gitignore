@@ -107,7 +107,11 @@ frontend/dev-dist/
 *.jks
 keystore.properties
 local.properties
-.gradle/
+
+# E2E walk artifacts — screenshots of a logged-in session (faces, message
+# content, usernames) plus ~82 MB. Read and replace, never commit.
+docs/e2e-screenshots/
+docs/e2e-screenshots/**
 frontend/android/app/src/main/assets/public/
 scripts/tmp-*.cjs
 **/tmp-*.cjs

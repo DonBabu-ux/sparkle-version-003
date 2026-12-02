@@ -74,7 +74,7 @@ describe('attachListingMedia', () => {
     assert.equal(withImageUrl.media_url, '/legacy.jpg');
 
     const bare = (await attach([{ listing_id: 'y' }]))[0];
-    assert.equal(bare.media_url, '/images/default-listing.jpg');
+    assert.equal(bare.media_url, '/uploads/defaults/no-image.png');
   });
 
   it('skips the query entirely when there are no listings', async () => {

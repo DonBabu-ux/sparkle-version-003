@@ -98,6 +98,47 @@ export default function Marketplace() {
     setFilters({ searchQuery: debouncedSearch });
   }, [debouncedSearch, setFilters]);
 
+// Recent searches. marketplace_search_history keeps the words AND the filters,
+// so restoring one brings the whole search back. Recorded after the typing
+// settles so it does not save every keystroke.
+const [recentSearches, setRecentSearches] = useState<any[]>([]);
+
+const loadRecentSearches = useCallback(() => {
+  api.get('/marketplace/search-history')
+    .then((res) => setRecentSearches(res.data.history || []))
+    .catch(() => { /* recent searches are a nicety; never block the feed */ });
+}, []);
+
+useEffect(() => { loadRecentSearches(); }, [loadRecentSearches]);
+
+const recordTimer = useRef<number | undefined>(undefined);
+useEffect(() => {
+  if (!debouncedSearch.trim()) return;
+  window.clearTimeout(recordTimer.current);
+  recordTimer.current = window.setTimeout(() => {
+    api.post('/marketplace/search-history', {
+      query: debouncedSearch.trim(),
+      campus: filterLocation?.name,
+      minPrice: minPrice ?? undefined,
+      maxPrice: maxPrice ?? undefined,
+    })
+      .then(loadRecentSearches)
+      .catch(() => {});
+  }, 1200);
+  return () => window.clearTimeout(recordTimer.current);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+}, [debouncedSearch, minPrice, maxPrice, filterLocation, loadRecentSearches]);
+
+const restoreSearch = (entry: any) => {
+  setFilters({
+    searchQuery: entry.search_query || '',
+    category: entry.category || 'all',
+    minPrice: entry.min_price == null ? null : Number(entry.min_price),
+    maxPrice: entry.max_price == null ? null : Number(entry.max_price),
+  });
+  setLocalSearch(entry.search_query || '');
+};
+
   const [isFallback, setIsFallback] = useState(false);
   // Stale-closure guard: fetchListings' useCallback deps intentionally exclude
   // isFallback (a change must NOT retrigger a fetch), so reads go through a ref.
@@ -300,6 +341,33 @@ export default function Marketplace() {
               </button>
             )}
           </div>
+
+          {/* Recent searches (main home only) */}
+          {!isSearching && !isCategoryView && !isInboxView && recentSearches.length > 0 && (
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar px-3 pb-3">
+              <span className="text-[11px] font-bold text-marketplace-muted uppercase tracking-wider flex-shrink-0">Recent</span>
+              {recentSearches.map((r) => (
+                <button
+                  key={r.search_id}
+                  onClick={() => restoreSearch(r)}
+                  className="flex items-center gap-1.5 bg-marketplace-bg hover:bg-slate-200 transition-colors h-9 px-3.5 rounded-full font-bold text-[13px] text-marketplace-text whitespace-nowrap flex-shrink-0"
+                >
+                  <Search size={13} className="text-marketplace-muted" />
+                  {r.search_query}
+                  {(r.category || r.min_price || r.max_price) && (
+                    <span className="text-[10px] font-bold text-primary">filters</span>
+                  )}
+                </button>
+              ))}
+              <button
+                onClick={() => { api.delete('/marketplace/search-history/all').then(loadRecentSearches).catch(() => {}); }}
+                aria-label="Clear recent searches"
+                className="flex items-center justify-center bg-marketplace-bg hover:bg-slate-200 transition-colors h-9 w-9 rounded-full flex-shrink-0"
+              >
+                <X size={14} className="text-marketplace-muted" />
+              </button>
+            </div>
+          )}
 
           {/* Action Pills Row (only on main home) */}
           {!isCategoryView && !isInboxView && (

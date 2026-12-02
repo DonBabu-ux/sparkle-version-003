@@ -817,6 +817,58 @@ const disputeOrder = [
 ];
 
 
+// Marketplace search history: the words AND the filters, so the composer can
+// restore the whole search. marketplace_search_history was never written.
+const recordSearchHistory = async (req, res) => {
+    try {
+        const user = normalizeUser(req.user);
+        if (!user) return res.status(401).json({ success: false, message: "Unauthorized" });
+
+        await Marketplace.recordMarketplaceSearch(user.user_id, {
+            query: req.body?.query,
+            category: req.body?.category,
+            campus: req.body?.campus,
+            minPrice: req.body?.minPrice,
+            maxPrice: req.body?.maxPrice,
+        });
+        res.status(201).json({ success: true });
+    } catch (err) {
+        logger.error("Record search history error:", err);
+        // A history row is a nicety; never fail the screen over it.
+        res.status(201).json({ success: true });
+    }
+};
+
+const getSearchHistory = async (req, res) => {
+    try {
+        const user = normalizeUser(req.user);
+        if (!user) return res.status(401).json({ success: false, message: "Unauthorized" });
+        const history = await Marketplace.getMarketplaceSearchHistory(user.user_id);
+        res.json({ success: true, history });
+    } catch (err) {
+        logger.error("Search history error:", err);
+        res.status(500).json({ success: false, message: "Failed to load your searches" });
+    }
+};
+
+const deleteSearchHistory = async (req, res) => {
+    try {
+        const user = normalizeUser(req.user);
+        if (!user) return res.status(401).json({ success: false, message: "Unauthorized" });
+
+        const { searchId } = req.params;
+        if (searchId === "all") {
+            await Marketplace.clearMarketplaceSearchHistory(user.user_id);
+        } else {
+            await Marketplace.deleteMarketplaceSearch(user.user_id, searchId);
+        }
+        res.json({ success: true });
+    } catch (err) {
+        logger.error("Delete search history error:", err);
+        res.status(500).json({ success: false, message: "Failed to remove that search" });
+    }
+};
+
 const getSellerAnalytics = async (req, res) => {
     try {
         const user = normalizeUser(req.user);
@@ -1606,6 +1658,9 @@ module.exports = {
     disputeOrder,
 getMyDisputes,
 getSellerAnalytics,
+getSearchHistory,
+recordSearchHistory,
+deleteSearchHistory,
 resolveDispute,
     getOrderById,
     getOrders,

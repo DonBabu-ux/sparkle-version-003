@@ -2289,6 +2289,81 @@ class Marketplace {
      * One query per figure rather than one per listing: this runs on the
      * settings screen for a seller with any number of listings.
      */
+
+/**
+     * Remember a marketplace search, filters included, so the composer can
+     * restore the whole thing and not just the words. `marketplace_search_history`
+     * was modelled with category, campus and price bounds but never written.
+     *
+     * Re-issuing the same query moves it back to the top rather than stacking
+     * duplicates, and the list is capped so it cannot grow without bound.
+     */
+    static async recordMarketplaceSearch(userId, params) {
+        const searchId = uuidv4();
+        await pool.query(
+            `INSERT INTO marketplace_search_history
+             (search_id, user_id, search_query, category, campus, min_price, max_price)
+             VALUES (?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?)`,
+            [
+                searchId,
+                userId,
+                String(params.query || '').trim().slice(0, 255),
+                params.category || '',
+                params.campus || '',
+                params.minPrice ?? null,
+                params.maxPrice ?? null,
+            ]
+        );
+
+        // Re-running the same query should float to the top, not duplicate.
+        if (params.query) {
+            await pool.query(
+                `DELETE FROM marketplace_search_history
+                 WHERE user_id = ?
+                   AND search_id <> ?
+                   AND search_query = ?`,
+                [userId, searchId, String(params.query).trim().slice(0, 255)]
+            );
+        }
+
+        // Cap the list; the derived table sidesteps MySQL's restriction on
+        // selecting from the table being deleted from.
+        await pool.query(
+            `DELETE FROM marketplace_search_history
+             WHERE user_id = ?
+               AND search_id NOT IN (
+                 SELECT search_id FROM (
+                   SELECT search_id FROM marketplace_search_history
+                   WHERE user_id = ? ORDER BY created_at DESC, search_id DESC
+                   LIMIT 20
+                 ) AS recent
+               )`,
+            [userId, userId]
+        );
+    }
+
+    static async getMarketplaceSearchHistory(userId) {
+        const [rows] = await pool.query(
+            `SELECT search_id, search_query, category, campus, min_price, max_price, created_at
+             FROM marketplace_search_history
+             WHERE user_id = ?
+             ORDER BY created_at DESC, search_id DESC
+             LIMIT 20`,
+            [userId]
+        );
+        return rows;
+    }
+
+    static async deleteMarketplaceSearch(userId, searchId) {
+        await pool.query(
+            'DELETE FROM marketplace_search_history WHERE user_id = ? AND search_id = ?',
+            [userId, searchId]
+        );
+    }
+
+    static async clearMarketplaceSearchHistory(userId) {
+        await pool.query('DELETE FROM marketplace_search_history WHERE user_id = ?', [userId]);
+    }
     static async getSellerAnalytics(sellerId) {
         const [listingRows] = await pool.query(
             `SELECT

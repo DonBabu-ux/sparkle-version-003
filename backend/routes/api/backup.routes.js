@@ -26,6 +26,13 @@ function requireAdmin(req, res, next) {
 }
 router.use(requireAdmin);
 
+// A driver message can carry internal paths, SQL fragments or credentials — it
+// goes to the server log, never to the client.
+function backupFailure(res, err, context) {
+    logger.error(`[Backup] ${context}:`, err.message);
+    return res.status(500).json({ error: 'Backup operation failed. Check server logs for details.' });
+}
+
 // ─── Queue metrics ────────────────────────────────────────────────────────────
 router.get('/status', async (req, res) => {
     try {
@@ -36,7 +43,7 @@ router.get('/status', async (req, res) => {
         `);
         res.json({ queue: metrics, registry: regStats });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        backupFailure(res, err, 'queue status');
     }
 });
 
@@ -53,7 +60,7 @@ router.get('/failures', async (req, res) => {
             attemptsMade: j.attemptsMade,
         }))});
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        backupFailure(res, err, 'failed jobs');
     }
 });
 
@@ -64,7 +71,7 @@ router.get('/history', async (req, res) => {
         const jobs = await MediaBackupQueue.getCompletedJobs(limit);
         res.json({ count: jobs.length, jobs });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        backupFailure(res, err, 'job history');
     }
 });
 
@@ -74,7 +81,7 @@ router.post('/retry-failed', async (req, res) => {
         const retried = await MediaBackupQueue.retryAllFailed();
         res.json({ retried, message: `Retrying ${retried} failed jobs` });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        backupFailure(res, err, 'retry failed jobs');
     }
 });
 
@@ -84,7 +91,7 @@ router.post('/trigger', async (req, res) => {
         await BackupScheduler.triggerPendingBackups();
         res.json({ triggered: true, message: 'Pending backup jobs enqueued' });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        backupFailure(res, err, 'trigger pending backups');
     }
 });
 
@@ -94,7 +101,7 @@ router.post('/database', async (req, res) => {
         const jobId = await MediaBackupQueue.enqueueDatabaseBackup();
         res.json({ jobId, message: 'Database backup job queued' });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        backupFailure(res, err, 'database backup');
     }
 });
 
@@ -104,7 +111,7 @@ router.post('/integrity', async (req, res) => {
         await BackupScheduler.triggerIntegrityCheck();
         res.json({ triggered: true });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        backupFailure(res, err, 'integrity check');
     }
 });
 
@@ -116,8 +123,7 @@ router.post('/restore/:assetId', async (req, res) => {
         const result = await RestoreService.restoreMediaAsset(assetId, { overwrite });
         res.json(result);
     } catch (err) {
-        logger.error('[BackupRoute] Restore error:', err.message);
-        res.status(500).json({ error: err.message });
+        backupFailure(res, err, 'restore asset');
     }
 });
 
@@ -129,7 +135,7 @@ router.post('/db-inspect', async (req, res) => {
         const result = await RestoreService.inspectDatabaseBackup(b2Key);
         res.json(result);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        backupFailure(res, err, 'db inspect');
     }
 });
 
@@ -145,7 +151,7 @@ router.get('/provider-health', async (req, res) => {
         const health = await storageManager.healthCheckAll();
         res.json(health);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        backupFailure(res, err, 'provider health');
     }
 });
 

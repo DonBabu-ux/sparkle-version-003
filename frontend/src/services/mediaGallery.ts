@@ -1,26 +1,19 @@
 /**
  * Device media gallery access for the story composer.
  *
- * The composer used to depend on a native "MediaGallery" Capacitor plugin to
- * page through the device's photo library. That plugin was never added to this
- * build, so the device-library grid is unavailable here and the composer falls
- * back to the manual file picker on every platform (see CreateStory.tsx, which
- * gates the grid on `isNativeGallerySupported()`).
+ * On Android the composer shows the phone's real photo library: the
+ * "MediaGallery" Capacitor plugin (android/app/src/main/java/com/sparkleapp/
+ * plugins/MediaGalleryPlugin.java) queries MediaStore, decodes thumbnails
+ * natively and copies a selected item into the app cache so the uploader can
+ * post it as a File.
  *
- * What actually runs today:
- *  - `pickMediaFromSystem` opens the OS photo picker (browser file input on
- *    web, `Camera.pickImages` on native) and returns files the uploader can
- *    post directly.
- *  - `exportMediaToFile` turns a picked item into a `File`.
- *  - `mergeMediaItems` / `formatMediaDuration` are pure helpers used by the UI.
- *
- * The device-library paging helpers (`queryMediaPage`, `loadMediaThumbnails`,
- * `watchMediaChanges`, `stopWatchingMedia`) are kept with their real contract so
- * the composer still compiles and so a future native plugin can fill them in.
- * They return empty / no-op values because no such plugin is present.
+ * Every other platform (and every Android build without the plugin) falls back
+ * to the OS picker: a file input on the web, the Capacitor camera picker on
+ * native. The composer gates the library grid on `isNativeGallerySupported()`.
  */
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { Camera } from '@capacitor/camera';
+import { logger } from '../utils/logger';
 
 /** One item in the device library grid, as the composer consumes it. */
 export interface MediaItem {
@@ -47,6 +40,18 @@ export interface MediaWatchHandle {
   remove: () => Promise<void>;
 }
 
+/** The media permission state as the native side sees it. */
+export interface MediaPermissionStatus {
+  /** Full or partial access — the gallery can be read. */
+  granted: boolean;
+  /** READ_MEDIA_IMAGES is granted. */
+  images: boolean;
+  /** READ_MEDIA_VIDEO is granted. */
+  videos: boolean;
+  /** Android 14+ partial access (the user picked a subset of photos). */
+  partial: boolean;
+}
+
 interface ExportMediaToFileInput {
   uri: string;
   name?: string;
@@ -58,6 +63,45 @@ interface AnyMediaItem {
   key?: string;
   uri?: string;
 }
+
+interface NativeMediaRow {
+  id: number;
+  uri: string;
+  name: string;
+  mimeType: string;
+  duration: number;
+  isVideo: boolean;
+}
+
+interface NativeExportedMedia {
+  path: string;
+  fileUri: string;
+  mimeType: string;
+  name: string;
+  size: number;
+}
+
+interface MediaGalleryPlugin {
+  queryMedia(options: {
+    limit?: number;
+    offset?: number;
+    includeImages?: boolean;
+    includeVideos?: boolean;
+  }): Promise<{ items: NativeMediaRow[]; hasMore: boolean }>;
+  getThumbnails(options: { ids: number[]; size?: number }): Promise<{ thumbnails: Record<string, string> }>;
+  exportToCache(options: { uri: string; name?: string; mimeType?: string }): Promise<NativeExportedMedia>;
+  pickMedia(): Promise<{ items: PickedMedia[] }>;
+  getPermissionStatus(): Promise<MediaPermissionStatus>;
+  watchMedia(): Promise<void>;
+  stopWatching(): Promise<void>;
+  addListener(
+    eventName: 'mediaChanged',
+    listenerFunc: (data: { changed: boolean }) => void
+  ): Promise<PluginListenerHandle>;
+  removeAllListeners(): Promise<void>;
+}
+
+const MediaGallery = registerPlugin<MediaGalleryPlugin>('MediaGallery');
 
 // Blob URLs this module creates for browser file-picked media. Each is revoked
 // by `exportMediaToFile` once its bytes are read, so a picked-and-exported item
@@ -74,39 +118,123 @@ const IMAGE_MIME_BY_FORMAT: Record<string, string> = {
   heif: 'image/heif',
 };
 
+/** Cached result of the native plugin probe (null = not probed yet). */
+let nativePluginAvailable: boolean | null = null;
+
 /**
- * True only when a device library can actually be queried. Requires a native
- * device *and* a "MediaGallery" plugin, which this build does not ship — so on
- * every platform the composer uses the manual file picker instead.
+ * True when the running app can talk to the native MediaStore plugin. The
+ * composer uses it to decide between the device library and the OS picker.
  */
 export function isNativeGallerySupported(): boolean {
-  return false;
+  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
 }
 
-/** Page through the device library. No-op without a gallery plugin. */
+/**
+ * Probe the native plugin once. An older APK without the plugin rejects the
+ * call; the composer then simply keeps using the OS picker.
+ */
+export async function isNativeGalleryAvailable(): Promise<boolean> {
+  if (!isNativeGallerySupported()) return false;
+  if (nativePluginAvailable !== null) return nativePluginAvailable;
+  try {
+    await MediaGallery.getPermissionStatus();
+    nativePluginAvailable = true;
+  } catch {
+    nativePluginAvailable = false;
+  }
+  return nativePluginAvailable;
+}
+
+/** Page through the device library. Empty without a gallery plugin. */
 export async function queryMediaPage(
-  _opts: { limit: number; offset: number }
+  opts: { limit: number; offset: number }
 ): Promise<{ items: MediaItem[]; hasMore: boolean }> {
-  return { items: [], hasMore: false };
+  if (!(await isNativeGalleryAvailable())) return { items: [], hasMore: false };
+
+  const result = await MediaGallery.queryMedia({
+    limit: opts.limit,
+    offset: opts.offset,
+    includeImages: true,
+    includeVideos: true,
+  });
+
+  const items = (Array.isArray(result?.items) ? result.items : []).map((row) => ({
+    id: row.id,
+    uri: row.uri,
+    name: row.name,
+    mimeType: row.mimeType,
+    isVideo: Boolean(row.isVideo),
+    // MediaStore reports milliseconds; the UI works in seconds.
+    duration: Math.max(0, Math.round((row.duration ?? 0) / 1000)),
+  }));
+
+  return { items, hasMore: Boolean(result?.hasMore) };
 }
 
-/** Thumbnail URL by item id. No-op without a gallery plugin. */
+/** Thumbnail URL by item id. Empty without a gallery plugin. */
 export async function loadMediaThumbnails(
-  _items: MediaItem[]
+  items: MediaItem[],
+  size = 256
 ): Promise<Record<number, string>> {
-  return {};
+  const thumbnails: Record<number, string> = {};
+  if (items.length === 0 || !(await isNativeGalleryAvailable())) return thumbnails;
+
+  const ids = items.map((item) => item.id).filter((id) => typeof id === 'number');
+  if (ids.length === 0) return thumbnails;
+
+  try {
+    const response = await MediaGallery.getThumbnails({ ids, size });
+    const raw = response?.thumbnails || {};
+    for (const [key, value] of Object.entries(raw)) {
+      const id = Number(key.split('@')[0]);
+      if (Number.isFinite(id) && typeof value === 'string') {
+        thumbnails[id] = value;
+      }
+    }
+  } catch (err) {
+    logger.warn('[mediaGallery] Thumbnail batch failed:', err);
+  }
+  return thumbnails;
+}
+
+/** The media permission state, or null when there is no native plugin. */
+export async function getMediaPermissionStatus(): Promise<MediaPermissionStatus | null> {
+  if (!(await isNativeGalleryAvailable())) return null;
+  try {
+    return await MediaGallery.getPermissionStatus();
+  } catch (err) {
+    logger.warn('[mediaGallery] Could not read the permission state:', err);
+    return null;
+  }
 }
 
 /** Subscribe to device-library changes. Returns null without a plugin. */
 export async function watchMediaChanges(
-  _onChange: () => void
+  onChange: () => void
 ): Promise<MediaWatchHandle | null> {
-  return null;
+  if (!(await isNativeGalleryAvailable())) return null;
+  try {
+    await MediaGallery.watchMedia();
+    const handle = await MediaGallery.addListener('mediaChanged', () => onChange());
+    return {
+      remove: async () => {
+        await handle.remove();
+      },
+    };
+  } catch (err) {
+    logger.warn('[mediaGallery] Could not watch MediaStore:', err);
+    return null;
+  }
 }
 
 /** Tear down any `watchMediaChanges` subscription. */
 export async function stopWatchingMedia(): Promise<void> {
-  /* no-op: no subscription is ever created */
+  if (!nativePluginAvailable) return;
+  try {
+    await MediaGallery.stopWatching();
+  } catch (err) {
+    logger.debug('[mediaGallery] stopWatching failed:', err);
+  }
 }
 
 /**
@@ -209,12 +337,35 @@ function pickViaFileInput(): Promise<PickedMedia[]> {
 
 /**
  * Open the system photo picker. Returns an empty array if the user cancels.
- * On web this uses a file input; on native it uses the Capacitor camera picker.
+ *
+ * On Android the native plugin opens the system photo picker, which can hand
+ * back photos *and* videos. The web uses a file input, and an Android build
+ * without the plugin falls back to the Capacitor camera picker.
  */
 export async function pickMediaFromSystem(): Promise<PickedMedia[]> {
+  if (await isNativeGalleryAvailable()) {
+    try {
+      const response = await MediaGallery.pickMedia();
+      const picked = Array.isArray(response?.items) ? response.items : [];
+      if (picked.length > 0) {
+        return picked.map((item, i) => ({
+          uri: item.uri,
+          name: item.name || `picked-${i}`,
+          mimeType: item.mimeType || 'image/jpeg',
+          isVideo: Boolean(item.isVideo),
+          duration: Math.max(0, Math.round((item.duration ?? 0) / 1000)),
+        }));
+      }
+      return [];
+    } catch (err) {
+      logger.warn('[mediaGallery] The system picker failed, falling back:', err);
+    }
+  }
+
   if (!Capacitor.isNativePlatform()) {
     return pickViaFileInput();
   }
+
   const { photos } = await Camera.pickImages({ quality: 90 });
   return (photos ?? []).map((photo, i) => {
     const uri = photo.path ?? photo.webPath;
@@ -231,12 +382,31 @@ export async function pickMediaFromSystem(): Promise<PickedMedia[]> {
 }
 
 /**
- * Turn a picked item into a `File` the uploader can post. The uri is usually a
- * `webPath` blob/http URL on web or a file path on native; both resolve with a
- * plain fetch under Capacitor's patched fetch.
+ * Turn a picked item into a `File` the uploader can post.
+ *
+ * A MediaStore item is a content:// URI: the native plugin copies it into the
+ * app cache and hands back a file:// URI that Capacitor can serve. Everything
+ * else (blob:, http:, file:) is fetched directly.
  */
 export async function exportMediaToFile(input: ExportMediaToFileInput): Promise<File> {
   const { uri, name, mimeType } = input;
+
+  if (uri.startsWith('content://') && (await isNativeGalleryAvailable())) {
+    const exported = await MediaGallery.exportToCache({
+      uri,
+      name,
+      mimeType,
+    });
+    const response = await fetch(Capacitor.convertFileSrc(exported.fileUri));
+    if (!response.ok) {
+      throw new Error(`Could not read the exported media (HTTP ${response.status})`);
+    }
+    const blob = await response.blob();
+    const type = exported.mimeType || blob.type || mimeType || 'application/octet-stream';
+    const fileName = exported.name || (name && name.includes('.') ? name : `media-${Date.now()}`);
+    return new File([blob], fileName, { type });
+  }
+
   const response = await fetch(uri);
   if (!response.ok) {
     throw new Error(`Could not read the selected media (${response.status})`);

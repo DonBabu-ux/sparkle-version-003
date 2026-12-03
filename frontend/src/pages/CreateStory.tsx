@@ -311,11 +311,12 @@ export default function CreateStory() {
   const musicSearchTimerRef = useRef<any>(null);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [editorText] = useState('');
-  const [showAudienceSheet] = useState(false);
 
   // Story audience/privacy (mirrors the moments audience model)
   const [audience, setAudience] = useState<string>('public');
-  const [showAudienceSheet, setShowAudienceSheet] = useState(false);
+  // The audience sheet itself is opened through the studio modal state; this
+  // flag only mirrors that for the close-friends prefetch below.
+  const [showAudienceSheet] = useState(false);
 
   // Pre-load persistent Story defaults before user publishes
   useEffect(() => {
@@ -484,6 +485,13 @@ export default function CreateStory() {
       setGalleryState(mapped.length === 0 && replace ? 'empty' : 'ready');
     } catch (err: any) {
       logger.error('[CreateStory] Failed to read the device gallery:', err);
+      // The native plugin reports a missing permission separately from a real
+      // failure — that one needs the "Allow access" card, not an error card.
+      if (err?.code === 'PERMISSION_DENIED') {
+        setGalleryAccess('denied');
+        setGalleryState('denied');
+        return;
+      }
       setGalleryError(err?.message || 'Could not read your photos');
       setGalleryState((prev) => (prev === 'ready' ? 'ready' : 'error'));
     }
@@ -535,7 +543,18 @@ export default function CreateStory() {
       if (handle) handles.push(handle);
     });
     void App.addListener('appStateChange', ({ isActive }) => {
-      if (isActive) scheduleRefresh();
+      if (!isActive) return;
+      // The user can grant the media permission in the system settings while
+      // the app is in the background, so re-check it before refreshing.
+      void (async () => {
+        const status = await PermissionService.checkPermission('media');
+        setGalleryAccess(status);
+        if (status === 'granted' || status === 'limited') {
+          scheduleRefresh();
+        } else {
+          setGalleryState((prev) => (prev === 'ready' ? 'denied' : prev));
+        }
+      })();
     })
       .then((handle) => handles.push(handle))
       .catch(() => {});

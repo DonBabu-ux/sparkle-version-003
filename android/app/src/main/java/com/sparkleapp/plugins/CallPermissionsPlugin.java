@@ -35,7 +35,11 @@ import com.getcapacitor.annotation.PermissionCallback;
         @Permission(strings = { Manifest.permission.MODIFY_AUDIO_SETTINGS }, alias = "audio_settings"),
         @Permission(strings = { Manifest.permission.BLUETOOTH_CONNECT }, alias = "bluetooth"),
         @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications"),
-        @Permission(strings = { Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO }, alias = "media"),
+        // READ_MEDIA_VISUAL_USER_SELECTED is the Android 14+ partial-access
+        // permission. It is requested together with the full read permissions
+        // so the system can offer "Select photos" and the app can work with
+        // the limited selection instead of losing the gallery entirely.
+        @Permission(strings = { Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, "android.permission.READ_MEDIA_VISUAL_USER_SELECTED" }, alias = "media"),
         @Permission(strings = { Manifest.permission.READ_EXTERNAL_STORAGE }, alias = "media_legacy"),
         @Permission(strings = { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }, alias = "location"),
         @Permission(strings = { Manifest.permission.READ_CONTACTS }, alias = "contacts")

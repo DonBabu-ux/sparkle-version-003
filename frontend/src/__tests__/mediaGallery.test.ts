@@ -6,6 +6,7 @@ const { pluginMock, capacitorMock } = vi.hoisted(() => ({
     getThumbnails: vi.fn(),
     exportToCache: vi.fn(),
     pickMedia: vi.fn(),
+    getPermissionStatus: vi.fn(),
     watchMedia: vi.fn(),
     stopWatching: vi.fn(),
     addListener: vi.fn(),
@@ -23,34 +24,33 @@ vi.mock('@capacitor/core', () => ({
   registerPlugin: vi.fn(() => pluginMock),
 }));
 
+vi.mock('@capacitor/camera', () => ({
+  Camera: { pickImages: vi.fn(async () => ({ photos: [] })) },
+}));
+
 import {
   isNativeGallerySupported,
+  isNativeGalleryAvailable,
   queryMediaPage,
   loadMediaThumbnails,
+  getMediaPermissionStatus,
   exportMediaToFile,
   pickMediaFromSystem,
   watchMediaChanges,
   stopWatchingMedia,
   mergeMediaItems,
   formatMediaDuration,
-  type MediaGalleryItem,
+  type MediaItem,
 } from '../services/mediaGallery';
 
-function makeItem(overrides: Partial<MediaGalleryItem> = {}): MediaGalleryItem {
+function makeItem(overrides: Partial<MediaItem> = {}): MediaItem {
   return {
     id: 1,
     uri: 'content://media/external/images/media/1',
     name: 'IMG_0001.jpg',
     mimeType: 'image/jpeg',
-    width: 1080,
-    height: 1920,
-    size: 2048,
-    duration: 0,
-    dateAdded: 1_700_000_000,
-    dateModified: 1_700_000_000,
-    bucket: 'Camera',
-    relativePath: 'DCIM/Camera/',
     isVideo: false,
+    duration: 0,
     ...overrides,
   };
 }
@@ -64,6 +64,12 @@ describe('mediaGallery — native MediaStore bridge', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     setPlatform('web');
+    pluginMock.getPermissionStatus.mockResolvedValue({
+      granted: true,
+      images: true,
+      videos: true,
+      partial: false,
+    });
     pluginMock.queryMedia.mockResolvedValue({ items: [], hasMore: false });
     pluginMock.getThumbnails.mockResolvedValue({ thumbnails: {} });
     pluginMock.exportToCache.mockResolvedValue({
@@ -95,14 +101,23 @@ describe('mediaGallery — native MediaStore bridge', () => {
       expect(pluginMock.queryMedia).not.toHaveBeenCalled();
     });
 
-    it('queries MediaStore with sensible defaults and normalises the answer', async () => {
+    it('queries MediaStore and converts the duration to seconds', async () => {
       setPlatform('android');
       pluginMock.queryMedia.mockResolvedValue({
-        items: [makeItem()],
+        items: [
+          {
+            id: 7,
+            uri: 'content://media/external/video/media/7',
+            name: 'VID_0007.mp4',
+            mimeType: 'video/mp4',
+            duration: 7000,
+            isVideo: true,
+          },
+        ],
         hasMore: true,
       });
 
-      const result = await queryMediaPage();
+      const result = await queryMediaPage({ limit: 60, offset: 0 });
 
       expect(pluginMock.queryMedia).toHaveBeenCalledWith({
         limit: 60,
@@ -111,16 +126,8 @@ describe('mediaGallery — native MediaStore bridge', () => {
         includeVideos: true,
       });
       expect(result.items).toHaveLength(1);
-      expect(result.hasMore).toBe(true);
-    });
-
-    it('survives a plugin that answers with garbage', async () => {
-      setPlatform('android');
-      pluginMock.queryMedia.mockResolvedValue({ items: 'nope', hasMore: 'yes' });
-
-      const result = await queryMediaPage();
-
-      expect(result.items).toEqual([]);
+      expect(result.items[0].duration).toBe(7);
+      expect(result.items[0].isVideo).toBe(true);
       expect(result.hasMore).toBe(true);
     });
   });
@@ -159,8 +166,28 @@ describe('mediaGallery — native MediaStore bridge', () => {
     });
   });
 
+  describe('getMediaPermissionStatus', () => {
+    it('reports the native permission state', async () => {
+      setPlatform('android');
+      pluginMock.getPermissionStatus.mockResolvedValue({
+        granted: true,
+        images: true,
+        videos: false,
+        partial: true,
+      });
+
+      const status = await getMediaPermissionStatus();
+
+      expect(status).toEqual({ granted: true, images: true, videos: false, partial: true });
+    });
+
+    it('is null without the native plugin', async () => {
+      expect(await getMediaPermissionStatus()).toBeNull();
+    });
+  });
+
   describe('exportMediaToFile', () => {
-    it('copies the item into the app cache and returns a File for the upload pipeline', async () => {
+    it('copies a content:// item into the app cache and returns a File', async () => {
       setPlatform('android');
       const fetchMock = vi.fn(async () => ({
         ok: true,
@@ -189,13 +216,6 @@ describe('mediaGallery — native MediaStore bridge', () => {
       vi.unstubAllGlobals();
     });
 
-    it('refuses to run on the web build', async () => {
-      await expect(exportMediaToFile({ uri: 'content://x' })).rejects.toThrow(
-        /only available on Android/i
-      );
-      expect(pluginMock.exportToCache).not.toHaveBeenCalled();
-    });
-
     it('reports a failed cache read instead of posting a broken file', async () => {
       setPlatform('android');
       const fetchMock = vi.fn(async () => ({ ok: false, status: 404 }));
@@ -204,15 +224,54 @@ describe('mediaGallery — native MediaStore bridge', () => {
       await expect(exportMediaToFile({ uri: 'content://x' })).rejects.toThrow(/404/);
       vi.unstubAllGlobals();
     });
+
+    it('fetches a plain web uri directly', async () => {
+      const fetchMock = vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        blob: async () => new Blob([new Uint8Array([7])], { type: 'image/png' }),
+      }));
+      vi.stubGlobal('fetch', fetchMock);
+
+      const file = await exportMediaToFile({ uri: 'blob:https://sparkle.test/abc', name: 'a.png' });
+
+      expect(fetchMock).toHaveBeenCalledWith('blob:https://sparkle.test/abc');
+      expect(pluginMock.exportToCache).not.toHaveBeenCalled();
+      expect(file.name).toBe('a.png');
+
+      vi.unstubAllGlobals();
+    });
   });
 
   describe('pickMediaFromSystem', () => {
-    it('returns an empty list on the web build', async () => {
+    it('opens a browser file picker on the web instead of the native plugin', async () => {
+      const input = {
+        type: '',
+        accept: '',
+        multiple: false,
+        style: {} as Record<string, string>,
+        files: [] as File[],
+        addEventListener: (event: string, cb: () => void) => {
+          if (event === 'cancel') setTimeout(cb, 0);
+        },
+        removeEventListener: () => {},
+        remove: () => {},
+        click: () => {},
+      };
+      vi.stubGlobal('document', {
+        createElement: () => input,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        body: { appendChild: () => {} },
+      });
+
       expect(await pickMediaFromSystem()).toEqual([]);
       expect(pluginMock.pickMedia).not.toHaveBeenCalled();
+
+      vi.unstubAllGlobals();
     });
 
-    it('returns the items the system picker handed back', async () => {
+    it('returns the items the Android photo picker handed back', async () => {
       setPlatform('android');
       pluginMock.pickMedia.mockResolvedValue({
         items: [
@@ -244,8 +303,11 @@ describe('mediaGallery — native MediaStore bridge', () => {
       const result = await watchMediaChanges(listener);
 
       expect(pluginMock.watchMedia).toHaveBeenCalled();
-      expect(pluginMock.addListener).toHaveBeenCalledWith('mediaChanged', listener);
-      expect(result).toBe(handle);
+      expect(pluginMock.addListener).toHaveBeenCalledWith('mediaChanged', expect.any(Function));
+      expect(result).not.toBeNull();
+
+      await result?.remove();
+      expect(handle.remove).toHaveBeenCalled();
     });
 
     it('is a no-op on the web build', async () => {
@@ -253,19 +315,36 @@ describe('mediaGallery — native MediaStore bridge', () => {
       expect(pluginMock.watchMedia).not.toHaveBeenCalled();
     });
 
-    it('never throws when the native observer cannot start', async () => {
+    it('tears the observer down again', async () => {
       setPlatform('android');
-      pluginMock.watchMedia.mockRejectedValue(new Error('no observer'));
+      await watchMediaChanges(vi.fn());
+      await stopWatchingMedia();
 
-      expect(await watchMediaChanges(vi.fn())).toBeNull();
-      await expect(stopWatchingMedia()).resolves.toBeUndefined();
+      expect(pluginMock.stopWatching).toHaveBeenCalled();
+    });
+  });
+
+  describe('isNativeGalleryAvailable', () => {
+    it('probes the plugin once and remembers the answer', async () => {
+      vi.resetModules();
+      const fresh = await import('../services/mediaGallery');
+      setPlatform('android');
+
+      expect(await fresh.isNativeGalleryAvailable()).toBe(true);
+      expect(await fresh.isNativeGalleryAvailable()).toBe(true);
+      expect(pluginMock.getPermissionStatus).toHaveBeenCalledTimes(1);
+    });
+
+    it('is false on the web build', async () => {
+      setPlatform('web');
+      expect(await isNativeGalleryAvailable()).toBe(false);
     });
   });
 
   describe('mergeMediaItems', () => {
     it('appends a new page and drops rows that are already on screen', () => {
-      const first = [makeItem({ id: 1 }), makeItem({ id: 2 })];
-      const second = [makeItem({ id: 2 }), makeItem({ id: 3 })];
+      const first = [{ key: 'media-1', id: 1 }, { key: 'media-2', id: 2 }];
+      const second = [{ key: 'media-2', id: 2 }, { key: 'media-3', id: 3 }];
 
       const merged = mergeMediaItems(first, second);
 
@@ -273,18 +352,22 @@ describe('mediaGallery — native MediaStore bridge', () => {
       expect(first.map((item) => item.id)).toEqual([1, 2]);
     });
 
-    it('keeps the existing order when nothing is new', () => {
-      const first = [makeItem({ id: 7 })];
+    it('falls back to the uri when an item has no key', () => {
+      const merged = mergeMediaItems([{ uri: 'content://a' }], [{ uri: 'content://a' }]);
 
-      expect(mergeMediaItems(first, [makeItem({ id: 7 })])).toHaveLength(1);
+      expect(merged).toHaveLength(1);
     });
   });
 
   describe('formatMediaDuration', () => {
     it('renders mm:ss for a video badge', () => {
-      expect(formatMediaDuration(7_000)).toBe('0:07');
-      expect(formatMediaDuration(62_000)).toBe('1:02');
-      expect(formatMediaDuration(3_600_000)).toBe('60:00');
+      expect(formatMediaDuration(7)).toBe('0:07');
+      expect(formatMediaDuration(62)).toBe('1:02');
+      expect(formatMediaDuration(599)).toBe('9:59');
+    });
+
+    it('renders hh:mm:ss for a long video', () => {
+      expect(formatMediaDuration(3661)).toBe('1:01:01');
     });
 
     it('renders nothing for a still image', () => {

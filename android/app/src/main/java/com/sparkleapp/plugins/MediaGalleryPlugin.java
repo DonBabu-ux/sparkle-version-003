@@ -89,6 +89,24 @@ public class MediaGalleryPlugin extends Plugin {
 
     // ── Permissions ──────────────────────────────────────────────────────────
 
+    private MediaPermissionState readMediaPermissionState() {
+        Context context = getContext();
+        if (context == null) return evaluateMediaPermission(false, false, false);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            boolean images = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED;
+            boolean videos = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED;
+            boolean partial = false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                partial = ContextCompat.checkSelfPermission(context, "android.permission.READ_MEDIA_VISUAL_USER_SELECTED") == PackageManager.PERMISSION_GRANTED;
+            }
+            return evaluateMediaPermission(images, videos, partial);
+        }
+
+        boolean legacy = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+        return evaluateMediaPermission(legacy, legacy, false);
+    }
+
     /**
      * True when the app may read at least part of the shared media library.
      *
@@ -98,18 +116,24 @@ public class MediaGalleryPlugin extends Plugin {
      * those and nothing else.
      */
     private boolean hasMediaReadPermission() {
-        Context context = getContext();
-        if (context == null) return false;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            boolean images = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED;
-            boolean videos = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED;
-            if (images || videos) return true;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                return ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED;
-            }
-            return false;
-        }
-        return ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+        return readMediaPermissionState().granted;
+    }
+
+    /**
+     * The media permission state as this plugin sees it: full access, the
+     * Android 14+ partial selection, or nothing at all. The web side uses it
+     * to tell "you declined" apart from "the gallery broke".
+     */
+    @PluginMethod
+    public void getPermissionStatus(PluginCall call) {
+        MediaPermissionState state = readMediaPermissionState();
+
+        JSObject ret = new JSObject();
+        ret.put("images", state.images);
+        ret.put("videos", state.videos);
+        ret.put("partial", state.partial);
+        ret.put("granted", state.granted);
+        call.resolve(ret);
     }
 
     // ── Query ────────────────────────────────────────────────────────────────
@@ -128,6 +152,59 @@ public class MediaGalleryPlugin extends Plugin {
                 ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
                 : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
         return ContentUris.withAppendedId(collection, id);
+    }
+
+    /**
+     * The media permission state, derived from the individual grants.
+     * Extracted from the plugin so the decision can be unit-tested without a
+     * device: a partial Android 14 grant is a working state, not a denial.
+     */
+    static final class MediaPermissionState {
+        final boolean images;
+        final boolean videos;
+        final boolean partial;
+        final boolean granted;
+
+        MediaPermissionState(boolean images, boolean videos, boolean partial) {
+            this.images = images;
+            this.videos = videos;
+            this.partial = partial;
+            this.granted = images || videos || partial;
+        }
+    }
+
+    static MediaPermissionState evaluateMediaPermission(boolean images, boolean videos, boolean partial) {
+        return new MediaPermissionState(images, videos, partial);
+    }
+
+    /**
+     * The MediaStore selection for "photos and videos the user can see".
+     * Pending rows (still being written) and empty files are excluded.
+     */
+    static String buildMediaSelection(boolean includeImages, boolean includeVideos, int sdkInt) {
+        StringBuilder placeholders = new StringBuilder();
+        if (includeImages) placeholders.append("?");
+        if (includeVideos) {
+            if (placeholders.length() > 0) placeholders.append(",");
+            placeholders.append("?");
+        }
+
+        StringBuilder selection = new StringBuilder();
+        selection.append(MediaStore.Files.FileColumns.MEDIA_TYPE).append(" IN (").append(placeholders).append(")");
+        selection.append(" AND ").append(MediaStore.MediaColumns.SIZE).append(" > 0");
+        if (sdkInt >= Build.VERSION_CODES.Q) {
+            // Rows that are still being written are not readable yet.
+            selection.append(" AND ").append(MediaStore.MediaColumns.IS_PENDING).append(" = 0");
+        }
+        return selection.toString();
+    }
+
+    /** The selection arguments that go with {@link #buildMediaSelection}. */
+    static String[] buildMediaTypeArgs(boolean includeImages, boolean includeVideos) {
+        List<String> typeArgs = new ArrayList<>();
+        if (includeImages) typeArgs.add(String.valueOf(MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE));
+        if (includeVideos) typeArgs.add(String.valueOf(MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO));
+        return typeArgs.toArray(new String[0]);
     }
 
     /**
@@ -160,25 +237,8 @@ public class MediaGalleryPlugin extends Plugin {
             return;
         }
 
-        List<String> typeArgs = new ArrayList<>();
-        if (includeImages) typeArgs.add(String.valueOf(MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE));
-        if (includeVideos) typeArgs.add(String.valueOf(MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO));
-
-        StringBuilder placeholders = new StringBuilder();
-        for (int i = 0; i < typeArgs.size(); i++) {
-            if (i > 0) placeholders.append(",");
-            placeholders.append("?");
-        }
-
-        StringBuilder selection = new StringBuilder();
-        selection.append(MediaStore.Files.FileColumns.MEDIA_TYPE).append(" IN (").append(placeholders).append(")");
-        selection.append(" AND ").append(MediaStore.MediaColumns.SIZE).append(" > 0");
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // Rows that are still being written are not readable yet.
-            selection.append(" AND ").append(MediaStore.MediaColumns.IS_PENDING).append(" = 0");
-        }
-
-        String[] args = typeArgs.toArray(new String[0]);
+        String selection = buildMediaSelection(includeImages, includeVideos, Build.VERSION.SDK_INT);
+        String[] args = buildMediaTypeArgs(includeImages, includeVideos);
         String[] projection = buildProjection();
         String sortOrder = MediaStore.MediaColumns.DATE_ADDED + " DESC, " + MediaStore.MediaColumns._ID + " DESC";
 

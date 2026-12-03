@@ -40,6 +40,25 @@ function installFakePool(impl) {
     return { calls, restore() { pool.query = original; } };
 }
 
+/**
+ * The value bound to `column` in a captured stories INSERT. Columns and VALUES
+ * entries align positionally, and params bind to the ? entries in order —
+ * like_count and share_count are literal 0s, not placeholders. audience is
+ * not the last column (reply/share settings follow it), so bind by position
+ * rather than assuming it is the final param: a real param drift still fails.
+ */
+function paramForColumn(insert, column) {
+    const m = insert.sql.match(/INSERT INTO stories\s*\(([\s\S]*?)\)\s*VALUES\s*\(([\s\S]*?)\)\s*$/);
+    assert.ok(m, 'story INSERT shape');
+    const columns = m[1].split(',').map((c) => c.trim());
+    const values = m[2].split(',').map((v) => v.trim());
+    assert.equal(columns.length, values.length, 'columns align with VALUES entries');
+    const idx = columns.indexOf(column);
+    assert.ok(idx >= 0, `${column} column present`);
+    assert.equal(values[idx], '?', `${column} is bound as a placeholder`);
+    return insert.params[values.slice(0, idx).filter((v) => v === '?').length];
+}
+
 describe('resolveStoryAudience', () => {
     it('passes through the four supported levels', () => {
         assert.equal(audienceService.resolveStoryAudience('public'), 'public');
@@ -180,18 +199,18 @@ describe('createStory persists audience', () => {
             assert.ok(/audience/.test(insert.sql), 'INSERT includes audience column');
             const placeholders = (insert.sql.match(/\?/g) || []).length;
             assert.equal(insert.params.length, placeholders, 'params align with placeholders');
-            assert.equal(insert.params[insert.params.length - 1], audience, 'audience is the last param');
+            assert.equal(paramForColumn(insert, 'audience'), audience);
         }
     });
 
     it('falls back to public for an invalid audience', async () => {
         const { insert } = await createWith({ audience: 'everybody-please' });
-        assert.equal(insert.params[insert.params.length - 1], 'public');
+        assert.equal(paramForColumn(insert, 'audience'), 'public');
     });
 
     it('falls back to public when no audience is supplied', async () => {
         const { insert } = await createWith({});
-        assert.equal(insert.params[insert.params.length - 1], 'public');
+        assert.equal(paramForColumn(insert, 'audience'), 'public');
     });
 });
 

@@ -39,8 +39,14 @@ def versionPropsFile = rootProject.file('version.properties')
         def n = name.toLowerCase()
         n.contains('assemble') || n.contains('bundle') || n.contains('install') || n.contains('package')
     }
-    def nextVersionCode = isPackagingBuild ? lastVersionCode + 1 : lastVersionCode
-    if (isPackagingBuild) {
+    // CI supplies VERSION_CODE (from github.run_number, via ORG_GRADLE_VERSION_CODE)
+    // so the counter is never machine-local. An explicit property always wins;
+    // the version.properties auto-increment remains for local builds only.
+    def hasExplicitVersionCode = project.hasProperty('VERSION_CODE')
+    def nextVersionCode = hasExplicitVersionCode
+        ? project.property('VERSION_CODE').toString().trim() as int
+        : (isPackagingBuild ? lastVersionCode + 1 : lastVersionCode)
+    if (isPackagingBuild && !hasExplicitVersionCode) {
         // VERSION_NAME is intentionally not persisted: versionName is sourced
         // from frontend/package.json at configuration time, so a copy here
         // would only go stale on the next version bump. The file exists purely

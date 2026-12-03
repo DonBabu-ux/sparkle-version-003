@@ -315,7 +315,6 @@ export default function CreateStory() {
 
   // Story audience/privacy (mirrors the moments audience model)
   const [audience, setAudience] = useState<string>('public');
-  const [showAudienceSheet, setShowAudienceSheet] = useState(false);
 
   // Pre-load persistent Story defaults before user publishes
   useEffect(() => {

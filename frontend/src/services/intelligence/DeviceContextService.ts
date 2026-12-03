@@ -42,6 +42,8 @@ class DeviceContextManager {
     thermalState: 'nominal',
     networkTransport: typeof navigator !== 'undefined' && navigator.onLine ? 'unknown' : 'offline',
     isMetered: false,
+    effectiveType: 'unknown',
+    saveData: false,
     networkQuality: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'strong',
     estimatedBandwidthMbps: null,
     avgLatencyMs: null,
@@ -121,11 +123,14 @@ class DeviceContextManager {
       }
 
       const downlink = typeof conn?.downlink === 'number' ? conn.downlink : null;
+      const effectiveType = typeof conn?.effectiveType === 'string' ? conn.effectiveType : 'unknown';
       this.snapshot = {
         ...this.snapshot,
         timestamp: Date.now(),
         networkTransport: transport,
         isMetered: Boolean(conn?.saveData || transport === 'cellular'),
+        effectiveType,
+        saveData: Boolean(conn?.saveData),
         networkQuality: !online ? 'offline' : (netState.quality as NetworkQualityClass),
         estimatedBandwidthMbps: downlink,
       };

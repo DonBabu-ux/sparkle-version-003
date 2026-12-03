@@ -19,6 +19,10 @@ export interface DeviceContextSnapshot {
   thermalState: ThermalClass;
   networkTransport: NetworkTransport;
   isMetered: boolean;
+  /** Effective connection type reported by the browser ('4g', '3g', 'slow-2g'). */
+  effectiveType: string;
+  /** The user asked the OS to save data. */
+  saveData: boolean;
   networkQuality: NetworkQualityClass;
   estimatedBandwidthMbps: number | null;
   avgLatencyMs: number | null;
@@ -235,4 +239,14 @@ export interface UsageAwarenessSummary {
   sparkleForegroundMinutes: number;
   distinctActiveBuckets: number;
   capturedAt: number;
+}
+
+/**
+ * The random, non-hardware identity the app uses for intelligence events.
+ * It is linked to the account only through the server-side registration.
+ */
+export interface IntelligenceIdentity {
+  userIntelligenceId: string;
+  deviceIntelligenceId: string;
+  sessionId: string;
 }

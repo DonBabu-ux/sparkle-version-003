@@ -68,7 +68,9 @@ export function sanitizeMetadata(
   for (const [k, v] of Object.entries(input)) {
     const normalized = k.toLowerCase().replace(/[^a-z0-9]/g, '');
     if (FORBIDDEN_KEYS.has(normalized)) continue;
-    if (v === null || typeof v === 'boolean' || typeof v === 'number') {
+    if (v === null) {
+      clean[k.slice(0, 48)] = null;
+    } else if (typeof v === 'boolean' || typeof v === 'number') {
       if (typeof v === 'number' && !Number.isFinite(v)) continue;
       clean[k.slice(0, 48)] = v;
     } else if (typeof v === 'string') {

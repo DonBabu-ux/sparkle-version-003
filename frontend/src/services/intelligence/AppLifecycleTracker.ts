@@ -1,5 +1,5 @@
-import { Capacitor } from '@capacitor/core';
-import { App as CapApp, type PluginListenerHandle } from '@capacitor/app';
+import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
 import { identityManager } from './IdentityManager';
 import { SparkleIntelligenceNative } from './SparkleIntelligenceBridge';
 import type { LifecycleReason } from '../../types/intelligence';

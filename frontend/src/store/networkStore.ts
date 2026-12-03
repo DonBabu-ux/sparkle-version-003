@@ -13,7 +13,9 @@ interface NetworkState {
 }
 
 export const useNetworkStore = create<NetworkState>((set) => ({
-  isOffline: !navigator.onLine,
+  // Guarded: CI runs Node 20, which has no global navigator, and importing
+  // this store must not throw outside a browser.
+  isOffline: typeof navigator !== 'undefined' ? !navigator.onLine : false,
   quality: 'strong', // Default
   saveDataMode: false,
 

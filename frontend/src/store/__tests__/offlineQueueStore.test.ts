@@ -23,7 +23,12 @@ vi.mock('../../api/api', () => ({
 }));
 
 const setOnline = (v: boolean) => {
-  Object.defineProperty(navigator, 'onLine', { value: v, configurable: true });
+  // CI runs Node 20, which has no global navigator: install one when absent.
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { onLine: v },
+    configurable: true,
+    writable: true,
+  });
 };
 
 const { useOfflineQueueStore } = await import('../offlineQueueStore');

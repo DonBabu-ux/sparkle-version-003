@@ -77,9 +77,9 @@ Scope target: **prod-ready by end of today**, defined in the Final Checkpoint be
 ### Explicitly deferred (recorded; NOT part of today's definition)
 
 - Android 7–16 device matrix; accessibility audit; low-end hardware performance
-- R8 keep-rule coverage audit (`proguard-rules.pro` is 27 lines, adequacy unaudited)
+- ~~R8 keep-rule coverage audit~~ — **done 2026-12-03**: all 8 `com.sparkleapp.plugins.*` classes are public `com.getcapacitor.Plugin` subclasses, covered by Capacitor's own consumer rules (annotated `@PluginMethod`/callback members included); the 7 that matter are registered by class reference in MainActivity (reachable). Local `assembleRelease` verified: 8.8 MB, BUILD SUCCESSFUL. Findings, no action needed: `SparkleDiagnosticsPlugin` is dead (never registered, zero frontend callers); `mediaGallery.ts`'s header comment claims the build ships no MediaGallery plugin, but MainActivity registers one (JS stays no-op by design — comment is stale).
 - Crash/analytics instrumentation (none exists in the tree — a launch-readiness question)
-- `backend-integration` DB matrix (needs DB secrets), Vercel/Cloudflare deploy checks (external, pre-existing failures)
+- `backend-integration` DB matrix (needs DB secrets), Vercel/Cloudflare deploy checks (external; the Vercel root-bundle bug is fixed in PR #27 — the dashboard-side cause still needs `vercel login` + `vercel inspect` to confirm)
 - Play Console submission itself (store listing, data-safety, rollout) — human step after the AAB exists
 
 ## Risks and Mitigations

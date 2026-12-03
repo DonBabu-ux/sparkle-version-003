@@ -37,6 +37,9 @@
     "/settings/audio-diagnostics",
     "/settings/app-updates",
     "/settings/accounts",
+    "/settings/smart-reminders",
+    "/settings/intelligence-privacy",
+    "/settings/stories",
     "/messages",
     "/messages/settings",
     "/explore",
@@ -239,7 +242,8 @@
   ],
   "adminOnlyRoutes": [
     "/admin",
-    "/admin/storage"
+    "/admin/storage",
+    "/admin/intelligence"
   ],
   "redirectRoutes": [
     "/",

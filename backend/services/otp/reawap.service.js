@@ -155,23 +155,35 @@ class ReawapService {
         }
     }
 
+    /**
+     * Verify an incoming webhook with HMAC-SHA256 over the raw request body.
+     * Fails closed: with no REAWAP_WEBHOOK_SECRET configured there is no way to
+     * authenticate the caller, and a forged webhook rewrites delivery_status
+     * in otp_delivery_logs — so unlike a payload-shape check, this never
+     * admits an unauthenticated POST (mirrors the Paystack guard).
+     */
     verifyWebhook(req) {
         const secret = (process.env.REAWAP_WEBHOOK_SECRET || '').trim();
         if (!secret) {
-            // If no webhook secret is configured yet, still verify payload shape
-            return Boolean(req.body && typeof req.body === 'object' && req.body.type);
+            logger.error('[Reawap] Cannot verify webhook: REAWAP_WEBHOOK_SECRET not configured');
+            return false;
         }
         const sigHeader =
             req.headers['x-reawap-signature'] ||
             req.headers['x-webhook-signature'] ||
             req.headers['x-signature'];
-        if (!sigHeader) return false;
+        if (typeof sigHeader !== 'string' || !sigHeader) return false;
 
+        // HMAC over the exact request bytes — req.rawBody is populated by
+        // server.js's express.json verify hook. Decoding the signature as hex
+        // and length-checking the buffers keeps a non-hex forgery of the right
+        // character count from throwing inside timingSafeEqual instead of
+        // being rejected.
         const raw = typeof req.rawBody === 'string' ? req.rawBody : JSON.stringify(req.body || {});
-        const expected = crypto.createHmac('sha256', secret).update(raw).digest('hex');
-        const sig = String(sigHeader).replace(/^sha256=/, '');
-        if (sig.length !== expected.length) return false;
-        return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
+        const expected = crypto.createHmac('sha256', secret).update(raw).digest();
+        const received = Buffer.from(String(sigHeader).replace(/^sha256=/, ''), 'hex');
+        if (received.length !== expected.length) return false;
+        return crypto.timingSafeEqual(expected, received);
     }
 
     normaliseProviderError(err) {

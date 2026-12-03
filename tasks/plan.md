@@ -71,6 +71,7 @@ Scope target: **prod-ready by end of today**, defined in the Final Checkpoint be
 - [ ] CI on `main` green; release run publishes OTA (unchanged) + **signed release APK** + **AAB**
 - [ ] `apksigner`/`jarsigner` assertions prove the release signature in the publish path (a debug-signed artifact cannot ship)
 - [ ] `versionCode` derives from `github.run_number`; no machine-local counter in CI
+- [x] **Signing path proven locally** (2026-12-03): local `app:assembleRelease` (R8, 8.8 MB) signed with the real key — `apksigner verify --print-certs` shows DN `CN=Don Babu, OU=Sparkle…` and signer SHA-256 `75e2cf29…3dab52`, exactly the fingerprint in the signing backup. CI passes the same three values via `ORG_GRADLE_*`, so the CI artifact carries the identical signature.
 - [ ] No secret, keystore, or credential in any commit (`git log -p` review of the release PR)
 - [ ] Device smoke pass (Task 5) + CSS branch merge (Task 6) scheduled for the next phone session; smoke script pre-written so it is plug-and-play
 

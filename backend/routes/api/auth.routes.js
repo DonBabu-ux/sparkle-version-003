@@ -61,7 +61,9 @@ router.post('/switch-account', authController.switchAccount);
 // Email diagnostics (admin/debug only — controller enforces role check)
 router.post('/email-test', authMiddleware, authController.emailDiagnostic);
 
-// Reawap WhatsApp delivery & test webhook (verified via REAWAP_WEBHOOK_SECRET if configured)
+// Reawap WhatsApp delivery & test webhook. Reawap calls this server-to-server
+// with an HMAC-SHA256 signature; verifyWebhook fails closed (401) when
+// REAWAP_WEBHOOK_SECRET or the signature is absent — see otpProviders.test.js.
 router.post('/webhooks/reawap', async (req, res) => {
     try {
         const reawapService = require('../../services/otp/reawap.service');

@@ -32,20 +32,27 @@ test('ReawapService validates config and webhook signatures', () => {
     process.env.REAWAP_SEND_ENDPOINT = '/messages';
     assert.equal(reawap.validateConfiguration().ok, true);
 
-    // Webhook test payload without secret
+    // Webhook test payload with no secret configured must NOT verify: unlike
+    // the old shape-only check, verification fails closed, because an
+    // unauthenticated POST can forge otp_delivery_logs delivery statuses.
     delete process.env.REAWAP_WEBHOOK_SECRET;
     assert.equal(
         reawap.verifyWebhook({
             headers: {},
             body: { id: 'evt_test_1', type: 'webhook.test', data: { message: 'ok' } },
         }),
-        true
+        false
     );
 
     // Webhook with HMAC secret
     process.env.REAWAP_WEBHOOK_SECRET = 'whsec_test_123';
     const raw = JSON.stringify({ id: 'evt_2', type: 'message.delivered' });
     const goodSig = crypto.createHmac('sha256', 'whsec_test_123').update(raw).digest('hex');
+    // Secret configured but no signature header → rejected outright.
+    assert.equal(
+        reawap.verifyWebhook({ headers: {}, rawBody: raw, body: JSON.parse(raw) }),
+        false
+    );
     assert.equal(
         reawap.verifyWebhook({
             headers: { 'x-reawap-signature': `sha256=${goodSig}` },
@@ -57,6 +64,16 @@ test('ReawapService validates config and webhook signatures', () => {
     assert.equal(
         reawap.verifyWebhook({
             headers: { 'x-reawap-signature': 'sha256=' + '0'.repeat(64) },
+            rawBody: raw,
+            body: JSON.parse(raw),
+        }),
+        false
+    );
+    // A non-hex "signature" of the right character count must be rejected,
+    // not throw inside timingSafeEqual.
+    assert.equal(
+        reawap.verifyWebhook({
+            headers: { 'x-reawap-signature': 'z'.repeat(64) },
             rawBody: raw,
             body: JSON.parse(raw),
         }),

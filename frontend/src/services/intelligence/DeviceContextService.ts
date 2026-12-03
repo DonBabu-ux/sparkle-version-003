@@ -125,6 +125,8 @@ class DeviceContextManager {
         ...this.snapshot,
         timestamp: Date.now(),
         networkTransport: transport,
+        effectiveType: typeof conn?.effectiveType === 'string' ? conn.effectiveType : undefined,
+        saveData: Boolean(conn?.saveData),
         isMetered: Boolean(conn?.saveData || transport === 'cellular'),
         networkQuality: !online ? 'offline' : (netState.quality as NetworkQualityClass),
         estimatedBandwidthMbps: downlink,

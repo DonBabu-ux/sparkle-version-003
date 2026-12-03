@@ -20,6 +20,10 @@ export interface DeviceContextSnapshot {
   networkTransport: NetworkTransport;
   isMetered: boolean;
   networkQuality: NetworkQualityClass;
+  /** Network Information API effectiveType ("4g", "3g", ...). Absent where unsupported. */
+  effectiveType?: string;
+  /** Network Information API saveData — the user's data-saver request. Absent where unsupported. */
+  saveData?: boolean;
   estimatedBandwidthMbps: number | null;
   avgLatencyMs: number | null;
   failedRequestsCount: number;
@@ -54,6 +58,12 @@ export type IntelligenceEventCategory =
   | 'usage_summary';
 
 export type SyncPriority = 'health' | 'summary' | 'recent' | 'archive';
+
+export interface IntelligenceIdentity {
+  userIntelligenceId: string;
+  deviceIntelligenceId: string;
+  sessionId: string;
+}
 
 export interface IntelligenceEvent {
   eventId: string;

@@ -134,7 +134,8 @@ router.post('/otp/test-send', requireAdminStepUp, async (req, res) => {
       otpTransactionId: result.otpTransactionId,
     });
   } catch (err) {
-    return res.status(502).json({ error: err.message || 'Test OTP dispatch failed' });
+    logger.error('[AdminRoutes] Test OTP dispatch failed:', err.message);
+    return res.status(502).json({ error: 'Test OTP dispatch failed' });
   }
 });
 

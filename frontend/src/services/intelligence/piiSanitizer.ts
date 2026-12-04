@@ -70,7 +70,7 @@ export function sanitizeMetadata(
     if (FORBIDDEN_KEYS.has(normalized)) continue;
     if (v === null) {
       clean[k.slice(0, 48)] = null;
-    } else if (typeof v === 'boolean' || typeof v === 'number') {
+    } else if (typeof v === 'number' || typeof v === 'boolean') {
       if (typeof v === 'number' && !Number.isFinite(v)) continue;
       clean[k.slice(0, 48)] = v;
     } else if (typeof v === 'string') {

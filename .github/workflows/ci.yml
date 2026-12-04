@@ -102,7 +102,10 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          # 20 is below the tree's floor: jsdom pulls undici 8, which requires
+          # Node >= 22.19 and crashes every jsdom-environment test worker on
+          # 20 (zlib.zstd is undefined). package.json engines say >= 22.
+          node-version: 24
           cache: npm
           cache-dependency-path: |
             package-lock.json

@@ -59,6 +59,12 @@ export type IntelligenceEventCategory =
 
 export type SyncPriority = 'health' | 'summary' | 'recent' | 'archive';
 
+export interface IntelligenceIdentity {
+  userIntelligenceId: string;
+  deviceIntelligenceId: string;
+  sessionId: string;
+}
+
 export interface IntelligenceEvent {
   eventId: string;
   userIntelligenceId: string;

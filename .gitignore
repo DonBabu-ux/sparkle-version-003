@@ -112,6 +112,13 @@ local.properties
 # content, usernames) plus ~82 MB. Read and replace, never commit.
 docs/e2e-screenshots/
 docs/e2e-screenshots/**
+
+# Walkthrough reports: the summary and the per-group files carry QA account
+# names, usernames and logged-in session content, and they are rewritten on
+# every run, so they churn diffs for no lasting value. Regenerate locally.
+docs/e2e-walk-report.md
+docs/walks/
+docs/walks/**
 frontend/android/app/src/main/assets/public/
 scripts/tmp-*.cjs
 **/tmp-*.cjs

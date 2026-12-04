@@ -525,7 +525,7 @@ export default function AdminIntelligenceDashboard() {
               <SicAdminPanels
                 sic={sicData}
                 section={tab}
-                canMutate={canAudit || canInspectIndividual}
+                canMutate={canAudit}
                 onRefresh={loadData}
               />
             )}

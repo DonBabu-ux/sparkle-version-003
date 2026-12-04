@@ -20,6 +20,10 @@ const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
 const PUBLIC_BY_DESIGN = new Set([
     // Paystack calls this server-to-server; signature verified in the handler.
     'api/wallet.routes.js::/webhook/paystack',
+    // Reawap calls this server-to-server; HMAC signature verified in the
+    // handler and it fails closed when REAWAP_WEBHOOK_SECRET or the
+    // signature is absent (covered by tests/otpProviders.test.js).
+    'api/auth.routes.js::/webhooks/reawap',
     // Public key material for the web push subscription.
     'api/notifications.routes.js::/vapid-public-key',
     // Share links must render without a session; privacy gates live in the handler

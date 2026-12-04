@@ -2469,6 +2469,38 @@ const RECOVERED_TABLES = [
             FOREIGN KEY (listing_id) REFERENCES marketplace_listings(listing_id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
     },
+    {
+        name: 'marketplace_search_history',
+        sql: `CREATE TABLE IF NOT EXISTS marketplace_search_history (
+            search_id CHAR(36) PRIMARY KEY,
+            user_id CHAR(36) NOT NULL,
+            search_query VARCHAR(255) NOT NULL,
+            category VARCHAR(50) DEFAULT NULL,
+            campus VARCHAR(100) DEFAULT NULL,
+            min_price DECIMAL(10, 2) DEFAULT NULL,
+            max_price DECIMAL(10, 2) DEFAULT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+            INDEX idx_msh_user_created (user_id, created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
+    },
+    {
+        name: 'marketplace_notifications',
+        sql: `CREATE TABLE IF NOT EXISTS marketplace_notifications (
+            notification_id CHAR(36) NOT NULL,
+            user_id CHAR(36) NOT NULL,
+            type ENUM('new_message','price_drop','similar_item','item_sold','item_viewed') NOT NULL,
+            listing_id CHAR(36) DEFAULT NULL,
+            title VARCHAR(255) NOT NULL,
+            content TEXT NOT NULL,
+            is_read TINYINT(1) DEFAULT 0,
+            read_at TIMESTAMP NULL DEFAULT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (notification_id),
+            FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+            INDEX idx_mn_user (user_id, is_read, created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
+    },
 
     // ---- clubs / campus ----
     {

@@ -97,7 +97,10 @@ function computeCanonicalHash(sections) {
  */
 function generateReferenceNumber() {
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-  const randomSuffix = Math.floor(10000 + Math.random() * 90000);
+  // The reference is the lookup key for the public tracking endpoint, so it
+  // must be unguessable: Math.random is a seeded PRNG and 5 digits is only
+  // 90k combinations (the old shape), which made every inquiry enumerable.
+  const randomSuffix = crypto.randomBytes(4).toString('hex').toUpperCase();
   return `LC-${dateStr}-${randomSuffix}`;
 }
 
@@ -420,5 +423,7 @@ module.exports = {
   trackLegalInquiry,
   getMyLegalInquiries,
   getAdminLegalInquiries,
-  updateAdminLegalInquiry
+  updateAdminLegalInquiry,
+  // Exported for the reference-strength test (tests/legal-reference.test.js).
+  generateReferenceNumber
 };

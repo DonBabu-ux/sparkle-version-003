@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const pool = require('../../config/database');
+const logger = require('../../utils/logger');
 const { authMiddleware } = require('../../middleware/auth.middleware');
 const { adminMiddleware } = require('../../middleware/admin.middleware');
 const { requireAdminSession } = require('../../middleware/adminSession.middleware');
@@ -122,7 +123,8 @@ router.get(
                 predictionAverages: predRows[0] || {},
             });
         } catch (err) {
-            res.status(500).json({ error: 'Failed to load intelligence overview', details: err.message });
+            logger.error('[AdminIntelligence] overview failed:', err.message);
+            res.status(500).json({ error: 'Failed to load intelligence overview' });
         }
     }
 );
@@ -314,7 +316,8 @@ router.get(
                 insights,
             });
         } catch (err) {
-            res.status(500).json({ error: 'Failed to load SIC intelligence summary', details: err.message });
+            logger.error('[AdminIntelligence] SIC summary failed:', err.message);
+            res.status(500).json({ error: 'Failed to load SIC intelligence summary' });
         }
     }
 );
@@ -329,7 +332,8 @@ router.post(
             const result = await insightGenerator.generateInsights({ days });
             res.json({ success: true, ...result });
         } catch (err) {
-            res.status(500).json({ error: err.message });
+            logger.error('[AdminIntelligence] insight generation failed:', err.message);
+            res.status(500).json({ error: 'Failed to generate insights' });
         }
     }
 );

@@ -282,7 +282,7 @@ export default function SellerProfile() {
 
       <div className="max-w-5xl mx-auto px-4">
         {/* Tabs */}
-        <div className="flex gap-2 p-1.5 bg-marketplace-bg rounded-2xl mb-8 w-fit">
+        <div className="flex gap-2 p-1.5 bg-marketplace-bg rounded-2xl mb-8 w-full overflow-x-auto no-scrollbar">
           {[
             { id: 'shop', label: 'Storefront', icon: ShoppingBag },
             { id: 'reviews', label: 'Reviews', icon: Award },

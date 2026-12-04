@@ -5,17 +5,10 @@
         {
             "src": "server.js",
             "use": "@vercel/node",
-            "config": {
-                "includeFiles": [
-                    "views/**",
-                    "public/**",
-                    "models/**",
-                    "controllers/**",
-                    "routes/**",
-                    "config/**",
-                    "utils/**",
-                    "middleware/**"
-                ]
+"config": {
+              "includeFiles": [
+                "backend/**"
+              ]
             }
         }
     ],

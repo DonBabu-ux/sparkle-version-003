@@ -1386,7 +1386,28 @@ async processDepositConfirmation(reference, actor = {}) {
      * Background Engine: Evaluate and execute automated withdrawals for eligible wallets.
      * Idempotent & atomic balance check.
      */
+    /**
+     * The scheduler fires every 15 minutes whether or not the previous run
+     * finished. The per-wallet "already pending" check below is a plain SELECT,
+     * so two overlapping runs can both pass it and withdraw from the same
+     * wallet twice. Single-process guard: one run at a time, ticks that land
+     * during a run are skipped. (Multi-instance deployments would need a DB
+     * lock - the app runs as a single Render service today.)
+     */
     async processAutomatedWithdrawals() {
+        if (this._autoWithdrawInFlight) {
+            logger.info('[AutoWithdrawalEngine] Previous run still in flight - skipping this tick');
+            return { skipped: true, reason: 'in_flight' };
+        }
+        this._autoWithdrawInFlight = true;
+        try {
+            return await this._processAutomatedWithdrawals();
+        } finally {
+            this._autoWithdrawInFlight = false;
+        }
+    }
+
+    async _processAutomatedWithdrawals() {
         try {
             const [configs] = await pool.query(
                 `SELECT c.*, w.available_balance, w.pending_balance

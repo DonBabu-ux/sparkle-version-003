@@ -200,7 +200,12 @@ const MessageBubbleWrapper: React.FC<{
       if (clamped >= SWIPE_THRESHOLD && !hasVibratedRef.current) {
         hasVibratedRef.current = true;
         if (typeof window !== 'undefined' && 'vibrate' in navigator) {
-          try { navigator.vibrate(20); } catch (_) {}
+          try {
+            navigator.vibrate(20);
+          } catch (e) {
+            // Haptics are cosmetic; some WebViews throw on a missing vibrate.
+            logger.warn('Swipe haptic failed:', e);
+          }
         }
       } else if (clamped < SWIPE_THRESHOLD) {
         hasVibratedRef.current = false;
@@ -1698,7 +1703,12 @@ export default function Messages() {
               setActivePrivacy(parsed);
               toggleAndroidSecure(!!parsed?.screenshotProtection);
             }
-          } catch (e) { }
+          } catch (e) {
+            // A corrupt privacy cache falls back to the network fetch below;
+            // log it, because it also means screenshot protection was not
+            // applied until the server answer arrives.
+            logger.warn('Could not read cached chat privacy settings:', e);
+          }
         }
       }).catch(() => { });
 
@@ -1711,7 +1721,12 @@ export default function Messages() {
           SparkleStorage.setPrivacyCache(chatId, enforced).catch(() => { });
           try {
             localStorage.setItem(cacheKey, JSON.stringify(enforced));
-          } catch (e) { }
+          } catch (e) {
+            // The authoritative value is already in state, so the next cold
+            // start just re-fetches — but a full/blocked storage means every
+            // load hits the network, which is worth one line.
+            logger.warn('Could not cache chat privacy settings:', e);
+          }
         })
         .catch(err => {
           logger.error('Failed to load chat privacy settings:', err);
@@ -1791,7 +1806,12 @@ export default function Messages() {
     return () => {
       cancelled = true;
       if (sub && typeof sub.remove === 'function') {
-        try { sub.remove(); } catch (_e) { }
+        try { sub.remove(); } catch (e) {
+          // PrivacyProtection may already have released the listener on its
+          // side (or the plugin is absent on web); the listener object is
+          // garbage after this effect unmounts either way.
+          logger.warn('Could not remove screenshot listener:', e);
+        }
       }
     };
   }, [selectedChat?.chat_id]);
@@ -3586,7 +3606,11 @@ export default function Messages() {
                         const p = JSON.parse(txt);
                         if (p.type === 'location') return p.name || p.address ? `📍 ${p.name || p.address}` : '📍 Location';
                         if (p.type === 'live_location') return '📍 Live Location';
-                      } catch (e) { }
+                      } catch (e) {
+                        // Not a location payload after all: the caller renders
+                        // the raw text, which is the right fallback.
+                        logger.warn('Could not parse structured message content:', e);
+                      }
                     }
                     return txt;
                   }}
@@ -4125,7 +4149,12 @@ export default function Messages() {
                               if (isSelectionMode) return;
                               setActiveMessageMenu({ msg, type: 'longPress' });
                               if (typeof window !== 'undefined' && 'vibrate' in navigator) {
-                                try { navigator.vibrate(50); } catch (e) { }
+                                try {
+                                  navigator.vibrate(50);
+                                } catch (e) {
+                                  // Haptics are cosmetic; some WebViews throw on a missing vibrate.
+                                  logger.warn('Long-press haptic failed:', e);
+                                }
                               }
                             }}
                             onContextMenu={(e) => {
@@ -4144,7 +4173,12 @@ export default function Messages() {
                               if (selectedChat) {
                                 useChatStore.getState().setReplyTarget(selectedChat.chat_id, msg.message_id);
                                 if (typeof window !== 'undefined' && 'vibrate' in navigator) {
-                                  try { navigator.vibrate(20); } catch (_) {}
+try {
+                                  navigator.vibrate(20);
+                                } catch (e) {
+                                  // Haptics are cosmetic; some WebViews throw on a missing vibrate.
+                                  logger.warn('Swipe haptic failed:', e);
+                                }
                                 }
                               }
                             }}
@@ -4368,7 +4402,12 @@ export default function Messages() {
                                             if (Array.isArray(metaObj?.cards)) {
                                               cardsList = metaObj.cards;
                                             }
-                                          } catch { }
+                                          } catch (e) {
+                                            // Structured metadata that will not
+                                            // parse simply has no cards: the
+                                            // bubble still renders its text.
+                                            logger.warn('Could not parse message metadata cards:', e);
+                                          }
                                         }
 
                                         return (
@@ -4760,7 +4799,12 @@ export default function Messages() {
                                       let contactMeta: any = null;
                                       try {
                                         if (msg.metadata) contactMeta = typeof msg.metadata === 'string' ? JSON.parse(msg.metadata) : msg.metadata;
-                                      } catch (e) { }
+                                      } catch (e) {
+                                        // A contact card with unparseable metadata
+                                        // degrades to the plain-text name below,
+                                        // so the message stays usable.
+                                        logger.warn('Could not parse contact card metadata:', e);
+                                      }
 
                                       const contactName = contactMeta?.name || msg.content || 'Contact Card';
                                       const contactPhoneOrHandle = contactMeta?.phone || msg.media_url || msg.mediaUrl || (contactMeta?.username ? `@${contactMeta.username}` : '+1 (555) 019-2834');

@@ -5,6 +5,8 @@ import App from './App';
 import ErrorBoundary from './components/ErrorBoundary';
 import './index.css';
 import OtaService from './services/OtaService';
+import { initCrashReporting } from './services/crashReporting';
+import { analytics } from './services/analytics';
 import { initSafeAreaInsets } from './services/safeAreaInsets';
 import { initKeyboardHeight } from './services/keyboardHeight';
 import { defineCustomElements } from '@ionic/pwa-elements/loader';
@@ -36,16 +38,13 @@ import { logger } from './utils/logger';
   }
 })();
 
-// ── Global last-resort handlers ──────────────────────────────────────────────
+// ── Crash reporting ──────────────────────────────────────────────────────────
 // ErrorBoundary only catches render-phase errors. Unhandled promise rejections
-// (failed fetches in event handlers, socket callbacks, etc.) and async crashes
-// otherwise vanish as invisible white screens. Surface them instead.
-window.addEventListener('error', (event) => {
-  logger.error('Global error:', event.error || event.message);
-});
-window.addEventListener('unhandledrejection', (event) => {
-  logger.error('Unhandled promise rejection:', event.reason);
-});
+// (failed fetches in event handlers, socket callbacks, etc.) and window errors
+// otherwise vanish as invisible white screens. crashReporting installs handlers
+// for both and forwards them to the native SparkleDiagnostics/Crashlytics
+// bridge (services/crashReporting.ts); on web it logs only.
+initCrashReporting();
 
 /** Static visible fallback shown if the React app itself fails to boot. */
 const showBootFailure = (reason: unknown) => {
@@ -77,6 +76,9 @@ import { ServerFailoverManager } from './services/ServerFailoverManager';
 (async () => {
   try {
     logger.log('APP STARTED');
+    // Funnel start: one event per boot is the denominator everything else
+    // (login, session_connected, deposit) is measured against.
+    analytics.track('app_started');
     // Initialize active server failover manager early before React mounts
     ServerFailoverManager.init();
     

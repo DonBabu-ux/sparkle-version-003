@@ -42,10 +42,14 @@ when a gate item fails.
   dependency tree": **stale for native**. `firebase-crashlytics` is declared in
   `android/app/build.gradle:139` and auto-initialises from
   `android/app/google-services.json`, and `SparkleDiagnosticsPlugin.java`
-  exposes a JS bridge (`recordNonFatal`, `log`, `setUserId`). What remains true:
-  **no JS call site exists** — nothing in `frontend/src` invokes
-  `SparkleDiagnostics`, so SPA crashes still reach nobody — and there is no
-  analytics dependency at all.
+exposes a JS bridge (`recordNonFatal`, `log`, `setUserId`). Corrected
+  2026-12-05 (second pass): the JS layer now calls it —
+  `frontend/src/services/crashReporting.ts` is the typed wrapper, `main.tsx`
+  installs the `window.error`/`unhandledrejection` handlers through it and
+  `components/ErrorBoundary.tsx` forwards render-phase crashes. What remains
+  true: **there is no analytics dependency at all**; `services/analytics.ts` is
+  a local-only event bus, so retention and post-launch regressions still cannot
+  be measured until a vendor (or a server endpoint) is chosen.
 - `version.pro`: the file is `android/version.properties` (not `version.pro`),
   it is machine-local and git-ignored (`android/.gitignore:105`), and CI
   overrides it with `-PVERSION_CODE=${{ github.run_number }}`
@@ -70,22 +74,30 @@ when a gate item fails.
   `mediaGallery` test errors) were fixed by `70152d18` on 2026-11-25, before the
   checklist's "failing" measurement was taken. Do not re-report this as red
   without re-running it.
-- `[~]` Frontend lints — `npx eslint .` exits 0 on **0 errors**, but **1057
-  warnings**. Verified 2026-12-05, exactly 1057. Breakdown: `no-explicit-any`
-  684, `no-unused-vars` 167, `no-empty` **77**, `react-hooks/exhaustive-deps` 63,
-  `react-refresh/only-export-components` 25, `no-require-imports` 18,
-  `prefer-const` 11. The `no-empty` family is not cosmetic: 77 empty
-  `catch (e) {}` blocks silently swallow errors across `chatStore`,
-  `uploadStore`, `socketService`, `PermissionService`, `ServerFailoverManager`.
-  Swallowed errors in production = failures you never hear about.
-- `[x]` Frontend tests — `npx vitest run`: **1094 passed / 121 files**
-  (verified 2026-12-05). The 2026-12-03 note ("1054/1054 earlier, the
+- `[~]` Frontend lints — `npx eslint .` exits 0 on **0 errors**, but **1010
+  warnings**. Verified 2026-12-05 (second pass), down from exactly 1057.
+  Breakdown: `no-explicit-any` 684, `no-unused-vars` 144, `no-empty` **53**,
+  `react-hooks/exhaustive-deps` 63, `react-refresh/only-export-components` 25,
+  `no-require-imports` 18, `prefer-const` 11, `no-constant-binary-expression` 5.
+  The `no-empty` family is not cosmetic: the 24 empty `catch (e) {}` blocks in
+  `Messages.tsx`, `uploadStore.ts`, `chatStore.ts` and `CallProvider.tsx` —
+  the ones on the failing path of a local delete tombstone, a call-history
+  read or a video upgrade — were given handlers on 2026-12-05; 53 remain
+  across `PermissionService`, `socketService`, `ServerFailoverManager` and
+  others. Swallowed errors in production = failures you never hear about.
+- `[x]` Frontend tests — `npx vitest run`: **1105 passed / 123 files**
+  (verified 2026-12-05, after the crash-reporting and analytics work).
+  The 2026-12-03 note ("1054/1054 earlier, the
   `mediaGallery` test no longer typechecks so it cannot be passing") is stale:
   the suite typechecks and passes, and is now larger than the earlier count.
 - `[x]` Backend tests — `npm test`: **718/718 pass, 152 suites, 0 fail**
   (verified 2026-12-05, full scope). The 2026-12-03 note ("16/16 marketplace,
   not re-run after merge") is stale. CI runs the no-database subset
-  (`BACKEND_TEST_SCOPE=pure npm test`, as in `ci.yml`).
+  (`BACKEND_TEST_SCOPE=pure npm test`, as in `ci.yml`) = 362 passed.
+  Full scope on a loaded machine is flaky: the slow DB suites
+  (`accountLifecycle`, `dataCentreAndRecovery`, `dbErrorHandlingValidation`)
+  time out under concurrency and each passes when run alone; the same flake
+  reproduces on a clean checkout, so it is environmental, not a regression.
 - `[x]` Debug APK builds — `npm run build:apk`. Artifact on disk:
   `android/app/build/outputs/apk/debug/sparkle-1.0.6.apk`, **16.90 MB**,
   debug-signed (`apksigner verify --print-certs` → `CN=Android Debug`,
@@ -252,23 +264,28 @@ when a gate item fails.
 
 ## 7. Security
 
-- `[!]` **Crash reporting: native exists, JS does not use it; analytics:
-  nothing.** Corrected 2026-12-05 — the old claim ("nothing in the dependency
-  tree") is half stale:
+- `[!]` **Crash reporting: wired end to end; analytics: still nothing.**
+  Corrected 2026-12-05 (second pass) - the old claim ("nothing in the
+  dependency tree") is half stale:
   - PRESENT: `firebase-crashlytics` in `android/app/build.gradle:139`
     (auto-initialises from `android/app/google-services.json`), plus
     `SparkleDiagnosticsPlugin.java` exposing `recordNonFatal`, `log`, `setUserId`
     to the JS layer.
-  - MISSING: **no JS call site** — `git grep -i diagnostics frontend/src` finds
-    only the unrelated `AudioDiagnostics` page; nothing routes
-    `window.error`/`unhandledrejection` (`frontend/src/main.tsx:43-46` installs
-    handlers) into `SparkleDiagnostics.recordNonFatal`. A thrown promise in the
-    SPA — the most common crash class in a WebView shell — still reaches nobody.
+  - PRESENT (since 2026-12-05): **JS call sites** -
+    `frontend/src/services/crashReporting.ts` is the typed bridge wrapper,
+    `main.tsx` routes `window.error`/`unhandledrejection` through
+    `initCrashReporting()`, and `components/ErrorBoundary.tsx` forwards
+    render-phase crashes in `componentDidCatch`, so the most common WebView
+    crash class now reaches Crashlytics. Covered by
+    `frontend/src/services/__tests__/crashReporting.test.ts`; the gate item
+    "Crash reporting wired into the JS layer" passes.
   - MISSING: analytics of any kind (no dependency in root or frontend
     `package.json`). You cannot measure retention or spot a post-launch
-    regression.
-  So: wire the bridge (a few lines in `main.tsx`/`GlobalEffects.tsx`) and decide
-  on analytics. Until then you are still shipping **part-blind**.
+    regression. `frontend/src/services/analytics.ts` is a local-only event bus
+    (in-memory + localStorage queue, `track()`, funnel events on login, socket
+    connect, deposit/withdraw and client errors), so the instrumentation exists
+    but nothing is collected. Choose a vendor or add a server endpoint to close
+    it; until then you are still shipping **part-blind**.
 - `[x]` `usesCleartextTraffic` is enabled in `AndroidManifest.xml` — **it is
   not**: the manifest sets `false` with `tools:replace` and no network security
   config exists (verified 2026-12-05). Nothing to confirm; claim retired.

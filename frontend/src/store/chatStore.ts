@@ -2,6 +2,7 @@
 import { create } from 'zustand';
 import { devtools, persist } from 'zustand/middleware';
 import { useUserStore } from './userStore';
+import { logger } from '../utils/logger';
 
 
 export const getStatusRank = (status?: string | null): number => {
@@ -325,10 +326,15 @@ export const useChatStore = create<ChatState>()(
             }
             if (type === 'location') {
               if (msg.content && msg.content.startsWith('{')) {
-                try {
+try {
                   const p = JSON.parse(msg.content);
-                  if (p.name || p.address) return `📍 ${p.name || p.address}`;
-                } catch (e) {}
+                  if (p.name || p.address) return `?? ${p.name || p.address}`;
+                } catch (e) {
+                  // Malformed location payload: the inbox preview falls back to
+                  // the generic location label, so it is cosmetic — but a
+                  // server that keeps writing bad JSON is worth one line.
+                  logger.warn('Could not parse location message payload:', e);
+                }
               }
               return '📍 Location';
             }
@@ -561,7 +567,11 @@ export const useChatStore = create<ChatState>()(
           try {
             const raw = localStorage.getItem('sparkle_deleted_msg_ids');
             if (raw) deletedSet = new Set(JSON.parse(raw));
-          } catch (e) {}
+          } catch (e) {
+            // An unreadable tombstone set means deleted messages can reappear
+            // in a refetched history; log it rather than pretend it is empty.
+            logger.warn('Could not read sparkle_deleted_msg_ids:', e);
+          }
           // Expired (disappearing) messages are persisted to their own set for
           // the same reason as deleted ones: without re-applying it here, a
           // refetched history resurrects messages the timer already removed.
@@ -811,7 +821,12 @@ export const useChatStore = create<ChatState>()(
               setIds.push(msgId);
               localStorage.setItem('sparkle_deleted_msg_ids', JSON.stringify(setIds));
             }
-          } catch (e) {}
+          } catch (e) {
+            // The message is removed from view below, but without the local
+            // tombstone a refetch (or a reload) brings it back — a failed
+            // delete that looks successful. Loud on purpose.
+            logger.error('Failed to persist local delete tombstone:', msgId, e);
+          }
 
           set((state) => {
             const currentMsgs = state.messagesByConversation[chatId] || [];
@@ -839,7 +854,11 @@ export const useChatStore = create<ChatState>()(
             if (changed) {
               localStorage.setItem('sparkle_deleted_msg_ids', JSON.stringify(setIds));
             }
-          } catch (e) {}
+          } catch (e) {
+            // Bulk delete without a persisted tombstone resurrects every
+            // selected message on the next fetch.
+            logger.error('Failed to persist local delete tombstones:', msgIds, e);
+          }
 
           const idSet = new Set(msgIds);
           set((state) => {
@@ -1071,7 +1090,12 @@ export const useChatStore = create<ChatState>()(
             if (changed) {
               localStorage.setItem('sparkle_expired_msg_ids', JSON.stringify(setIds));
             }
-          } catch (e) {}
+          } catch (e) {
+            // An unpersisted expiry set means disappearing messages come back
+            // on the next history fetch — the timer is not the only thing that
+            // removes them, so losing it is user-visible.
+            logger.error('Failed to persist expired message ids:', messageIds, e);
+          }
 
           set((state) => {
             const currentMsgs = state.messagesByConversation[chatId] || [];

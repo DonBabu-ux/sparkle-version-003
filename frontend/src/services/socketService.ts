@@ -8,6 +8,7 @@ import { decodeTokenPayload } from '../utils/tokenUtils';
 import { EnvironmentService } from './EnvironmentService';
 import { ServerFailoverManager } from './ServerFailoverManager';
 import { logger } from '../utils/logger';
+import { analytics } from './analytics';
 
 let _socket: Socket | null = null;
 const _sockets = new Map<string, Socket>();
@@ -100,9 +101,17 @@ export const createSocket = (userId: string, _token: string, namespace = ''): So
     };
     void prepConnect();
 
-    s.on('connect', () => {
+s.on('connect', () => {
+      const attempts = consecutiveConnectErrors;
       consecutiveConnectErrors = 0;
-      logger.log(`🔗 Socket connected for user ${userId} in namespace ${namespace || '/'} at ${EnvironmentService.getSocketUrl()}`);
+      logger.log(`?? Socket connected for user ${userId} in namespace ${namespace || '/'} at ${EnvironmentService.getSocketUrl()}`);
+      // Funnel: "the session actually reached the server" is the moment a
+      // cold-start or a failover is visible in; every login that never gets
+      // here is a silent churn.
+      analytics.track('session_connected', {
+        namespace: namespace || '/',
+        reconnects: attempts,
+      });
     });
     s.on('disconnect', (reason) => {
       logger.warn(`⚡ Socket disconnected from namespace ${namespace || '/'}:`, reason);

@@ -22,7 +22,8 @@
     "build:apk": "npm run build:apk --prefix frontend && npx cap sync android && cd android && gradlew.bat app:assembleDebug --console=plain",
     "build:apk:release": "npm run build:apk --prefix frontend && npx cap sync android && cd android && gradlew.bat app:assembleRelease --console=plain",
     "release:full": "npm run release:ota && npm run build:apk",
-    "test": "node scripts/run-backend-tests.cjs"
+    "test": "node scripts/run-backend-tests.cjs",
+    "check:prod": "node scripts/production-check.cjs"
   },
   "keywords": [],
   "author": "",

@@ -122,10 +122,9 @@ jobs:
         working-directory: frontend
         run: npm run lint
 
-      # tsc still reports errors inherited from before this gate existed, so it
-      # would fail on a clean checkout. The baseline gate allows any number of
-      # fixes and blocks every newly introduced error, which is the part that
-      # keeps the type surface from getting worse.
+      # The tree typechecks clean (70152d18), but this gate keeps the baseline
+      # script so a checkout that regresses is still caught here. The strict
+      # `tsc --noEmit` gate is the prod-check job below.
       - name: Type check (no new errors)
         working-directory: frontend
         run: npm run typecheck:gate
@@ -138,6 +137,56 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+  # Every verifiable line of docs/PRODUCTION_CHECKLIST.md, as one job. The
+  # build/test assertions are hard gates and a red item fails this job; the
+  # release-only assertions (signing, AAB, device proof) cannot be proven on a
+  # runner that has neither the keystore nor a phone, so release-readiness
+  # reports them as a separate status instead of blocking here.
+  prod-check:
+    name: Production checklist (gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # 24 matches the frontend job: jsdom needs >= 22.19 (see above).
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+
+      - name: Install root deps
+        run: npm ci --no-audit --no-fund
+
+      - name: Install frontend deps
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      # Exits non-zero when a gate item fails: typecheck, lint, tests, both
+      # builds, the bundle secret/PWA assertions and the Android
+      # cleartext/versionCode wiring. BACKEND_TEST_SCOPE=pure keeps the
+      # database-backed suites out, as in the backend job.
+      - name: Run the production checklist gate
+        run: npm run check:prod
+
+  # The same checklist in readiness-only mode: only the release-readiness items
+  # run, no builds, so this job is cheap and always green. It is the standing
+  # answer to "what still stands between this commit and a Play upload" —
+  # Play App Signing enrolment, the device smoke test, the DB instability, the
+  # JS-to-Crashlytics wiring gap and the missing analytics.
+  release-readiness:
+    name: Release readiness (reported)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Production checklist — release readiness report
+        run: npm run check:prod -- --readiness-only
+
   # Single blocking result for branch protection: require this check on main.
   # Depending on backend-integration is safe because that job always completes
   # (only its test step is skipped when no database is configured), so it can
@@ -145,6 +194,6 @@ jobs:
   ci-gate:
     name: CI gate
     runs-on: ubuntu-latest
-    needs: [backend, backend-integration, frontend]
+    needs: [backend, backend-integration, frontend, prod-check]
     steps:
-      - run: echo "Backend and frontend gates passed."
+      - run: echo "Backend, frontend and production-checklist gates passed."

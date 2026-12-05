@@ -1,5 +1,5 @@
 require('dotenv').config();
-const db = require('../config/database');
+const db = require('../backend/config/database');
 
 async function queryWithRetry(sql, params = [], retries = 3) {
     for (let i = 0; i < retries; i++) {

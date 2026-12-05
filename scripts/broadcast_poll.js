@@ -1,7 +1,7 @@
 require('dotenv').config();
-const { safeQuery } = require('../config/database');
-const SystemMessageService = require('../services/systemMessage.service');
-const logger = require('../utils/logger');
+const { safeQuery } = require('../backend/config/database');
+const SystemMessageService = require('../backend/services/systemMessage.service');
+const logger = require('../backend/utils/logger');
 const crypto = require('crypto');
 
 async function broadcastPoll() {

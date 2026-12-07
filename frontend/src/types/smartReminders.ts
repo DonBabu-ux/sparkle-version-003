@@ -20,11 +20,30 @@ export interface QuietHoursConfig {
   end: string;   // "08:00"
 }
 
+export type SeasonalLanguage = 'en' | 'sw';
+export type SeasonalMediaMode = 'rich_images' | 'text_only';
+
+export interface SeasonalCelebrationSettings {
+  enabled: boolean;
+  christmas: boolean;
+  newYear: boolean;
+  kenyanNational: boolean;
+  culturalMoments: boolean;
+  religiousCelebrations: boolean;
+  internationalCelebrations: boolean;
+  allowMidnight: boolean;
+  language: SeasonalLanguage;
+  mediaMode: SeasonalMediaMode;
+  lockScreenMedia: boolean;
+  region: string;
+}
+
 export interface SmartReminderSettings {
   enabled: boolean;
   frequency: ReminderFrequency; // low = 1/day, balanced = 2/day, active = 3/day
   quietHours: QuietHoursConfig;
   categories: Record<ReminderCategory, boolean>;
+  seasonal?: SeasonalCelebrationSettings;
 }
 
 export interface ReminderTemplate {

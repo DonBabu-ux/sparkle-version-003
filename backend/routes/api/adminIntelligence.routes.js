@@ -421,4 +421,49 @@ router.post(
     }
 );
 
+router.get(
+    '/sic/campaigns',
+    requireAnalyticsRole(['super_admin', 'analytics_admin', 'restricted_analytics_viewer']),
+    async (req, res) => {
+        try {
+            const seasonal = require('../../services/sic/SeasonalCampaignService');
+            const campaigns = await seasonal.listAllAdminCampaigns();
+            res.json({ success: true, campaigns });
+        } catch (err) {
+            res.status(500).json({ error: err.message });
+        }
+    }
+);
+
+router.post(
+    '/sic/campaigns',
+    requireAnalyticsRole(['super_admin', 'analytics_admin']),
+    requireAdminStepUp,
+    async (req, res) => {
+        try {
+            const actorId = req.user.userId || req.user.user_id;
+            const seasonal = require('../../services/sic/SeasonalCampaignService');
+            const out = await seasonal.upsertCampaign(req.body || {}, actorId);
+            res.status(201).json({ success: true, ...out });
+        } catch (err) {
+            res.status(err.status || 500).json({ error: err.message });
+        }
+    }
+);
+
+router.patch(
+    '/sic/campaigns/:campaignId/status',
+    requireAnalyticsRole(['super_admin', 'analytics_admin']),
+    requireAdminStepUp,
+    async (req, res) => {
+        try {
+            const seasonal = require('../../services/sic/SeasonalCampaignService');
+            const out = await seasonal.updateCampaignStatus(req.params.campaignId, req.body?.status);
+            res.json({ success: true, ...out });
+        } catch (err) {
+            res.status(err.status || 500).json({ error: err.message });
+        }
+    }
+);
+
 module.exports = router;

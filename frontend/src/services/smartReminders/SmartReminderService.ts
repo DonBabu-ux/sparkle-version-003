@@ -14,6 +14,8 @@ import { logger } from '../../utils/logger';
 import { REMINDER_TEMPLATES } from './templates';
 import { notificationIntelligenceEngine } from '../intelligence/NotificationIntelligenceEngine';
 import { interactionTracker } from '../intelligence/InteractionTracker';
+import { localMomentsScheduler } from './LocalMomentsScheduler';
+import { seasonalMomentsEngine, DEFAULT_SEASONAL_SETTINGS } from './SeasonalMomentsEngine';
 import type {
   ReminderCategory,
   ReminderFrequency,
@@ -75,6 +77,7 @@ export const DEFAULT_SETTINGS: SmartReminderSettings = {
     unfinished_activity: true,
     milestones: true,
   },
+  seasonal: DEFAULT_SEASONAL_SETTINGS,
 };
 
 class SmartReminderService {
@@ -198,6 +201,11 @@ class SmartReminderService {
         ...this.settings.quietHours,
         ...(newSettings.quietHours || {}),
       },
+      seasonal: {
+        ...DEFAULT_SEASONAL_SETTINGS,
+        ...(this.settings.seasonal || {}),
+        ...(newSettings.seasonal || {}),
+      },
     };
     this.persistData();
 
@@ -222,6 +230,7 @@ class SmartReminderService {
 
     logger.log('[SmartReminders] App foregrounded — cancelling inactivity reminders');
     await this.cancelReminder(ID_INACTIVITY_REMINDER);
+    await localMomentsScheduler.reconcileFeedback().catch(() => {});
 
     await this.reconcileState();
   }
@@ -233,6 +242,8 @@ class SmartReminderService {
   public async onAppBackground(): Promise<void> {
     if (!this.settings.enabled) return;
     this.refreshDailyCounter();
+    await localMomentsScheduler.scheduleNextRichMoment(this.settings).catch(() => false);
+    await seasonalMomentsEngine.scheduleUpcomingCelebrations(this.settings).catch(() => 0);
 
     logger.log('[SmartReminders] App backgrounded — running schedule cycle');
     await this.runScheduleCycle();
@@ -649,6 +660,8 @@ class SmartReminderService {
         logger.warn('[SmartReminders] cancelAllSmartReminders failed:', err);
       }
     }
+    await localMomentsScheduler.cancelAll().catch(() => {});
+    await seasonalMomentsEngine.cancelAll().catch(() => {});
     this.scheduledRecords.clear();
     this.persistData();
     logger.log('[SmartReminders] All smart reminders cleared.');

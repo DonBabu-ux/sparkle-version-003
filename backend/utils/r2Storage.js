@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const path = require('path');
 const sharp = require('sharp');
 const storageManager = require('../services/storage/StorageManager');
+const { StorageManager } = storageManager;
 const logger = require('./logger');
 
 const COMPRESSIBLE_MIME = /^image\/(jpeg|jpg|png|webp|gif|avif|tiff)$/i;

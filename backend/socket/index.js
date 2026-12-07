@@ -1234,6 +1234,13 @@ socket.on('get-rooms', () => {
                     if (!permissions.canForward) {
                         continue;
                     }
+                    const chatRestrictionService = require('../services/ChatRestrictionService');
+                    if (await chatRestrictionService.isContentProtected(sourceChatId)) {
+                        if (typeof callback === 'function') {
+                            callback({ success: false, code: 'CONTENT_PROTECTED', error: 'Content Protection is enabled on this conversation.' });
+                        }
+                        return;
+                    }
 
                     // Root lineage and authoritative forward count
                     const rootMessageId = originalMsg.forward_lineage_id || originalMsg.source_message_id || originalMsg.message_id;
@@ -1245,6 +1252,23 @@ socket.on('get-rooms', () => {
                     const forwardCount = fcRows[0]?.forward_count || 1;
 
                     for (const targetChatId of targetChatIds) {
+                        const destPerm = await chatRestrictionService.validateMessagePermission({
+                            conversationId: targetChatId,
+                            senderId: socket.userId,
+                        });
+                        if (!destPerm.allowed) {
+                            if (typeof callback === 'function') {
+                                callback({
+                                    success: false,
+                                    code: 'MESSAGING_RESTRICTED',
+                                    chatId: targetChatId,
+                                    expiresAt: destPerm.expiresAt,
+                                    remainingSeconds: destPerm.remainingSeconds,
+                                    error: 'Messaging is temporarily restricted in the destination conversation.',
+                                });
+                            }
+                            return;
+                        }
                         const [pc] = await pool.query('SELECT participant1_id, participant2_id FROM personal_chats WHERE chat_id = ?', [targetChatId]);
 
                         let recipientId = null;

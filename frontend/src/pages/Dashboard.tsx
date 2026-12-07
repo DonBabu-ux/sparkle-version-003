@@ -392,33 +392,6 @@ const posts = orderedPostIds.map(id => postsById[id]);
                   );
                 })()}
 
-                {/* Dev Quick-Access: Story Viewer 2.0 Preview */}
-                <div
-                  onClick={() => navigate('/story-preview')}
-                  className="flex-shrink-0 w-[128px] h-[260px] bg-zinc-950 rounded-xl shadow-lg cursor-pointer group relative overflow-hidden transition-all hover:brightness-105 active:scale-[0.98] border-2 border-[#10B981]"
-                >
-                  <img
-                    src="https://picsum.photos/seed/sparkle1/300/500"
-                    className="w-full h-full object-cover opacity-80 group-hover:scale-105 transition-transform duration-700"
-                    alt="Story 2.0 Preview"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-black/40" />
-                  <div className="absolute top-2.5 left-2.5 w-8 h-8 rounded-full p-0.5 bg-[#10B981]">
-                    <img
-                      src="https://i.pravatar.cc/150?img=47"
-                      className="w-full h-full rounded-full object-cover border border-black"
-                      alt=""
-                    />
-                  </div>
-                  <div className="absolute top-2.5 right-2 bg-[#FF1493] text-white text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full">
-                    Demo
-                  </div>
-                  <div className="absolute bottom-3 left-2.5 right-2.5">
-                    <p className="text-[11px] font-bold text-white leading-tight">Story 2.0 Preview</p>
-                    <p className="text-[9px] text-emerald-300 mt-0.5">Tap to inspect</p>
-                  </div>
-                </div>
-
                 {/* Active LIVE Broadcast Cards in Feed Strip */}
                 {activeStreams.map(stream => (
                   <div

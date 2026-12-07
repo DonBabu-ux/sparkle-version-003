@@ -45,6 +45,15 @@ function start() {
     });
 
     logger.info('[IntelligenceDecryptWorker] Cron decrypt worker scheduled (every 3 minutes) + SIC insight sweep (every 6 hours)');
+
+    // Durable Chat Restriction expiry reconciliation every 30s
+    const restrictionSweep = setInterval(() => {
+        require('../services/ChatRestrictionService')
+            .reconcileExpiredRestrictions()
+            .catch(() => {});
+    }, 30 * 1000);
+    restrictionSweep.unref?.();
+
     return scheduledTask;
 }
 

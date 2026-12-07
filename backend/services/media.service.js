@@ -53,7 +53,7 @@ class MediaService {
         let localTemplatePath = null;
 
         // If Cloudinary legacy thumbnail generation was requested
-        if (secureUrl && !finalThumbnailUrl && cloudinaryPublicId && !cloudinaryPublicId.startsWith('url_import_') && category !== 'message') {
+        if (storageProvider === 'cloudinary' && secureUrl && !finalThumbnailUrl && cloudinaryPublicId && !cloudinaryPublicId.startsWith('url_import_') && category !== 'message') {
             try {
                 const isVideo = secureUrl.match(/\.(mp4|webm|mov|avi)$/i);
                 let thumbUrl = cloudinary.url(cloudinaryPublicId, {

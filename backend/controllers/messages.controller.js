@@ -367,11 +367,13 @@ class MessageController {
                     error: 'Messaging is blocked in this conversation'
                 });
             }
-            if (error.code === 'MESSAGE_PERMISSION_DENIED') {
+            if (error.code === 'MESSAGE_PERMISSION_DENIED' || error.code === 'MESSAGING_RESTRICTED') {
                 return res.status(403).json({
                     status: 'error',
-                    code: 'MESSAGE_PERMISSION_DENIED',
-                    error: error.message
+                    code: error.code,
+                    error: error.message,
+                    expiresAt: error.expiresAt || null,
+                    remainingSeconds: error.remainingSeconds || null,
                 });
             }
             if (error.code === 'INVALID_MEDIA_URL') {
@@ -1027,6 +1029,33 @@ class MessageController {
                         permission: 'forward',
                         error: 'Forwarding is disabled by message owner privacy settings'
                     });
+                }
+
+                // Content Protection precedence + destination Timed Restriction check
+                const chatRestrictionService = require('../services/ChatRestrictionService');
+                if (await chatRestrictionService.isContentProtected(sourceChatId)) {
+                    return res.status(403).json({
+                        status: 'error',
+                        code: 'CONTENT_PROTECTED',
+                        permission: 'forward',
+                        error: 'Content Protection is enabled on this conversation. Forwarding and exporting are disabled.'
+                    });
+                }
+                for (const tChatId of targetChatIds) {
+                    const destPerm = await chatRestrictionService.validateMessagePermission({
+                        conversationId: tChatId,
+                        senderId: viewerUserId,
+                    });
+                    if (!destPerm.allowed) {
+                        return res.status(403).json({
+                            status: 'error',
+                            code: 'MESSAGING_RESTRICTED',
+                            chatId: tChatId,
+                            expiresAt: destPerm.expiresAt,
+                            remainingSeconds: destPerm.remainingSeconds,
+                            error: 'Messaging is temporarily restricted in the destination conversation.'
+                        });
+                    }
                 }
 
                 // Reference-based forwarding: identify root lineage

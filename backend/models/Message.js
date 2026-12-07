@@ -112,6 +112,23 @@ class Message {
 
         const activeChatId = personalChatId || groupChatId;
 
+        // Timed Messaging Restriction check (server-authoritative across REST & Socket.IO)
+        if (personalChatId && senderId) {
+            const chatRestrictionService = require('../services/ChatRestrictionService');
+            const perm = await chatRestrictionService.validateMessagePermission({
+                conversationId: personalChatId,
+                senderId,
+            });
+            if (!perm.allowed) {
+                const restErr = new Error('Messaging is temporarily restricted in this conversation');
+                restErr.code = 'MESSAGING_RESTRICTED';
+                restErr.statusCode = 403;
+                restErr.expiresAt = perm.expiresAt;
+                restErr.remainingSeconds = perm.remainingSeconds;
+                throw restErr;
+            }
+        }
+
         // Block & System Check Enforcement
         if (recipientId) {
             const { isSystemAccountId } = require('../helpers/systemAccount.helper');

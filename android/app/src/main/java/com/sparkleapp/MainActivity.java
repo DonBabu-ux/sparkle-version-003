@@ -7,6 +7,7 @@ import android.view.Window;
 
 import androidx.annotation.NonNull;
 import androidx.core.app.ActivityCompat;
+import androidx.core.splashscreen.SplashScreen;
 import androidx.core.view.WindowCompat;
 
 import com.getcapacitor.BridgeActivity;
@@ -17,6 +18,7 @@ import com.sparkleapp.plugins.PrivacyProtectionPlugin;
 import com.sparkleapp.plugins.SparkleCallPlugin;
 import com.sparkleapp.plugins.SparkleInsetsPlugin;
 import com.sparkleapp.plugins.SparkleIntelligencePlugin;
+import com.sparkleapp.plugins.SparkleLocalMomentsPlugin;
 
 public class MainActivity extends BridgeActivity {
 
@@ -25,6 +27,10 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // Hand the launch theme over to the real (AppCompat) theme before
+        // super.onCreate(): the launcher theme is the androidx splash theme and
+        // AppCompat cannot build its window under it.
+        SplashScreen.installSplashScreen(this);
         registerPlugin(PrivacyProtectionPlugin.class);
         registerPlugin(SparkleInsetsPlugin.class);
         registerPlugin(MediaStoreSaver.class);
@@ -38,6 +44,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SparkleCallPlugin.class);
         // Local-first encrypted user intelligence, Keystore storage & WorkManager sync
         registerPlugin(SparkleIntelligencePlugin.class);
+        // Offline-ready rich BigPictureStyle Local Moments & feedback receiver
+        registerPlugin(SparkleLocalMomentsPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Install SparkleWebChromeClient to guarantee WebRTC camera and microphone

@@ -166,4 +166,16 @@ router.post('/sic/message-meta-predict', async (req, res) => {
     }
 });
 
+router.get('/sic/seasonal-campaigns', async (req, res) => {
+    try {
+        const seasonal = require('../../services/sic/SeasonalCampaignService');
+        const region = String(req.query.region || 'KE').toUpperCase();
+        const language = String(req.query.lang || 'en').toLowerCase();
+        const campaigns = await seasonal.listActiveCampaigns({ region, language });
+        res.json({ success: true, campaigns });
+    } catch {
+        res.json({ success: true, campaigns: [] });
+    }
+});
+
 module.exports = router;

@@ -16,8 +16,20 @@
     </style>
 
 
+    <!-- Launch theme for MainActivity.
+         It is the androidx splash theme, so it MUST be handed over to the real
+         theme by SplashScreen.installSplashScreen() in onCreate (before
+         super.onCreate()). The handover target is an AppCompat theme:
+         Capacitor's BridgeActivity extends AppCompatActivity, and AppCompat
+         cannot set up its window under a non-AppCompat theme - the process
+         died right after the splash screen with
+         "Resources$NotFoundException" from AppCompatDelegateImpl.attachToWindow.
+         Keeping postSplashScreenTheme on an AppCompat descendant is what makes
+         the cold start survive. -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
         <item name="android:background">@drawable/splash</item>
+        <item name="android:windowBackground">@drawable/splash</item>
     </style>
 
     <!-- Lock-screen incoming-call surface. Framework theme on purpose: this

@@ -16,16 +16,16 @@ const logger = require('../../utils/logger');
 
 // ─── Feature → Provider Routing Map ───────────────────────────────────────────
 const FEATURE_ROUTING_MAP = {
-    // Cloudinary features — Stories and Messaging only
-    story:              'cloudinary',
-    story_image:        'cloudinary',
-    story_video:        'cloudinary',
-    message:            'cloudinary',
-    message_image:      'cloudinary',
-    message_video:      'cloudinary',
-    message_audio:      'cloudinary',
-    voice:              'cloudinary',
-    message_attachment: 'cloudinary',
+    // R2 features — unified primary storage (Cloudinary account disabled)
+    story:              'r2',
+    story_image:        'r2',
+    story_video:        'r2',
+    message:            'r2',
+    message_image:      'r2',
+    message_video:      'r2',
+    message_audio:      'r2',
+    voice:              'r2',
+    message_attachment: 'r2',
 
     // R2 features — Social/permanent media including Moments and Reels
     moment:             'r2',

@@ -18,7 +18,13 @@ import {
 import { SettingCardGroup } from '../components/settings/SettingCardGroup';
 import { SettingRow } from '../components/settings/SettingRow';
 import { smartReminderService } from '../services/smartReminders/SmartReminderService';
-import type { ReminderCategory, ReminderFrequency, SmartReminderSettings } from '../types/smartReminders';
+import { DEFAULT_SEASONAL_SETTINGS } from '../services/smartReminders/SeasonalMomentsEngine';
+import type {
+  ReminderCategory,
+  ReminderFrequency,
+  SeasonalCelebrationSettings,
+  SmartReminderSettings,
+} from '../types/smartReminders';
 import { showSuccess, showInfo } from '../utils/toast';
 import { Capacitor } from '@capacitor/core';
 
@@ -264,6 +270,133 @@ export default function SmartRemindersSettings() {
               }
             />
           ))}
+        </SettingCardGroup>
+
+        {/* Seasonal & Celebrations */}
+        <SettingCardGroup title="Seasonal & Celebrations">
+          {(() => {
+            const seasonal: SeasonalCelebrationSettings = {
+              ...DEFAULT_SEASONAL_SETTINGS,
+              ...(settings.seasonal || {}),
+            };
+            const updateSeasonal = (patch: Partial<SeasonalCelebrationSettings>) =>
+              applyUpdate({ seasonal: { ...seasonal, ...patch } });
+
+            return (
+              <>
+                <SettingRow
+                  icon={Sparkles}
+                  title="Enable Seasonal & Cultural Moments"
+                  description="Celebrate Kenyan national holidays, seasonal events, and milestones"
+                  rightElement="toggle"
+                  toggleValue={seasonal.enabled}
+                  disabled={!settings.enabled}
+                  onToggleChange={(val) => void updateSeasonal({ enabled: val })}
+                />
+                <SettingRow
+                  icon={Award}
+                  title="Kenyan National Celebrations"
+                  description="Jamhuri Day, Madaraka Day, Mashujaa Day & Labour Day"
+                  rightElement="toggle"
+                  toggleValue={seasonal.kenyanNational}
+                  disabled={!settings.enabled || !seasonal.enabled}
+                  onToggleChange={(val) => void updateSeasonal({ kenyanNational: val })}
+                />
+                <SettingRow
+                  icon={Sparkles}
+                  title="Christmas Celebrations"
+                  description="Christmas Eve, Christmas Day & Boxing Day moments"
+                  rightElement="toggle"
+                  toggleValue={seasonal.christmas}
+                  disabled={!settings.enabled || !seasonal.enabled}
+                  onToggleChange={(val) => void updateSeasonal({ christmas: val })}
+                />
+                <SettingRow
+                  icon={Clock}
+                  title="New Year Celebrations"
+                  description="New Year's Eve & New Year's Day greetings"
+                  rightElement="toggle"
+                  toggleValue={seasonal.newYear}
+                  disabled={!settings.enabled || !seasonal.enabled}
+                  onToggleChange={(val) => void updateSeasonal({ newYear: val })}
+                />
+                <SettingRow
+                  icon={Clock}
+                  title="Allow Midnight New Year Alert"
+                  description="Only schedules 00:00 New Year greeting when explicitly enabled"
+                  rightElement="toggle"
+                  toggleValue={seasonal.allowMidnight}
+                  disabled={!settings.enabled || !seasonal.enabled || !seasonal.newYear}
+                  onToggleChange={(val) => void updateSeasonal({ allowMidnight: val })}
+                />
+                <SettingRow
+                  icon={HeartHandshake}
+                  title="Kenyan Cultural Moments"
+                  description="Community festivals, heritage, creative & sports celebrations"
+                  rightElement="toggle"
+                  toggleValue={seasonal.culturalMoments}
+                  disabled={!settings.enabled || !seasonal.enabled}
+                  onToggleChange={(val) => void updateSeasonal({ culturalMoments: val })}
+                />
+                <SettingRow
+                  icon={Sun}
+                  title="Religious Celebrations (Optional)"
+                  description="Eid, Ramadan, Good Friday & Easter greetings (explicit opt-in only)"
+                  rightElement="toggle"
+                  toggleValue={seasonal.religiousCelebrations}
+                  disabled={!settings.enabled || !seasonal.enabled}
+                  onToggleChange={(val) => void updateSeasonal({ religiousCelebrations: val })}
+                />
+                <SettingRow
+                  icon={Compass}
+                  title="International Occasions"
+                  description="Women's Day, Youth Day, Environment Day & Valentine's Day"
+                  rightElement="toggle"
+                  toggleValue={seasonal.internationalCelebrations}
+                  disabled={!settings.enabled || !seasonal.enabled}
+                  onToggleChange={(val) => void updateSeasonal({ internationalCelebrations: val })}
+                />
+                <SettingRow
+                  icon={Bell}
+                  title="Rich Images on Celebration Cards"
+                  description={seasonal.mediaMode === 'rich_images' ? 'Local cached artwork enabled' : 'Text-only notifications'}
+                  rightElement="toggle"
+                  toggleValue={seasonal.mediaMode === 'rich_images'}
+                  disabled={!settings.enabled || !seasonal.enabled}
+                  onToggleChange={(val) => void updateSeasonal({ mediaMode: val ? 'rich_images' : 'text_only' })}
+                />
+                <SettingRow
+                  icon={Bell}
+                  title="Show Rich Media on Lock Screen"
+                  description="When off, lock screen shows a private redacted summary"
+                  rightElement="toggle"
+                  toggleValue={seasonal.lockScreenMedia}
+                  disabled={!settings.enabled || !seasonal.enabled}
+                  onToggleChange={(val) => void updateSeasonal({ lockScreenMedia: val })}
+                />
+                <div className="px-4 py-3 border-t border-slate-100 dark:border-zinc-800 flex items-center justify-between gap-3">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-zinc-200">Celebration Language</span>
+                  <div className="flex gap-1.5">
+                    {(['en', 'sw'] as const).map((lang) => (
+                      <button
+                        key={lang}
+                        type="button"
+                        disabled={!settings.enabled || !seasonal.enabled}
+                        onClick={() => void updateSeasonal({ language: lang })}
+                        className={`px-3 py-1 rounded-lg text-xs font-bold ${
+                          seasonal.language === lang
+                            ? 'bg-[#ff1493] text-white'
+                            : 'bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300'
+                        }`}
+                      >
+                        {lang === 'en' ? 'English' : 'Kiswahili'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            );
+          })()}
         </SettingCardGroup>
 
         {/* Diagnostics & Controls */}

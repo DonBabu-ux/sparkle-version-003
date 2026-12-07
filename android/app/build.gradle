@@ -132,9 +132,13 @@ dependencies {
     implementation "com.google.firebase:firebase-messaging:23.3.1"
     // Crashlytics: native crashes (a killed WebView renderer, a rejected FGS
     // start) were previously invisible in a WebView shell. The crashlytics
-    // *SDK* auto-initializes from google-services.json — no Gradle plugin
-    // needed; the plugin's only role is the mapping-file upload, and release
-    // stack readability is handled by the proguard keep below.
+    // *SDK* is not enough on its own — the Crashlytics **Gradle plugin** has to
+    // generate the com.crashlytics.build_id resource the SDK reads while
+    // FirebaseInitProvider installs. Without the plugin the process died with
+    // "The Crashlytics build ID is missing" before the first Activity, so the
+    // app showed the splash screen and exited. Mapping upload stays off: it
+    // needs the Firebase CLI, which is not on the build machines, and release
+    // stack readability is handled by the proguard keeps below.
     implementation platform("com.google.firebase:firebase-bom:33.7.0")
     implementation "com.google.firebase:firebase-crashlytics"
     // WorkManager: opportunistic background sync for encrypted intelligence batches
@@ -155,6 +159,14 @@ try {
     def servicesJSON = file('google-services.json')
     if (servicesJSON.text) {
         apply plugin: 'com.google.gms.google-services'
+        // Must follow google-services: the Crashlytics plugin reads the same
+        // file to resolve the app and generates the build-id resource the
+        // Crashlytics SDK requires at process start.
+        apply plugin: 'com.google.firebase.crashlytics'
+        firebaseCrashlytics {
+            mappingFileUploadEnabled = false
+            nativeSymbolUploadEnabled = false
+        }
     }
 } catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")

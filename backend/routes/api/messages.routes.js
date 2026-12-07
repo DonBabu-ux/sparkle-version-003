@@ -78,6 +78,87 @@ router.get('/sync/events', messageController.syncEvents);
 
 // Message permissions (used by frontend action modal)
 router.get('/:messageId/permissions', permissionController.getMessagePermissions);
+
+// ── Chat Content Protection & Timed Messaging Restrictions ──────────────────
+router.get('/chat/:chatId/restriction', async (req, res) => {
+    try {
+        const svc = require('../../services/ChatRestrictionService');
+        const userId = req.user.user_id || req.user.userId;
+        const status = await svc.getRestrictionStatus({ conversationId: req.params.chatId, userId });
+        res.json({ status: 'success', data: status });
+    } catch (err) {
+        res.status(err.status || 500).json({ status: 'error', error: err.message });
+    }
+});
+
+router.put('/chat/:chatId/content-protection', async (req, res) => {
+    try {
+        const svc = require('../../services/ChatRestrictionService');
+        const userId = req.user.user_id || req.user.userId;
+        const { otherUserId } = await svc.assertParticipant(req.params.chatId, userId);
+        const result = await svc.setContentProtection({
+            conversationId: req.params.chatId,
+            actorUserId: userId,
+            enabled: Boolean(req.body?.enabled),
+        });
+        const io = req.app.get('io') || global.io;
+        if (io) {
+            io.to(`user:${userId}`).emit('restriction:updated', result);
+            io.to(`user:${otherUserId}`).emit('restriction:updated', result);
+        }
+        res.json({ status: 'success', data: result });
+    } catch (err) {
+        res.status(err.status || 500).json({ status: 'error', error: err.message });
+    }
+});
+
+router.post('/chat/:chatId/restrict', async (req, res) => {
+    try {
+        const svc = require('../../services/ChatRestrictionService');
+        const userId = req.user.user_id || req.user.userId;
+        const created = await svc.createRestriction({
+            conversationId: req.params.chatId,
+            restrictedByUserId: userId,
+            restrictedUserId: req.body?.restrictedUserId || null,
+            durationSeconds: req.body?.durationSeconds,
+        });
+        const io = req.app.get('io') || global.io;
+        if (io) {
+            io.to(`user:${created.restrictedUserId}`).emit('restriction:created', created);
+            io.to(`user:${created.restrictedByUserId}`).emit('restriction:created', created);
+        }
+        res.status(201).json({ status: 'success', data: created });
+    } catch (err) {
+        res.status(err.status || 500).json({ status: 'error', error: err.message, existingRestriction: err.existingRestriction || null });
+    }
+});
+
+router.delete('/chat/:chatId/restrict', async (req, res) => {
+    try {
+        const svc = require('../../services/ChatRestrictionService');
+        const userId = req.user.user_id || req.user.userId;
+        const cancelled = await svc.cancelRestriction({ conversationId: req.params.chatId, actorUserId: userId });
+        const io = req.app.get('io') || global.io;
+        if (io) {
+            io.to(`user:${cancelled.restrictedUserId}`).emit('restriction:cancelled', cancelled);
+            io.to(`user:${cancelled.restrictedByUserId}`).emit('restriction:cancelled', cancelled);
+        }
+        res.json({ status: 'success', data: cancelled });
+    } catch (err) {
+        res.status(err.status || 500).json({ status: 'error', error: err.message });
+    }
+});
+
+router.get('/chat/:chatId/restriction/history', async (req, res) => {
+    try {
+        const svc = require('../../services/ChatRestrictionService');
+        const userId = req.user.user_id || req.user.userId;
+        const history = await svc.getRestrictionHistory({ conversationId: req.params.chatId, userId });
+        res.json({ status: 'success', data: history });
+    } catch (err) {
+        res.status(err.status || 500).json({ status: 'error', error: err.message });
+    }
+});
 router.get('/:chatId/privacy', permissionController.getPrivacySettings);
 router.patch('/:chatId/privacy', permissionController.updatePrivacySettings);
 router.post('/:chatId/capture-attempt', permissionController.recordCaptureAttempt);

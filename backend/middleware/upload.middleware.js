@@ -88,10 +88,10 @@ const fileFilterAudio = (req, file, cb) => {
 
 // ─── Storage Engine Instances ──────────────────────────────────────────────────
 
-// Cloudinary (correct provider for these features)
-const storyStorage    = makeCloudinaryStorage('story',   { maxEdge: 1920, quality: 85 });
-const messageStorage  = makeCloudinaryStorage('message', { maxEdge: 1600, quality: 80 });
-const voiceStorage    = makeCloudinaryStorage('voice',   { resourceType: 'raw' });
+// Stories, Messages, Voice → R2 (unified primary storage; Cloudinary account disabled)
+const storyStorage    = new R2StorageEngine({ category: 'story',   maxEdge: 1920, quality: 85 });
+const messageStorage  = new R2StorageEngine({ category: 'message', maxEdge: 1600, quality: 80 });
+const voiceStorage    = new R2StorageEngine({ category: 'voice',   maxEdge: 1600, quality: 80 });
 
 // R2 (correct provider for these features — including Moments and Reels)
 const momentStorage      = new R2StorageEngine({ category: 'moment',      maxEdge: 1920, quality: 85 });

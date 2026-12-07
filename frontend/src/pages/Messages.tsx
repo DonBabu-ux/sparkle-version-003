@@ -76,6 +76,12 @@ import ChatSettingsModal from '../components/chat/ChatSettingsModal';
 import FullscreenMediaViewer from '../components/chat/FullscreenMediaViewer';
 import { PullUpDisappearingGesture } from '../components/chat/PullUpDisappearingGesture';
 import { ForwardModal, type ForwardContact } from '../components/chat/ForwardModal';
+import {
+  chatRestrictionsApi,
+  formatCountdown,
+  type ChatRestrictionStatusDto,
+  type PendingRestrictedForward,
+} from '../services/chatRestrictionsApi';
 import { clsx } from 'clsx';
 import { motion, AnimatePresence } from 'framer-motion';
 import AppScreen from '../components/AppScreen';
@@ -879,6 +885,9 @@ export default function Messages() {
   const [showForwardModal, setShowForwardModal] = useState(false);
   const [forwardingMessage, setForwardingMessage] = useState<any | null>(null);
   const [, setSelectedForwardChatIds] = useState<string[]>([]);
+  const [chatRestriction, setChatRestriction] = useState<ChatRestrictionStatusDto | null>(null);
+  const [restrictionRemaining, setRestrictionRemaining] = useState<number>(0);
+  const [pendingRestrictedForwards, setPendingRestrictedForwards] = useState<PendingRestrictedForward[]>([]);
   const [showFullEmojiPicker, setShowFullEmojiPicker] = useState(false);
   const [infoModalMessageId, setInfoModalMessageId] = useState<string | null>(null);
 
@@ -1145,6 +1154,19 @@ export default function Messages() {
       }, (res: any) => {
         if (res?.success) {
           toast.success(`Forwarded to ${resolvedChatIds.length} ${resolvedChatIds.length === 1 ? 'chat' : 'chats'}`);
+        } else if (res?.code === 'MESSAGING_RESTRICTED' && res?.chatId && res?.expiresAt) {
+          const item: PendingRestrictedForward = {
+            localId: `pending_fwd_${Date.now()}`,
+            targetChatId: res.chatId,
+            sourceMessageId: msgIds[0],
+            previewText: forwardingMessage?.content || `[${forwardingMessage?.type || 'message'}]`,
+            messageType: forwardingMessage?.type || 'text',
+            createdAt: Date.now(),
+            expiresAt: res.expiresAt,
+          };
+          const updated = chatRestrictionsApi.addPendingForward(item);
+          if (selectedChat?.chat_id === res.chatId) setPendingRestrictedForwards(updated);
+          toast.error('Messaging is restricted in destination chat — saved as pending (not sent).');
         } else {
           toast.error(res?.error || 'Failed to forward');
         }
@@ -1158,7 +1180,23 @@ export default function Messages() {
         });
         toast.success(`Forwarded to ${resolvedChatIds.length} ${resolvedChatIds.length === 1 ? 'chat' : 'chats'}`);
       } catch (err: any) {
-        toast.error(err?.response?.data?.error || 'Failed to forward');
+        const d = err?.response?.data;
+        if (d?.code === 'MESSAGING_RESTRICTED' && d?.chatId && d?.expiresAt) {
+          const item: PendingRestrictedForward = {
+            localId: `pending_fwd_${Date.now()}`,
+            targetChatId: d.chatId,
+            sourceMessageId: msgIds[0],
+            previewText: forwardingMessage?.content || `[${forwardingMessage?.type || 'message'}]`,
+            messageType: forwardingMessage?.type || 'text',
+            createdAt: Date.now(),
+            expiresAt: d.expiresAt,
+          };
+          const updated = chatRestrictionsApi.addPendingForward(item);
+          if (selectedChat?.chat_id === d.chatId) setPendingRestrictedForwards(updated);
+          toast.error('Messaging is restricted in destination chat — saved as pending (not sent).');
+        } else {
+          toast.error(d?.error || 'Failed to forward');
+        }
       }
     }
 
@@ -1421,6 +1459,83 @@ export default function Messages() {
       document.removeEventListener('copy', handleCopyEvent);
     };
   }, [selectedChat?.chat_id, activePrivacy]);
+
+  // Sync authoritative Chat Restriction & Content Protection status + real-time listeners
+  useEffect(() => {
+    const chatId = selectedChat?.chat_id;
+    if (!chatId) {
+      setChatRestriction(null);
+      setRestrictionRemaining(0);
+      setPendingRestrictedForwards([]);
+      return;
+    }
+
+    setPendingRestrictedForwards(chatRestrictionsApi.getPendingForwards(chatId));
+
+    const refreshRestriction = async () => {
+      try {
+        const s = await chatRestrictionsApi.getStatus(chatId);
+        setChatRestriction(s);
+        if (s.contentProtectionEnabled) {
+          setActivePrivacy((prev) => ({ ...prev, forwardProtection: true }));
+        }
+        if (s.myRestriction) {
+          const left = Math.max(0, Math.ceil((new Date(s.myRestriction.expiresAt).getTime() - Date.now()) / 1000));
+          setRestrictionRemaining(left);
+          void chatRestrictionsApi.syncLocalExpiryNotification(s.myRestriction);
+        } else {
+          setRestrictionRemaining(0);
+        }
+      } catch {
+        // fail open
+      }
+    };
+
+    void refreshRestriction();
+    if (!socket) return;
+
+    const onCreatedOrUpdated = (payload: any) => {
+      if (payload?.conversationId === chatId) void refreshRestriction();
+    };
+    const onCancelled = (payload: any) => {
+      if (payload?.conversationId === chatId) {
+        if (payload?.restrictionId) void chatRestrictionsApi.cancelLocalExpiryNotification(payload.restrictionId);
+        void refreshRestriction();
+      }
+    };
+    const onExpired = (payload: any) => {
+      if (payload?.conversationId === chatId) {
+        toast.success('Messaging restriction has ended. You can now send messages normally.');
+        void refreshRestriction();
+      }
+    };
+
+    socket.on('restriction:created', onCreatedOrUpdated);
+    socket.on('restriction:updated', onCreatedOrUpdated);
+    socket.on('restriction:cancelled', onCancelled);
+    socket.on('restriction:expired', onExpired);
+    return () => {
+      socket.off('restriction:created', onCreatedOrUpdated);
+      socket.off('restriction:updated', onCreatedOrUpdated);
+      socket.off('restriction:cancelled', onCancelled);
+      socket.off('restriction:expired', onExpired);
+    };
+  }, [socket, selectedChat?.chat_id]);
+
+  // Smooth 1s countdown anchored on authoritative server expiresAt
+  useEffect(() => {
+    const exp = chatRestriction?.myRestriction?.expiresAt;
+    if (!chatRestriction?.isRestrictedForMe || !exp) return;
+    const timer = setInterval(() => {
+      const left = Math.max(0, Math.ceil((new Date(exp).getTime() - Date.now()) / 1000));
+      setRestrictionRemaining(left);
+      if (left <= 0 && selectedChat?.chat_id) {
+        clearInterval(timer);
+        void chatRestrictionsApi.getStatus(selectedChat.chat_id).then(setChatRestriction).catch(() => {});
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [chatRestriction?.isRestrictedForMe, chatRestriction?.myRestriction?.expiresAt, selectedChat?.chat_id]);
 
   // Listen to real-time privacy settings update
   useEffect(() => {
@@ -5112,6 +5227,66 @@ export default function Messages() {
               ) ? (
                 <OfficialComposerFooter onUnlockConsole={() => setShowDevConsole(true)} />
               ) : (
+                <>
+                {pendingRestrictedForwards.length > 0 && selectedChat?.chat_id && (
+                  <div className="px-3 pb-2 space-y-2">
+                    {pendingRestrictedForwards.map((pf) => {
+                      const canRetry = !chatRestriction?.isRestrictedForMe;
+                      return (
+                        <div key={pf.localId} className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="font-bold text-amber-300">
+                              {canRetry ? 'Restriction ended — ready to retry forward' : `Message not sent · Waiting (${formatCountdown(restrictionRemaining)} remaining)`}
+                            </p>
+                            <p className="text-white/70 truncate mt-0.5">{pf.previewText}</p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {canRetry && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await api.post('/messages/forward', {
+                                      targetChatIds: [pf.targetChatId],
+                                      messageIds: [pf.sourceMessageId],
+                                    });
+                                    setPendingRestrictedForwards(chatRestrictionsApi.removePendingForward(pf.localId, pf.targetChatId));
+                                    toast.success('Forwarded message sent');
+                                  } catch (err: any) {
+                                    toast.error(err?.response?.data?.error || 'Could not forward message');
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-[#ff1493] text-white font-bold"
+                              >
+                                Retry Send
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setPendingRestrictedForwards(chatRestrictionsApi.removePendingForward(pf.localId, pf.targetChatId))}
+                              className="px-2.5 py-1 rounded-lg bg-white/10 text-white/80 font-semibold"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {chatRestriction?.isRestrictedForMe ? (
+                  <div className="mx-3 mb-3 p-4 rounded-2xl bg-[#1b1b24] border border-amber-500/30 text-center space-y-1.5">
+                    <p className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                      Messaging restricted
+                    </p>
+                    <p className="text-xs text-white/70">
+                      You can view this conversation, but you cannot send messages right now.
+                    </p>
+                    <p className="text-sm font-mono font-bold text-[#ff1493]">
+                      {formatCountdown(restrictionRemaining)} remaining
+                    </p>
+                  </div>
+                ) : (
                 <ChatInput
                   initialMessage=""
                   onTyping={handleTyping}
@@ -5130,6 +5305,8 @@ export default function Messages() {
                     setShowChatSettings(true);
                   }}
                 />
+                )}
+                </>
               )}
             </PullUpDisappearingGesture>
             </>

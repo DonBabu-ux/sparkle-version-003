@@ -39,6 +39,8 @@ import data from '@emoji-mart/data';
 import Picker from '@emoji-mart/react';
 import api from '../../api/api';
 import { logger } from '../../utils/logger';
+import ChatRestrictionSheet from './ChatRestrictionSheet';
+import { chatRestrictionsApi, formatCountdown, type ChatRestrictionStatusDto } from '../../services/chatRestrictionsApi';
 
 const PREVIEW_MESSAGES = [
   { text: "Hey! Did you see the new themes?", isMe: false },
@@ -76,8 +78,15 @@ const generateEncryptionKeys = (chatId: string) => {
 export default function ChatSettingsModal({ chat, onClose, onNavigateProfile, initialView }: ChatSettingsModalProps) {
   const navigate = useNavigate();
   const user = useUserStore((state) => state.user);
-  const [view, setView] = useState<'main' | 'customize' | 'preview_theme' | 'ai_generator' | 'custom_photo' | 'nicknames' | 'media' | 'pinned' | 'search_chat' | 'share_contact' | 'create_group' | 'word_emoji_picker' | 'notifications_sounds' | 'encryption_verification' | 'disappearing_selector'>(initialView || 'main');
+  const [view, setView] = useState<'main' | 'customize' | 'preview_theme' | 'ai_generator' | 'custom_photo' | 'nicknames' | 'media' | 'pinned' | 'search_chat' | 'share_contact' | 'create_group' | 'word_emoji_picker' | 'notifications_sounds' | 'encryption_verification' | 'disappearing_selector' | 'restrict'>(initialView || 'main');
   const [customizeTab, setCustomizeTab] = useState<'themes' | 'reaction' | 'words'>('themes');
+  const [restrictionState, setRestrictionState] = useState<ChatRestrictionStatusDto | null>(null);
+
+  useEffect(() => {
+    const cId = chat.chat_id || chat.id;
+    if (!cId) return;
+    void chatRestrictionsApi.getStatus(cId).then(setRestrictionState).catch(() => {});
+  }, [chat.chat_id, chat.id]);
 
   // ── Create Group state ──
   const displayPartnerName = sanitizePartnerName(chat.partner_name, chat.partner_username);
@@ -787,7 +796,19 @@ const sections = themeSectionsWith(customThemes.filter((t) => !!t.wallpaperMedia
                       }
                     }} 
                   />
-                  <ActionItem icon={ShieldAlert} label="Restrict" onClick={() => showInfo('User restricted')} primaryColor={currentTheme?.colors.primary} />
+                  <ActionItem
+                    icon={ShieldAlert}
+                    label="Restrict"
+                    subtext={
+                      restrictionState?.partnerRestriction
+                        ? `Restricted · ${formatCountdown(restrictionState.partnerRestriction.remainingSeconds)}`
+                        : restrictionState?.contentProtectionEnabled
+                          ? 'Protected · Content Protection ON'
+                          : 'Content protection & timed limits'
+                    }
+                    onClick={() => setView('restrict')}
+                    primaryColor={currentTheme?.colors.primary}
+                  />
                   <ActionItem 
                     icon={AlertTriangle} 
                     label="Report" 
@@ -825,6 +846,16 @@ const sections = themeSectionsWith(customThemes.filter((t) => !!t.wallpaperMedia
                   />
                 </Section>
               </div>
+            </motion.div>
+          ) : view === 'restrict' ? (
+            <motion.div key="restrict" initial={{ x: 20, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: -20, opacity: 0 }} className="flex flex-col h-full bg-[#1b1b24]">
+              <ChatRestrictionSheet
+                chatId={chat.chat_id || chat.id}
+                partnerId={chat.partner_id}
+                partnerName={displayPartnerName}
+                onBack={() => setView('main')}
+                onStatusChange={setRestrictionState}
+              />
             </motion.div>
           ) : view === 'disappearing_selector' ? (
             <motion.div key="disappearing_selector" initial={{ x: 20, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: -20, opacity: 0 }} className="flex flex-col h-full bg-[#1b1b24]">

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import api from '../../api/api';
 import { showError, showSuccess } from '../../utils/toast';
+import { SicSeasonalCampaignsPanel } from './SicSeasonalCampaignsPanel';
 
 export interface SicSummaryPayload {
   rangeDays: number;
@@ -450,6 +451,8 @@ export function SicAdminPanels({ sic, section, canMutate, onRefresh }: Props) {
       )}
 
       {section === 'insights' && (
+        <div className="space-y-5">
+        <SicSeasonalCampaignsPanel canMutate={canMutate} />
         <div className="p-5 rounded-2xl border border-[#e6d8e1] dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -541,6 +544,7 @@ export function SicAdminPanels({ sic, section, canMutate, onRefresh }: Props) {
               <p className="text-xs text-slate-500 py-6 text-center">No actionable insights generated yet. Click Scan & Generate Insights above.</p>
             )}
           </div>
+        </div>
         </div>
       )}
 

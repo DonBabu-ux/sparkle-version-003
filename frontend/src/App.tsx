@@ -220,7 +220,21 @@ function App() {
     if (navigationCompleted) return;
 
     const currentPath = window.location.pathname;
-    const isPublic = ['/signup', '/forgot-password', '/reset-password', '/verify-email', '/about', '/ai', '/legal'].some(
+    const isPublic = [
+      '/login',
+      '/signup',
+      '/forgot-password',
+      '/reset-password',
+      '/verify-email',
+      '/about',
+      '/ai',
+      '/legal',
+      '/onboarding-sheet',
+      '/onboarding/about',
+      '/onboarding/sheets',
+      '/onboarding/sheet',
+      '/get-started',
+    ].some(
       p => currentPath.startsWith(p)
     ) || Boolean(currentPath.match(/^\/invite\/.+/));
 
@@ -250,8 +264,17 @@ function App() {
         navigate('/dashboard');
       }
     } else {
-      logger.log('NAVIGATING TO LOGIN');
-      navigate('/login');
+      let seenOnboarding = false;
+      try {
+        seenOnboarding = localStorage.getItem('sparkle_onboarding_seen') === '1';
+      } catch { /* storage blocked */ }
+      if (seenOnboarding) {
+        logger.log('NAVIGATING TO LOGIN');
+        navigate('/login');
+      } else {
+        logger.log('NAVIGATING TO GET STARTED');
+        navigate('/onboarding-sheet');
+      }
     }
     setNavigationCompleted(true);
   };
@@ -597,6 +620,25 @@ function App() {
   // early — it flips true the moment persist hydration finishes, before the
   // auth validation API calls resolve — so we also gate on `navigationCompleted`
   // which performStartupNavigation() only sets once the boot target is known.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const warmChunks = () => {
+      void import('./pages/Dashboard');
+      void import('./pages/Messages');
+      void import('./pages/Notifications');
+      void import('./pages/Marketplace');
+      void import('./pages/Profile');
+      void import('./pages/Settings');
+    };
+    const w = window as any;
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(warmChunks, { timeout: 2500 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const t = setTimeout(warmChunks, 800);
+    return () => clearTimeout(t);
+  }, [isAuthenticated]);
+
   if (!hydrated || !navigationCompleted) {
     // Branded logo splash (theme-gated, min-hold) until the boot target is known
     return <SplashScreen theme={theme === 'dark' ? 'dark' : 'light'} />;
@@ -627,11 +669,13 @@ function App() {
                   <NotificationPermissionReminder />
                   <UploadNotificationCenter />
                   <Suspense fallback={
-                        <SplashScreen theme={theme === 'dark' ? 'dark' : 'light'} autoRelease={false} />
+                        <div className="fixed top-0 left-0 right-0 z-[999] h-0.5 bg-transparent overflow-hidden pointer-events-none">
+                          <div className="h-full w-1/3 bg-[#ff1493] animate-pulse rounded-r-full" />
+                        </div>
                       }>
                     <Routes>
                     {/* ── Phase 1: Auth & Core ── */}
-                    <Route path="/" element={<Navigate to={isAuthenticated ? "/dashboard" : "/login"} replace />} />
+                    <Route path="/" element={<Navigate to={isAuthenticated ? "/dashboard" : (typeof window !== 'undefined' && localStorage.getItem('sparkle_onboarding_seen') === '1' ? "/login" : "/onboarding-sheet")} replace />} />
                     <Route path="/login" element={!isAuthenticated ? <Login /> : <Navigate to={getPostLoginRoute(getRoleFromToken(token))} />} />
                     <Route path="/signup" element={!isAuthenticated ? <Signup /> : <Navigate to={getPostLoginRoute(getRoleFromToken(token))} />} />
                     <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -672,6 +716,7 @@ function App() {
                     <Route path="/onboarding/sheets" element={<OnboardingSheet />} />
                     <Route path="/onboarding/sheet" element={<OnboardingSheet />} />
                     <Route path="/onboarding-sheet" element={<OnboardingSheet />} />
+                    <Route path="/get-started" element={<OnboardingSheet />} />
 
                     {/* ── Phase 5: Public & Static ── */}
                     <Route path="/about" element={<About />} />

@@ -133,3 +133,30 @@ export const formatLastSeenChat = (dateInput?: string | Date): string => {
   if (diffDays  < 7)  return `${date.toLocaleDateString([], { weekday: 'short' })} at ${timeStr}`;
   return `${date.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${timeStr}`;
 };
+
+/**
+ * Relative story age label:
+ * - Future / clock-skewed / < 10s -> "just now"
+ * - 10..59s -> "30 sec ago"
+ * - 1..59m -> "1 min ago" / "10 min ago"
+ * - 1..23h -> "1 hr ago" / "2 hrs ago"
+ * - >= 24h -> "1 day ago" / "2 days ago"
+ */
+export const formatStoryRelativeTime = (dateInput?: string | Date): string => {
+  if (!dateInput) return 'just now';
+  const ts = new Date(dateInput).getTime();
+  if (!Number.isFinite(ts)) return 'just now';
+
+  const diffSec = Math.floor((Date.now() - ts) / 1000);
+  if (diffSec < 10) return 'just now';
+  if (diffSec < 60) return `${diffSec} sec ago`;
+
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins} min ago`;
+
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs} ${hrs === 1 ? 'hr' : 'hrs'} ago`;
+
+  const days = Math.floor(hrs / 24);
+  return `${days} ${days === 1 ? 'day' : 'days'} ago`;
+};

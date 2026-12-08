@@ -62,6 +62,8 @@ import {
   type MagicFilterId,
   type ImageAdjustments,
   type CropTransformState,
+  STORY_VIDEO_MAX_DURATION_SECONDS,
+  SUPPORTED_STORY_VIDEO_EXT_RE,
   DEFAULT_ADJUSTMENTS,
   DEFAULT_CROP_TRANSFORM,
   buildMediaFilterCss,
@@ -282,12 +284,15 @@ export default function CreateStory() {
   const [trimStart, setTrimStart] = useState<number | null>(null);
   const [trimDuration, setTrimDuration] = useState<number | null>(null);
   const [mediaDuration, setMediaDuration] = useState(0);
+  const [previewStatus, setPreviewStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [isVideoPreviewPlaying, setIsVideoPreviewPlaying] = useState(true);
+  const [selectedStickerId, setSelectedStickerId] = useState<string | null>(null);
   // Cover-frame preview + the <video> element the scrubber seeks.
   const videoPreviewRef = useRef<HTMLVideoElement>(null);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
-  // Story-mode video cap the user picked in the camera (15s or 60s). The
-  // provider is configured with it, so the recording loop enforces the cap.
-  const [storyRecordDuration, setStoryRecordDuration] = useState(15);
+  // Story-mode video cap (90s per WhatsApp Status reference).
+  const [storyRecordDuration, setStoryRecordDuration] = useState(STORY_VIDEO_MAX_DURATION_SECONDS);
   const maxRecordingSeconds = useMemo(() => (mode === 'story' ? storyRecordDuration : 60), [mode, storyRecordDuration]);
 
   // Editor States
@@ -630,18 +635,34 @@ export default function CreateStory() {
 
   const loadPageIntoView = (page: StoryPage | undefined, index: number) => {
     setStickers(page?.stickers ?? []);
+    setSelectedStickerId(null);
     setFile(page?.file ?? null);
     setPreviewUrl(page?.previewUrl ?? '');
+    setPreviewStatus(page?.previewUrl ? 'loading' : 'idle');
+    setPreviewError(null);
+    setMediaDuration(0);
+    setIsVideoPreviewPlaying(true);
     setActivePageIndex(index);
     setTrimStart(page?.trimStart ?? null);
     setTrimDuration(page?.trimDuration ?? null);
   };
 
   /** Single-media entry (camera capture, one gallery tap, shared image). */
-  const openSingleMediaEditor = (file: File | null, previewUrl: string, isVideo = false) => {
-    const page = makePage({ file, previewUrl, isVideo, stickers: [] });
+  const openSingleMediaEditor = (nextFile: File | null, nextPreviewUrl: string, isVideo = false) => {
+    const detectedVideo =
+      isVideo ||
+      Boolean(nextFile?.type?.startsWith('video/')) ||
+      SUPPORTED_STORY_VIDEO_EXT_RE.test(nextFile?.name || nextPreviewUrl || '');
+    const page = makePage({ file: nextFile, previewUrl: nextPreviewUrl, isVideo: detectedVideo, stickers: [] });
     setPages([page]);
+    setFile(nextFile);
+    setPreviewUrl(nextPreviewUrl);
+    setPreviewStatus(nextPreviewUrl ? 'loading' : 'idle');
+    setPreviewError(null);
+    setMediaDuration(0);
+    setIsVideoPreviewPlaying(true);
     setStickers([]);
+    setSelectedStickerId(null);
     setActivePageIndex(0);
     setTrimStart(null);
     setTrimDuration(null);
@@ -652,16 +673,21 @@ export default function CreateStory() {
     const nextPages = items.map(item => makePage({
       file: item.file,
       previewUrl: item.url,
-      isVideo: item.isVideo,
+      isVideo: item.isVideo || Boolean(item.file?.type?.startsWith('video/')) || SUPPORTED_STORY_VIDEO_EXT_RE.test(item.file?.name || item.url || ''),
       stickers: [],
     }));
     setPages(nextPages);
     setStickers(nextPages[0]?.stickers ?? []);
+    setSelectedStickerId(null);
     setActivePageIndex(0);
     setTrimStart(null);
     setTrimDuration(null);
+    setMediaDuration(0);
+    setIsVideoPreviewPlaying(true);
     setFile(nextPages[0]?.file ?? null);
     setPreviewUrl(nextPages[0]?.previewUrl ?? '');
+    setPreviewStatus(nextPages[0]?.previewUrl ? 'loading' : 'idle');
+    setPreviewError(null);
   };
 
   const handleSwitchPage = (nextIndex: number) => {
@@ -727,7 +753,7 @@ export default function CreateStory() {
             const objectUrl = URL.createObjectURL(videoFile);
             setPreviewUrl(objectUrl);
             setFile(videoFile);
-            openSingleMediaEditor(videoFile, objectUrl);
+            openSingleMediaEditor(videoFile, objectUrl, true);
             setPhase('editor');
           }
         } else {
@@ -1070,16 +1096,22 @@ export default function CreateStory() {
         return;
       }
       
-      if (previewUrl && previewUrl.startsWith('blob:')) {
+      if (
+        previewUrl &&
+        previewUrl.startsWith('blob:') &&
+        !deviceMedia.some((m) => m.url === previewUrl)
+      ) {
         URL.revokeObjectURL(previewUrl);
       }
 
-      setFile(selectedFile);
+      const isVideoSelected =
+        selectedFile.type.startsWith('video/') ||
+        SUPPORTED_STORY_VIDEO_EXT_RE.test(selectedFile.name);
       const objectUrl = URL.createObjectURL(selectedFile);
-      setPreviewUrl(objectUrl);
-      openSingleMediaEditor(selectedFile, objectUrl, selectedFile.type.startsWith('video/'));
+      openSingleMediaEditor(selectedFile, objectUrl, isVideoSelected);
       setPhase('editor');
     }
+    e.target.value = '';
   };
 
   const handleTemplateSelect = (template: any) => {
@@ -1312,6 +1344,20 @@ export default function CreateStory() {
                 ? syncActivePage()
                 : [{ ...makePage({ file, previewUrl: previewUrl ?? '', isVideo: !!file?.type.startsWith('video/'), stickers }) }];
 
+              // Validate video duration before upload (90s max per WhatsApp Status spec)
+              for (const [idx, page] of storyPages.entries()) {
+                const isVid = page.isVideo || Boolean(page.file?.type?.startsWith('video/'));
+                if (!isVid) continue;
+                const effectiveDuration = page.trimDuration ?? (idx === activePageIndex ? mediaDuration : 0);
+                if (effectiveDuration > STORY_VIDEO_MAX_DURATION_SECONDS) {
+                  setUploading(false);
+                  if (idx !== activePageIndex) handleSwitchPage(idx);
+                  showError(`Story videos can be up to ${STORY_VIDEO_MAX_DURATION_SECONDS} seconds. Please trim this video before publishing.`);
+                  setActiveStudioModal('trim');
+                  return;
+                }
+              }
+
               // The 15s music window ride the FIRST page's job; every later
               // page's story carries no music layer (its own duration owns it).
               const musicPayload = selectedMusic ? JSON.stringify(selectedMusic) : undefined;
@@ -1324,15 +1370,19 @@ export default function CreateStory() {
 
                 // 1. Convert stickers â†’ layers
                 (page.stickers || []).forEach((st: any, idx: number) => {
+                  const xPct = typeof st.x === 'number' ? st.x : 50;
+                  const yPct = typeof st.y === 'number' ? st.y : 50;
                   compiledLayers.push({
                     id: st.id || `st-${idx}-${Date.now()}`,
                     type: st.type || 'emoji',
-                    x: st.x ?? 50,
-                    y: st.y ?? 50,
+                    x: xPct,
+                    y: yPct,
+                    nx: Number((xPct / 100).toFixed(4)),
+                    ny: Number((yPct / 100).toFixed(4)),
                     scale: st.scale ?? 1,
                     rotation: st.rotation ?? 0,
                     opacity: 1,
-                    zIndex: idx + 1,
+                    zIndex: st.zIndex ?? (idx + 1),
                     locked: false,
                     hidden: false,
                     data: st.config || st.data || {}
@@ -2098,11 +2148,18 @@ export default function CreateStory() {
           {phase === 'editor' && (
               <motion.div key="editor" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="absolute inset-0 z-(--z-top) bg-black">
 
-                  {/* â”€â”€ MEDIA BACKGROUND â”€â”€ */}
-                  {!previewUrl ? (
-                    <div className="w-full h-full flex items-center justify-center bg-zinc-900 text-sm text-zinc-400">Loading Preview...</div>
-                  ) : (file?.type?.startsWith('video') || (file?.name?.toLowerCase().match(/\.(mp4|webm|mov|avi|m4v)$/i))) ? (
-                    <video
+                  {/* ── MEDIA BACKGROUND ── */}
+                  <div
+                    className="absolute inset-0 flex items-center justify-center bg-black"
+                    onClick={() => setSelectedStickerId(null)}
+                  >
+                    {!previewUrl ? (
+                      <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-zinc-900 text-sm text-zinc-400">
+                        <Spinner size="medium" color="text-primary" />
+                        <span>Loading preview...</span>
+                      </div>
+                    ) : (pages[activePageIndex]?.isVideo || file?.type?.startsWith('video') || SUPPORTED_STORY_VIDEO_EXT_RE.test(file?.name || previewUrl || '')) ? (
+                      <video
                         ref={videoPreviewRef}
                         key={previewUrl}
                         src={previewUrl}
@@ -2110,8 +2167,25 @@ export default function CreateStory() {
                         muted
                         loop
                         playsInline
-                        onLoadedData={(e) => { setMediaDuration(e.currentTarget.duration || 0); }}
-                        className="w-full h-full object-cover"
+                        preload="auto"
+                        onLoadedMetadata={(e) => {
+                          const dur = e.currentTarget.duration || 0;
+                          setMediaDuration(dur);
+                          setPreviewStatus('ready');
+                          setPreviewError(null);
+                          if (dur > STORY_VIDEO_MAX_DURATION_SECONDS && !trimDuration) {
+                            showError(`Video is ${Math.ceil(dur)}s. Trim to ${STORY_VIDEO_MAX_DURATION_SECONDS}s or less before publishing.`);
+                          }
+                        }}
+                        onLoadedData={() => {
+                          setPreviewStatus('ready');
+                          setPreviewError(null);
+                        }}
+                        onError={() => {
+                          setPreviewStatus('error');
+                          setPreviewError('This video could not be previewed. Try another file or format (MP4 / 3GP).');
+                        }}
+                        className="max-w-full max-h-full w-full h-full object-contain"
                         style={{
                           filter: liveFilterCss !== 'none' ? liveFilterCss : undefined,
                           transform: [
@@ -2120,12 +2194,20 @@ export default function CreateStory() {
                             cropTransform.rotation ? `rotate(${cropTransform.rotation}deg)` : '',
                           ].filter(Boolean).join(' ') || undefined,
                         }}
-                    />
-                  ) : (
-                    <img
+                      />
+                    ) : (
+                      <img
                         key={previewUrl}
                         src={previewUrl}
-                        className="w-full h-full object-cover"
+                        onLoad={() => {
+                          setPreviewStatus('ready');
+                          setPreviewError(null);
+                        }}
+                        onError={() => {
+                          setPreviewStatus('error');
+                          setPreviewError('This image could not be loaded.');
+                        }}
+                        className="max-w-full max-h-full w-full h-full object-contain"
                         style={{
                           filter: liveFilterCss !== 'none' ? liveFilterCss : undefined,
                           transform: [
@@ -2135,8 +2217,71 @@ export default function CreateStory() {
                           ].filter(Boolean).join(' ') || undefined,
                         }}
                         alt="Preview"
-                    />
-                  )}
+                      />
+                    )}
+
+                    {/* Loading indicator until media actually decodes */}
+                    {previewUrl && previewStatus === 'loading' && (
+                      <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/50 pointer-events-none">
+                        <Spinner size="medium" color="text-primary" />
+                        <span className="text-xs text-white/80 font-medium">Preparing preview…</span>
+                      </div>
+                    )}
+
+                    {/* Explicit error state when media fails */}
+                    {previewStatus === 'error' && (
+                      <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/85 px-6 text-center">
+                        <AlertCircle size={28} className="text-rose-400" />
+                        <p className="text-sm font-semibold text-white">{previewError || 'Failed to load media preview'}</p>
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); setPhase('entry'); }}
+                          className="px-5 py-2 rounded-full bg-[#ff1493] text-white text-xs font-bold"
+                        >
+                          Choose another file
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Video preview play/pause + duration badge */}
+                    {(pages[activePageIndex]?.isVideo || file?.type?.startsWith('video')) && previewStatus === 'ready' && (
+                      <div className="absolute bottom-36 left-5 z-[340] flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const v = videoPreviewRef.current;
+                            if (!v) return;
+                            if (v.paused) {
+                              v.play().catch(() => {});
+                              setIsVideoPreviewPlaying(true);
+                            } else {
+                              v.pause();
+                              setIsVideoPreviewPlaying(false);
+                            }
+                          }}
+                          aria-label={isVideoPreviewPlaying ? 'Pause video preview' : 'Play video preview'}
+                          className="w-9 h-9 rounded-full bg-black/55 backdrop-blur-md border border-white/20 flex items-center justify-center text-white"
+                        >
+                          {isVideoPreviewPlaying ? <Pause size={15} /> : <Play size={15} className="ml-0.5" />}
+                        </button>
+                        {mediaDuration > 0 && (
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); setActiveStudioModal('trim'); }}
+                            className={`px-3 py-1.5 rounded-full text-[11px] font-semibold backdrop-blur-md border ${
+                              (trimDuration ?? mediaDuration) > STORY_VIDEO_MAX_DURATION_SECONDS
+                                ? 'bg-rose-500/80 border-rose-300/40 text-white'
+                                : 'bg-black/55 border-white/15 text-white/90'
+                            }`}
+                          >
+                            {Math.round(trimDuration ?? mediaDuration)}s / {STORY_VIDEO_MAX_DURATION_SECONDS}s
+                            {(trimDuration ?? mediaDuration) > STORY_VIDEO_MAX_DURATION_SECONDS ? ' · Trim required' : ''}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
 
                   {/* Vignette overlay */}
                   {adjustments.vignette > 0 && (
@@ -2266,13 +2411,47 @@ export default function CreateStory() {
                       )}
                   </AnimatePresence>
 
-                  {/* â”€â”€ STICKER LAYER â”€â”€ */}
+                  {/* ── STICKER LAYER ── */}
                   <StickerRenderer
                     stickers={stickers}
                     isEditing={true}
-                    onDelete={(id) => setStickers(prev => prev.filter(s => s.id !== id))}
+                    selectedId={selectedStickerId}
+                    onSelect={setSelectedStickerId}
+                    onDelete={(id) => {
+                      setStickers(prev => prev.filter(s => s.id !== id));
+                      setSelectedStickerId(prev => (prev === id ? null : prev));
+                    }}
                     onUpdate={(id, updates) => setStickers(prev => prev.map(s => s.id === id ? { ...s, ...updates } : s))}
+                    onDuplicate={(id) => {
+                      setStickers(prev => {
+                        const target = prev.find(s => s.id === id);
+                        if (!target) return prev;
+                        const dup = {
+                          ...target,
+                          id: `${target.type}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                          x: Math.min(90, (target.x ?? 50) + 6),
+                          y: Math.min(90, (target.y ?? 50) + 6),
+                          zIndex: prev.length + 1,
+                        };
+                        setSelectedStickerId(dup.id);
+                        return [...prev, dup];
+                      });
+                    }}
+                    onBringForward={(id) => {
+                      setStickers(prev => {
+                        const maxZ = prev.reduce((m, s) => Math.max(m, s.zIndex || 1), 1);
+                        return prev.map(s => s.id === id ? { ...s, zIndex: maxZ + 1 } : s);
+                      });
+                    }}
+                    onSendBackward={(id) => {
+                      setStickers(prev => prev.map(s => s.id === id ? { ...s, zIndex: Math.max(1, (s.zIndex || 2) - 1) } : s));
+                    }}
                     onEdit={(sticker) => {
+                      if (sticker.type === 'text') {
+                        setEditingTextId(sticker.id);
+                        setActiveStudioModal('text');
+                        return;
+                      }
                       if (!isInteractiveStickerType(sticker.type)) return;
                       setStickerEditTarget({ id: sticker.id, type: sticker.type });
                     }}

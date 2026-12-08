@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useUserStore } from '../../store/userStore';
 
 interface OnboardingSheetProps {
   onGetStarted?: () => void;
@@ -13,6 +14,7 @@ export default function OnboardingSheet({
   onDismiss,
 }: OnboardingSheetProps) {
   const navigate = useNavigate();
+  const isAuthenticated = useUserStore((s) => s.isAuthenticated);
 
   // 1. Sparks Counter
   const [sparks, setSparks] = useState<number>(284);
@@ -115,36 +117,50 @@ export default function OnboardingSheet({
     };
   }, []);
 
+  const markOnboardingSeen = () => {
+    try {
+      localStorage.setItem('sparkle_onboarding_seen', '1');
+    } catch { /* storage unavailable */ }
+  };
+
   // Handle Get Started action
   const handleStart = () => {
+    markOnboardingSeen();
     if (onGetStarted) {
       onGetStarted();
-    } else {
+    } else if (isAuthenticated) {
       navigate('/dashboard');
+    } else {
+      navigate('/signup');
     }
+  };
+
+  const handleLogin = () => {
+    markOnboardingSeen();
+    navigate('/login');
   };
 
   // People data for connect section
   const people = [
-    { name: 'Brian', sub: 'CS · Year 2 · 0.8 km', tags: ['CS', 'on'], grad: 'radial-gradient(circle at 35% 30%,#ffa0c8,#8134af)' },
-    { name: 'Amina', sub: 'IT · Year 1 · 1.2 km', tags: ['IT', 'y1', 'on'], grad: 'radial-gradient(circle at 35% 30%,#a99cff,#3a2c9c)' },
-    { name: 'Kevin', sub: 'Law · Year 3 · 1.8 km', tags: ['LAW'], grad: 'radial-gradient(circle at 35% 30%,#ffd0a0,#d4106a)' },
-    { name: 'Wanjiru', sub: 'CS · Year 1 · 2.1 km', tags: ['CS', 'y1'], grad: 'radial-gradient(circle at 35% 30%,#9ff0d0,#6d5dfc)' },
+    { name: 'Brian', sub: 'CS · Year 2 · 0.8 km', tags: ['CS', 'on'], grad: 'radial-gradient(circle at 35% 30%,#ff9ed2,#c80e72)' },
+    { name: 'Amina', sub: 'IT · Year 1 · 1.2 km', tags: ['IT', 'y1', 'on'], grad: 'radial-gradient(circle at 35% 30%,#ffc2e2,#ff1493)' },
+    { name: 'Kevin', sub: 'Law · Year 3 · 1.8 km', tags: ['LAW'], grad: 'radial-gradient(circle at 35% 30%,#ffd6e8,#9e0b5a)' },
+    { name: 'Wanjiru', sub: 'CS · Year 1 · 2.1 km', tags: ['CS', 'y1'], grad: 'radial-gradient(circle at 35% 30%,#ff80c4,#7a104a)' },
   ];
 
   return (
-    <div className="sparkle-onboarding-sheet-root text-[#f6eefc] min-h-dvh bg-[#0b0712] relative overflow-x-hidden selection:bg-[#ff2d87] selection:text-white">
+    <div className="sparkle-onboarding-sheet-root text-[#fdf4f8] min-h-dvh bg-[#0e0a0d] relative overflow-x-hidden selection:bg-[#ff1493] selection:text-white pt-safe pb-safe pl-safe pr-safe">
       <style>{`
 
         .sparkle-onboarding-sheet-root {
-          --bg: #0b0712;
-          --ink: #f6eefc;
-          --mut: #b9a8cc;
-          --pink: #ff2d87;
-          --pur: #8134af;
-          --ind: #6d5dfc;
-          --edge: rgba(255,255,255,.16);
-          --ok: #46e6a0;
+          --bg: #0e0a0d;
+          --ink: #fdf4f8;
+          --mut: #b9a4b0;
+          --pink: #ff1493;
+          --pur: #c80e72;
+          --ind: #ff5ca8;
+          --edge: rgba(255,255,255,.12);
+          --ok: #22c55e;
           font-family: "DM Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
           line-height: 1.6;
         }
@@ -152,29 +168,29 @@ export default function OnboardingSheet({
         .sparkle-heading {
           font-family: "Bricolage Grotesque", "DM Sans", sans-serif;
           letter-spacing: -0.02em;
-          line-height: 1.02;
+          line-height: 1.04;
         }
 
         .orb {
           position: fixed;
           border-radius: 50%;
-          filter: blur(90px);
-          opacity: .55;
+          filter: blur(110px);
+          opacity: .22;
           z-index: 0;
           pointer-events: none;
-          animation: driftOrb 22s ease-in-out infinite alternate;
+          animation: driftOrb 24s ease-in-out infinite alternate;
         }
-        .o1 { width: 520px; height: 520px; background: #ff2d87; top: -140px; left: -120px; }
-        .o2 { width: 560px; height: 560px; background: #8134af; right: -180px; top: 30vh; animation-delay: -8s; }
-        .o3 { width: 420px; height: 420px; background: #6d5dfc; left: 25vw; bottom: -200px; animation-delay: -14s; }
+        .o1 { width: 460px; height: 460px; background: #ff1493; top: -160px; left: -120px; }
+        .o2 { width: 420px; height: 420px; background: #c80e72; right: -160px; top: 35vh; animation-delay: -8s; }
+        .o3 { width: 360px; height: 360px; background: #ff5ca8; left: 25vw; bottom: -200px; animation-delay: -14s; }
 
         .glass-sheet {
-          background: linear-gradient(160deg, rgba(255,255,255,.13), rgba(255,255,255,.03));
-          backdrop-filter: blur(22px) saturate(160%);
-          -webkit-backdrop-filter: blur(22px) saturate(160%);
-          border: 1px solid rgba(255,255,255,.16);
-          border-radius: 28px;
-          box-shadow: inset 0 1px 0 rgba(255,255,255,.38), inset 0 -14px 28px rgba(0,0,0,.28), 0 28px 60px -22px rgba(0,0,0,.75);
+          background: rgba(24, 18, 23, 0.82);
+          backdrop-filter: blur(20px) saturate(140%);
+          -webkit-backdrop-filter: blur(20px) saturate(140%);
+          border: 1px solid rgba(255, 20, 147, 0.16);
+          border-radius: 24px;
+          box-shadow: 0 20px 45px -20px rgba(0,0,0,0.8);
         }
 
         .sparkle-btn {
@@ -338,12 +354,13 @@ export default function OnboardingSheet({
       <div className="orb o3" />
 
       {/* Top Floating Glass Navigation */}
+      <div className="sticky top-[max(0.75rem,var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] z-40 px-3 sm:px-4 my-2">
       <nav
-        className="glass-sheet sticky top-4 z-40 mx-auto max-w-[680px] w-[calc(100%-28px)] flex items-center justify-between px-4 py-2.5 my-3 shadow-2xl"
+        className="glass-sheet mx-auto max-w-[680px] w-full flex items-center justify-between gap-2 px-3.5 sm:px-4 py-2 shadow-2xl"
         aria-label="Onboarding sheet navigation"
       >
-        <div className="flex items-center gap-2">
-          <b className="sparkle-heading text-lg font-black tracking-tight text-white flex items-center gap-1.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <b className="sparkle-heading text-base sm:text-lg font-black tracking-tight text-white flex items-center gap-1.5 shrink-0">
             <span className="text-[#ff2d87]">✦</span> Sparkle
           </b>
           <span className="text-[11px] font-bold uppercase tracking-wider bg-white/10 text-[#b9a8cc] px-2 py-0.5 rounded-full ml-1 border border-white/10 hidden sm:inline-block">
@@ -351,7 +368,7 @@ export default function OnboardingSheet({
           </span>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-4">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <a
             href="#universe"
             className="text-[#b9a8cc] hover:text-white text-sm font-medium transition-colors hidden md:inline-block"
@@ -377,11 +394,19 @@ export default function OnboardingSheet({
             Roadmap
           </a>
 
+          {!isAuthenticated && !onGetStarted && (
+            <button
+              onClick={handleLogin}
+              className="h-8 px-3.5 rounded-full border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 text-xs font-semibold transition-all active:scale-95 whitespace-nowrap"
+            >
+              Log in
+            </button>
+          )}
           <button
             onClick={handleStart}
-            className="sparkle-btn text-xs sm:text-sm !py-2 !px-4 sm:!py-2.5 sm:!px-5"
+            className="h-10 px-5 rounded-full bg-[#ff1493] hover:bg-[#e61284] text-white text-xs sm:text-sm font-bold shadow-lg shadow-[#ff1493]/30 transition-all active:scale-95 whitespace-nowrap"
           >
-            Get started ✦
+            Get started
           </button>
 
           {showDismiss && onDismiss && (
@@ -396,6 +421,7 @@ export default function OnboardingSheet({
           )}
         </div>
       </nav>
+      </div>
 
       {/* Main Container */}
       <main className="max-w-[1140px] mx-auto px-5 sm:px-6 relative z-10 pb-24">
@@ -428,13 +454,27 @@ export default function OnboardingSheet({
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3.5 pt-2">
-              <button onClick={handleStart} className="sparkle-btn">
-                <span>Start Campus Setup</span>
-                <span className="text-lg">→</span>
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 pt-2">
+              <button
+                onClick={handleStart}
+                className="h-14 px-8 rounded-full bg-[#ff1493] hover:bg-[#e61284] text-white font-bold text-base shadow-xl shadow-[#ff1493]/35 flex items-center justify-center gap-2 transition-all active:scale-95"
+              >
+                <span>{isAuthenticated ? 'Start Campus Setup' : 'Get Started'}</span>
+                <span className="text-lg leading-none">→</span>
               </button>
-              <a href="#universe" className="sparkle-btn-ghost">
-                Explore the universe
+              {!isAuthenticated && !onGetStarted && (
+                <button
+                  onClick={handleLogin}
+                  className="h-10 px-6 rounded-full bg-[#ff1493]/10 hover:bg-[#ff1493]/20 border border-[#ff1493]/40 text-[#ff85c8] font-semibold text-sm flex items-center justify-center transition-all active:scale-95"
+                >
+                  Log in
+                </button>
+              )}
+              <a
+                href="#universe"
+                className="h-8 px-2 inline-flex items-center justify-center text-xs font-medium text-zinc-400 hover:text-white underline-offset-4 hover:underline transition-colors"
+              >
+                Explore Sparkle ↓
               </a>
             </div>
           </div>
@@ -956,12 +996,26 @@ export default function OnboardingSheet({
           <p className="text-base text-[#b9a8cc] max-w-[50ch]">
             A social network that doesn't ask how popular you are. Presence, privacy, connection, community.
           </p>
-          <div className="flex gap-4">
-            <button onClick={handleStart} className="sparkle-btn">
-              Get Started with Sparkle ✦
+          <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3 w-full max-w-md sm:max-w-none">
+            <button
+              onClick={handleStart}
+              className="w-full sm:w-auto h-14 px-8 rounded-full bg-[#ff1493] hover:bg-[#e61284] text-white font-bold text-base shadow-xl shadow-[#ff1493]/35 transition-all active:scale-95"
+            >
+              Get Started
             </button>
-            <a href="#universe" className="sparkle-btn-ghost">
-              Back to the top ↑
+            {!isAuthenticated && !onGetStarted && (
+              <button
+                onClick={handleLogin}
+                className="h-10 px-6 rounded-full bg-[#ff1493]/10 hover:bg-[#ff1493]/20 border border-[#ff1493]/40 text-[#ff85c8] font-semibold text-sm transition-all active:scale-95"
+              >
+                Log in
+              </button>
+            )}
+            <a
+              href="#universe"
+              className="h-8 px-2 inline-flex items-center justify-center text-xs font-medium text-zinc-400 hover:text-white underline-offset-4 hover:underline transition-colors"
+            >
+              Back to top ↑
             </a>
           </div>
           <small className="text-xs text-[#b9a8cc]/60 mt-4">

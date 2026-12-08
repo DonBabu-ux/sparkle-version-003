@@ -13,6 +13,9 @@ export interface StoryLayer {
   type: 'text' | 'music' | 'gif' | 'emoji' | 'mention' | 'poll' | 'quiz' | 'drawing' | 'reaction' | 'add_yours' | 'avatar_loop' | 'location';
   x: number;
   y: number;
+  /** Normalized 0..1 coordinates relative to the Story canvas. */
+  nx?: number;
+  ny?: number;
   scale: number;
   rotation: number;
   opacity?: number;
@@ -26,31 +29,60 @@ export interface StoryLayer {
 interface StickerRendererProps {
   stickers: StoryLayer[];
   isEditing?: boolean;
+  selectedId?: string | null;
   /**
    * Story the stickers belong to. Optional so call sites that only render
    * stickers (the composer) compile unchanged; interactive stickers disable
    * themselves while it is absent because they have nothing to record against.
    */
   storyId?: string;
+  onSelect?: (stickerId: string | null) => void;
   onInteract?: (stickerId: string, data: any) => void;
   onUpdate?: (stickerId: string, updates: any) => void;
   onDelete?: (stickerId: string) => void;
+  onDuplicate?: (stickerId: string) => void;
+  onBringForward?: (stickerId: string) => void;
+  onSendBackward?: (stickerId: string) => void;
   onEdit?: (sticker: StoryLayer) => void;
 }
+
+const clampPct = (val: number) => Math.max(6, Math.min(94, val));
 
 const StickerItem: FC<{
   sticker: StoryLayer;
   isEditing: boolean;
-  containerRef: React.RefObject<HTMLDivElement>;
+  isSelected: boolean;
+  containerRef: React.RefObject<HTMLDivElement | null>;
   storyId?: string;
+  onSelect?: (id: string | null) => void;
   onUpdate?: (id: string, updates: any) => void;
   onInteract?: (id: string, data: any) => void;
   onDelete?: (id: string) => void;
+  onDuplicate?: (id: string) => void;
+  onBringForward?: (id: string) => void;
+  onSendBackward?: (id: string) => void;
   onEdit?: (sticker: StoryLayer) => void;
-}> = ({ sticker, isEditing, containerRef, storyId, onUpdate, onInteract, onDelete, onEdit }) => {
+}> = ({
+  sticker,
+  isEditing,
+  isSelected,
+  containerRef,
+  storyId,
+  onSelect,
+  onUpdate,
+  onInteract,
+  onDelete,
+  onDuplicate,
+  onBringForward,
+  onSendBackward,
+  onEdit,
+}) => {
   const [active, setActive] = useState(false);
   const tapStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
-  
+
+  const baseX = typeof sticker.nx === 'number' ? sticker.nx * 100 : (sticker.x ?? 50);
+  const baseY = typeof sticker.ny === 'number' ? sticker.ny * 100 : (sticker.y ?? 50);
+
   // Motion values for high-performance updates
   const x = useMotionValue(0);
   const y = useMotionValue(0);
@@ -72,12 +104,21 @@ const StickerItem: FC<{
       onDragEnd: ({ offset: [dx, dy] }) => {
         if (!isEditing || sticker.locked || !containerRef.current) return;
         const container = containerRef.current.getBoundingClientRect();
-        
-        // Convert to percentage for persistence
-        const newX = ((dx + (sticker.x / 100) * container.width) / container.width) * 100;
-        const newY = ((dy + (sticker.y / 100) * container.height) / container.height) * 100;
-        
-        onUpdate?.(sticker.id, { x: newX, y: newY });
+        const width = Math.max(1, container.width);
+        const height = Math.max(1, container.height);
+
+        // Convert to clamped percentage + normalized 0..1 coordinates
+        const rawX = ((dx + (baseX / 100) * width) / width) * 100;
+        const rawY = ((dy + (baseY / 100) * height) / height) * 100;
+        const newX = clampPct(rawX);
+        const newY = clampPct(rawY);
+
+        onUpdate?.(sticker.id, {
+          x: newX,
+          y: newY,
+          nx: Number((newX / 100).toFixed(4)),
+          ny: Number((newY / 100).toFixed(4)),
+        });
         // Persisted position now lives in sticker.x/y (left/top %) — clear the
         // transient drag offsets so the two don't double-apply on re-render.
         x.set(0);
@@ -89,29 +130,33 @@ const StickerItem: FC<{
       }
     },
     {
-      drag: { from: () => [0, 0] },
-      pinch: { scaleBounds: { min: 0.5, max: 3 }, from: () => [scale.get(), rotate.get()] }
+      drag: { from: () => [0, 0], filterTaps: true },
+      pinch: { scaleBounds: { min: 0.4, max: 3 }, from: () => [scale.get(), rotate.get()] }
     }
   );
 
   if (sticker.hidden) return null;
 
   return (
-      <motion.div
+    <motion.div
       {...(isEditing ? (bind() as Record<string, unknown>) : {})}
       style={{
         position: 'absolute',
-        left: `${sticker.x}%`,
-        top: `${sticker.y}%`,
+        left: `${baseX}%`,
+        top: `${baseY}%`,
         x,
         y,
         scale,
         rotate,
         touchAction: 'none',
-        zIndex: sticker.zIndex || (active ? 50 : 20),
+        zIndex: sticker.zIndex || (active || isSelected ? 50 : 20),
         opacity: sticker.opacity !== undefined ? sticker.opacity : 1,
       }}
       onPointerDown={(e) => {
+        if (isEditing) {
+          e.stopPropagation();
+          onSelect?.(sticker.id);
+        }
         setActive(true);
         tapStartRef.current = { x: e.clientX, y: e.clientY, time: Date.now() };
       }}
@@ -120,28 +165,137 @@ const StickerItem: FC<{
         const tapStart = tapStartRef.current;
         tapStartRef.current = null;
         if (!tapStart || !isEditing || sticker.locked || !onEdit) return;
-        // A drag/pinch repositions the sticker — only a genuine tap reopens the
-        // composer. Taps that land on the sticker's own controls (voting, the
-        // camera button, the delete affordance) stay with those controls.
         const distance = Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y);
         if (distance > 8 || Date.now() - tapStart.time > 500) return;
-        if (e.target instanceof Element && e.target.closest('button')) return;
+        if (e.target instanceof Element && e.target.closest('button[data-sticker-control]')) return;
         onEdit(sticker);
       }}
-      className={`pointer-events-auto ${isEditing ? 'cursor-grab active:cursor-grabbing' : ''}`}
+      className={`pointer-events-auto -translate-x-1/2 -translate-y-1/2 ${isEditing ? 'cursor-grab active:cursor-grabbing' : ''}`}
     >
-      <div className="relative group">
-        {renderStickerContent(sticker, onInteract, storyId)}
-        
-        {isEditing && !sticker.locked && (
-          <motion.button 
+      <div
+        className={`relative group rounded-2xl transition-shadow ${
+          isEditing && isSelected ? 'ring-2 ring-[#ff1493] ring-offset-2 ring-offset-black/40 p-1' : ''
+        }`}
+      >
+        <div className={isEditing ? 'pointer-events-none' : undefined}>
+          {renderStickerContent(sticker, onInteract, storyId)}
+        </div>
+
+        {isEditing && !sticker.locked && isSelected && (
+          <div
+            className="absolute -bottom-11 left-1/2 -translate-x-1/2 flex items-center gap-1 bg-black/80 backdrop-blur-xl border border-white/20 rounded-full px-2 py-1 shadow-2xl whitespace-nowrap"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              data-sticker-control="true"
+              onClick={(e) => {
+                e.stopPropagation();
+                const nextScale = Math.max(0.5, Number(((sticker.scale || 1) - 0.15).toFixed(2)));
+                scale.set(nextScale);
+                onUpdate?.(sticker.id, { scale: nextScale });
+              }}
+              className="px-1.5 py-0.5 text-[11px] font-bold text-white/90 hover:text-white"
+              title="Smaller"
+            >
+              A-
+            </button>
+            <button
+              type="button"
+              data-sticker-control="true"
+              onClick={(e) => {
+                e.stopPropagation();
+                const nextScale = Math.min(2.8, Number(((sticker.scale || 1) + 0.15).toFixed(2)));
+                scale.set(nextScale);
+                onUpdate?.(sticker.id, { scale: nextScale });
+              }}
+              className="px-1.5 py-0.5 text-[11px] font-bold text-white/90 hover:text-white"
+              title="Larger"
+            >
+              A+
+            </button>
+            <button
+              type="button"
+              data-sticker-control="true"
+              onClick={(e) => {
+                e.stopPropagation();
+                const nextRot = ((sticker.rotation || 0) + 15) % 360;
+                rotate.set(nextRot);
+                onUpdate?.(sticker.id, { rotation: nextRot });
+              }}
+              className="px-1.5 py-0.5 text-[11px] font-bold text-white/90 hover:text-white"
+              title="Rotate 15°"
+            >
+              ↻
+            </button>
+            {onDuplicate && (
+              <button
+                type="button"
+                data-sticker-control="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDuplicate(sticker.id);
+                }}
+                className="px-1.5 py-0.5 text-[11px] font-bold text-white/90 hover:text-white"
+                title="Duplicate"
+              >
+                ⧉
+              </button>
+            )}
+            {onBringForward && (
+              <button
+                type="button"
+                data-sticker-control="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onBringForward(sticker.id);
+                }}
+                className="px-1.5 py-0.5 text-[11px] font-bold text-white/90 hover:text-white"
+                title="Bring forward"
+              >
+                ↑
+              </button>
+            )}
+            {onSendBackward && (
+              <button
+                type="button"
+                data-sticker-control="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSendBackward(sticker.id);
+                }}
+                className="px-1.5 py-0.5 text-[11px] font-bold text-white/90 hover:text-white"
+                title="Send backward"
+              >
+                ↓
+              </button>
+            )}
+            <button
+              type="button"
+              data-sticker-control="true"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete?.(sticker.id);
+              }}
+              className="px-1.5 py-0.5 text-[11px] font-bold text-rose-400 hover:text-rose-300"
+              title="Delete"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        {isEditing && !sticker.locked && !isSelected && (
+          <motion.button
+            type="button"
+            data-sticker-control="true"
             initial={{ opacity: 0, scale: 0 }}
             animate={{ opacity: 1, scale: 1 }}
             onClick={(e) => {
               e.stopPropagation();
               onDelete?.(sticker.id);
             }}
-            className="absolute -top-6 -right-6 w-8 h-8 bg-black/60 backdrop-blur-xl border border-white/20 rounded-full flex items-center justify-center text-white text-[14px] shadow-2xl active:scale-75 transition-all"
+            className="absolute -top-5 -right-5 w-7 h-7 bg-black/65 backdrop-blur-xl border border-white/20 rounded-full flex items-center justify-center text-white text-[12px] shadow-2xl active:scale-75 transition-all"
           >
             ✕
           </motion.button>
@@ -154,10 +308,15 @@ const StickerItem: FC<{
 const StickerRenderer: FC<StickerRendererProps> = ({
   stickers,
   isEditing = false,
+  selectedId = null,
   storyId,
+  onSelect,
   onInteract,
   onUpdate,
   onDelete,
+  onDuplicate,
+  onBringForward,
+  onSendBackward,
   onEdit
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -169,11 +328,16 @@ const StickerRenderer: FC<StickerRendererProps> = ({
           key={sticker.id}
           sticker={sticker}
           isEditing={isEditing}
+          isSelected={selectedId === sticker.id}
           containerRef={containerRef}
           storyId={storyId}
+          onSelect={onSelect}
           onUpdate={onUpdate}
           onInteract={onInteract}
           onDelete={onDelete}
+          onDuplicate={onDuplicate}
+          onBringForward={onBringForward}
+          onSendBackward={onSendBackward}
           onEdit={onEdit}
         />
       ))}

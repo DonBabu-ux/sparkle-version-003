@@ -209,6 +209,8 @@ interface ChatState {
   setEditing: (editing: { messageId?: string; chatId?: string; originalContent?: string; startedAt?: number }) => void;
   clearEditing: () => void;
   setDraft: (chatId: string, text: string) => void;
+  lastServerSequence: number;
+  setLastServerSequence: (seq: number) => void;
   startEdit: (chatId: string, messageId: string, content: string) => void;
   finishEdit: (chatId: string) => void;
   updateSenderMessagePermissions: (chatId: string, senderId: string, permissions: any, privacyVersion?: number) => void;
@@ -235,6 +237,11 @@ export const useChatStore = create<ChatState>()(
         replyTargets: {},
         editing: {},
         chatNicknames: {},
+        lastServerSequence: 0,
+        setLastServerSequence: (seq) =>
+          set((state) => ({
+            lastServerSequence: Math.max(state.lastServerSequence || 0, Number(seq) || 0),
+          })),
 
         normalizeMessage: (raw) => {
           if (!raw) return raw;
@@ -384,7 +391,6 @@ export const useChatStore = create<ChatState>()(
                 last_message_time: latestTime,
                 last_message_status: latest.status || 'sent',
                 last_message_sender_id: latestSenderId,
-                partner_online: true,
               };
               updatedConversations = [newConv, ...state.conversations];
             }
@@ -395,7 +401,9 @@ export const useChatStore = create<ChatState>()(
               updatedConversations.unshift(updatedConv);
             }
 
+            const nextSeq = Number((latest as any).server_sequence) || 0;
             return {
+              lastServerSequence: Math.max(state.lastServerSequence || 0, nextSeq),
               messagesByConversation: {
                 ...state.messagesByConversation,
                 [chatId]: sortedMsgs,
@@ -773,9 +781,21 @@ export const useChatStore = create<ChatState>()(
         updateMessage: (chatId, msgId, updates) => {
           set((state) => {
             const currentMsgs = state.messagesByConversation[chatId] || [];
-            const updatedMsgs = currentMsgs.map((m) =>
-              m.message_id === msgId || m.id === msgId ? { ...m, ...updates } : m
-            );
+            const updatedMsgs = currentMsgs.map((m) => {
+              if (m.message_id !== msgId && m.id !== msgId) return m;
+              const nextUpdates = { ...updates };
+              if (nextUpdates.status && m.status) {
+                const curRank = getStatusRank(m.status);
+                const nextRank = getStatusRank(nextUpdates.status);
+                if (nextRank < curRank) {
+                  delete nextUpdates.status;
+                }
+              }
+              if (m.is_read) {
+                nextUpdates.is_read = true;
+              }
+              return { ...m, ...nextUpdates };
+            });
             return {
               messagesByConversation: {
                 ...state.messagesByConversation,
@@ -1104,8 +1124,9 @@ export const useChatStore = create<ChatState>()(
           // messagesByConversation is intentionally NOT persisted: it grew to
           // the full history of every chat and made store hydration the slow
           // part of opening Messages. Chat windows are refetched (paged) on
-          // open; drafts and conversation metadata stay cached.
+          // open; drafts, durable sync cursor, and conversation metadata stay cached.
           drafts: state.drafts,
+          lastServerSequence: state.lastServerSequence,
         }),
       }
     )

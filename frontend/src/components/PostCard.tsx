@@ -13,6 +13,7 @@ import { useNetworkStore } from '../store/networkStore';
 import { useOfflineQueueStore } from '../store/offlineQueueStore';
 import { useFeedStore } from '../store/feedStore';
 import { formatCount } from '../utils/format';
+import { getMediaUrl, isVideoUrl } from '../utils/imageUtils';
 import MentionText from './MentionText';
 import Avatar from './Avatar';
 import PostHeader from './PostHeader';
@@ -246,7 +247,7 @@ const PostCard: React.FC<PostCardProps> = ({ post }) => {
 
   const isVideo = 
     post.media_type === 'video' || 
-    post.media_url?.match(/\.(mp4|webm|ogg|mov|quicktime)$/i);
+    isVideoUrl(post.media_url);
 const isTextOnly =
   (!post.media_url ||
   post.media_url === 'undefined' ||
@@ -276,7 +277,6 @@ const isDeletedAuthor = Boolean(
   }
 
   const timeAgo = formatDistanceToNow(new Date(post.created_at));
-  const getMediaUrl = (url: string) => url.startsWith('http') ? url : `${api.defaults.baseURL}${url}`;
 
   const getFeelingIcon = (feeling: string) => {
     const f = feeling.toLowerCase();
@@ -549,7 +549,7 @@ post.media_files.length === 2 ? 'grid-cols-2' :
 }`}>
 {post.media_files.slice(0, 4).map((file, idx) => (
 <div
-key={idx}
+key={file.url || idx}
 className={clsx(
 "relative overflow-hidden",
 post.media_files!.length === 1

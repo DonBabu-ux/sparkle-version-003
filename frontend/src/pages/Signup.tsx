@@ -317,7 +317,7 @@ export default function Signup() {
 
   if (step === 1) {
     return (
-      <div className="relative flex min-h-dvh w-full flex-col overflow-x-hidden bg-[#FFF3F8] font-sans text-[#10112D] selection:bg-[#FF008C] selection:text-white dark:bg-zinc-950 dark:text-white">
+      <div className="relative flex min-h-dvh w-full flex-col overflow-x-hidden bg-[#FFF3F8] pt-safe pb-safe pl-safe pr-safe font-sans text-[#10112D] selection:bg-[#FF008C] selection:text-white dark:bg-zinc-950 dark:text-white">
         {/* ── 1. BACKGROUND: blush base, central illumination, corner curves, layered ellipses ── */}
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
           {/* Soft central pink illumination */}
@@ -581,7 +581,7 @@ export default function Signup() {
   }
 
   return (
-    <div className="flex min-h-dvh items-center justify-center overflow-x-hidden bg-[#f8e7ed] p-6 font-sans text-[#18181b] dark:bg-zinc-900 dark:text-zinc-100">
+    <div className="flex min-h-dvh items-center justify-center overflow-x-hidden bg-[#f8e7ed] p-6 pt-safe pb-safe pl-safe pr-safe font-sans text-[#18181b] dark:bg-zinc-900 dark:text-zinc-100">
       <div className={`relative z-10 grid w-full max-w-[1080px] grid-cols-1 items-center gap-8 transition-all duration-700 ease-out lg:grid-cols-2 ${mounted ? 'translate-y-0 opacity-100' : 'translate-y-4 opacity-0'}`}>
 
         {/* LEFT: Image + Branding */}

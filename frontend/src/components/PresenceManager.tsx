@@ -15,6 +15,7 @@
  */
 import { useEffect, useRef } from 'react';
 import { useSocket } from '../hooks/useSocket';
+import { useMessageSocket } from '../hooks/useMessageSocket';
 import { useUserStore } from '../store/userStore';
 import { logger } from '../utils/logger';
 
@@ -24,6 +25,10 @@ const BACKGROUND_GRACE_MS   = 30_000;   // keep online 30 s after tab hides
 export default function PresenceManager() {
   const socket  = useSocket();
   const { user, isAuthenticated } = useUserStore();
+
+  // Keep real-time message listeners, delta cursor sync, delivery acks, and
+  // outbox flushing active across all routes (not only when Messages is open).
+  useMessageSocket();
   // NOTE: this component previously rendered a second global "Reconnecting..."
   // banner. It duplicated the chat's connection UI, false-fired on routine
   // reconnects, and sat over content while the chat handled the same state

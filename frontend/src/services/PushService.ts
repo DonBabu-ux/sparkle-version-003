@@ -37,6 +37,19 @@ interface RecentMessageRecord {
   timestamp: number;
 }
 const recentChatMessages = new Map<string, RecentMessageRecord[]>();
+const seenNotificationKeys = new Set<string>();
+const MAX_SEEN_NOTIF_KEYS = 300;
+
+function markNotificationKeySeen(key: string): boolean {
+  if (!key) return false;
+  if (seenNotificationKeys.has(key)) return true;
+  seenNotificationKeys.add(key);
+  if (seenNotificationKeys.size > MAX_SEEN_NOTIF_KEYS) {
+    const oldest = seenNotificationKeys.values().next().value;
+    if (oldest) seenNotificationKeys.delete(oldest);
+  }
+  return false;
+}
 
 /**
  * Generate a deterministic, stable 31-bit positive integer ID for a chat notification.
@@ -238,6 +251,12 @@ async function showForegroundHeadsUp(title: string | undefined, body: string | u
   const type = String(d.type || '');
   if (type === 'incoming_call') {
     void showIncomingCallNotification(d);
+    return;
+  }
+
+  // Deduplicate by messageId / eventId so FCM + sync never stack duplicate cards
+  const dedupId = String(d.messageId || d.message_id || d.eventId || d.id || '');
+  if (dedupId && markNotificationKeySeen(`${type || 'msg'}:${dedupId}`)) {
     return;
   }
   const extra: Record<string, unknown> = { ...d };

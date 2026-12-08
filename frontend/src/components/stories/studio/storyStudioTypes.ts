@@ -1,3 +1,6 @@
+export const STORY_VIDEO_MAX_DURATION_SECONDS = 90;
+export const SUPPORTED_STORY_VIDEO_EXT_RE = /\.(mp4|m4v|webm|mov|avi|3gp|3gpp)$/i;
+
 export type MagicFilterCategory = 'filters' | 'portrait' | 'light' | 'vintage' | 'cinematic' | 'colour';
 
 export type MagicFilterId =

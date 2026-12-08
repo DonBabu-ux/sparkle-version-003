@@ -88,7 +88,6 @@ import {
 import { clsx } from 'clsx';
 import { motion, AnimatePresence } from 'framer-motion';
 import AppScreen from '../components/AppScreen';
-import { useMessageSocket } from '../hooks/useMessageSocket';
 import { logger } from '../utils/logger';
 import { validateFile, validateFiles } from '../utils/fileValidation';
 
@@ -403,8 +402,7 @@ export default function Messages() {
   // never used as a useEffect dependency so inbox changes don't re-trigger effects.
   const conversationsRef = useRef<ChatConversation[]>([]);
 
-  // Activate real-time message socket updates
-  useMessageSocket();
+  // Real-time message socket updates are owned globally by PresenceManager.tsx.
 
   // --- Per-Chat Privacy Protection States & Dynamic Capacitor Bridge ---
   const [activePrivacy, setActivePrivacy] = useState<{
@@ -5182,14 +5180,7 @@ export default function Messages() {
                               <span style={{ color: 'rgba(255,255,255,0.85)' }}>{safeTime(msg.sent_at || msg.created_at || '')}</span>
                               {isMe && (
                                 <div className="flex items-center -ml-0.5">
-                                  {(selectedChat?.is_group || selectedChat?.chat_type === 'group') ? (
-                                    msg.status === 'failed' || msg.status === 'blocked' ? null
-                                    : msg.status === 'sending' || msg.status === 'queued' ? (
-                                      <Clock size={12} className="text-[#cbd5e1] ml-1 drop-shadow-md" strokeWidth={2} />
-                                    ) : (
-                                      <Check size={15} className="text-[#cbd5e1] drop-shadow-md" strokeWidth={3} />
-                                    )
-                                  ) : msg.status === 'failed' || msg.status === 'blocked' ? null : msg.is_read || msg.status === 'read' || msg.status === 'seen' ? (
+                                  {msg.status === 'failed' || msg.status === 'blocked' ? null : msg.is_read || msg.status === 'read' || msg.status === 'seen' ? (
                                     <div className="flex -space-x-[7px] drop-shadow-md">
                                       <Check size={15} className="text-[#38bdf8]" strokeWidth={3} />
                                       <Check size={15} className="text-[#38bdf8]" strokeWidth={3} />

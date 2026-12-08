@@ -323,7 +323,7 @@ export default function Login() {
   };
 
   return (
-    <div className="flex min-h-dvh items-center justify-center overflow-x-hidden bg-[#f8e7ed] p-6 font-sans dark:bg-zinc-900">
+    <div className="flex min-h-dvh items-center justify-center overflow-x-hidden bg-[#f8e7ed] p-6 pt-safe pb-safe pl-safe pr-safe font-sans dark:bg-zinc-900">
 
       <div className={`relative z-10 grid w-full max-w-[1080px] grid-cols-1 items-center gap-8 transition-all duration-700 ease-out lg:grid-cols-[1.1fr_400px] lg:gap-16 ${mounted ? 'translate-y-0 opacity-100' : 'translate-y-5 opacity-0'}`}>
 

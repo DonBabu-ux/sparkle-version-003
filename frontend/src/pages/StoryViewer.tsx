@@ -14,6 +14,8 @@ import { emitHeart } from '../components/TikTokHearts';
 import Spinner from '../components/ui/Spinner';
 import StoryAudioManager from '../audio/managers/StoryAudioManager';
 import AudioReactiveVisualizer from '../components/stories/AudioReactiveVisualizer';
+import { App as CapacitorApp } from '@capacitor/app';
+import { formatStoryRelativeTime } from '../utils/format';
 import { logger } from '../utils/logger';
 
 // REAL LOGOS SVGS
@@ -83,7 +85,10 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
   const { user: currentUser } = useUserStore();
 
   const closeViewer = useCallback(() => {
-    StoryAudioManager.getInstance().stop();
+    StoryAudioManager.getInstance().stopImmediate();
+    if (videoRef.current) {
+      videoRef.current.pause();
+    }
     const st = location.state as any;
     if (st?.returnTo) {
       navigate(st.returnTo, {
@@ -104,7 +109,7 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
     const seq: string[] = Array.isArray(st?.storySequenceIds) ? st.storySequenceIds : [];
     const idx = userId ? seq.indexOf(String(userId)) : -1;
     if (idx >= 0 && idx + 1 < seq.length) {
-      StoryAudioManager.getInstance().stop();
+      StoryAudioManager.getInstance().stopImmediate();
       navigate(`/stories/${seq[idx + 1]}`, { replace: true, state: st });
       return;
     }
@@ -135,9 +140,10 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
   const toggleVideoMute = () => {
     const next = !videoMuted;
     setVideoMuted(next);
+    StoryAudioManager.getInstance().setMuted(next);
     const vid = videoRef.current;
     if (vid) {
-      vid.muted = next;
+      vid.muted = next || Boolean(userStories?.stories[currentIndex]?.audio_url);
       // Un-muting is a user gesture, so nudge playback if it stalled.
       if (!next && vid.paused && playbackState === 'Playing') {
         vid.play().catch(() => {});
@@ -200,14 +206,7 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
   const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const hasSwiped = useRef<boolean>(false);
 
-  const formatStoryTimeAgo = (dateStr?: string) => {
-    if (!dateStr) return 'just now';
-    const diff = Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000);
-    if (diff < 60) return 'just now';
-    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-    return `${Math.floor(diff / 86400)}d ago`;
-  };
+  const formatStoryTimeAgo = (dateStr?: string) => formatStoryRelativeTime(dateStr);
 
   // First paint is served from the router state / story cache. Those values can
   // be stale (24h expiry, or an author hiding their story from this viewer), so
@@ -396,35 +395,80 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
 
   // --- Playback State Machine and Audio Handling ---
   useEffect(() => {
+    // Always stop previous story audio immediately before initializing the next
+    StoryAudioManager.getInstance().stopImmediate();
     if (!userStories || !userStories.stories[currentIndex]) return;
     const current = userStories.stories[currentIndex];
+    let cancelled = false;
 
     // Reset media loading status
     setVideoError(false);
     setMediaLoaded(current.media_type === 'text');
     setPlaybackState(current.media_type === 'text' ? 'Ready' : 'LoadingMedia');
 
-    // Auto-play music if attached using global manager
+    // Auto-play music if attached using global manager with story ownership
     if (current.audio_url) {
       setPlaybackState('LoadingAudio');
-      StoryAudioManager.getInstance().play(current.audio_url, current.audio_start || 0, current.audio_duration || 15)
+      StoryAudioManager.getInstance()
+        .play(current.audio_url, current.audio_start || 0, current.audio_duration || 15, current.story_id)
         .then(() => {
-          setPlaybackState(prev => prev === 'LoadingAudio' ? 'Ready' : prev);
+          if (!cancelled) setPlaybackState(prev => prev === 'LoadingAudio' ? 'Ready' : prev);
         })
         .catch(() => {
-          // If playback fails, proceed anyway
-          setPlaybackState(prev => prev === 'LoadingAudio' ? 'Ready' : prev);
+          if (!cancelled) setPlaybackState(prev => prev === 'LoadingAudio' ? 'Ready' : prev);
         });
-    } else {
-      StoryAudioManager.getInstance().stop();
     }
+
+    return () => {
+      cancelled = true;
+      StoryAudioManager.getInstance().stopImmediate();
+    };
   }, [currentIndex, userStories]);
 
-  // Closing the viewer (X, back button, navigation) must stop the music —
-  // otherwise the track keeps playing behind the feed.
+  // Closing the viewer (X, back button, navigation) or backgrounding the app
+  // must immediately stop all Story-owned audio and video playback.
   useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        StoryAudioManager.getInstance().pause();
+        if (videoRef.current && !videoRef.current.paused) {
+          videoRef.current.pause();
+        }
+        setPlaybackState(p => (p === 'Playing' ? 'Paused' : p));
+      }
+    };
+    const onPopState = () => {
+      StoryAudioManager.getInstance().stopImmediate();
+      if (videoRef.current) videoRef.current.pause();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('popstate', onPopState);
+
+    let appStateHandle: { remove: () => Promise<void> } | null = null;
+    try {
+      void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+        if (!isActive) {
+          StoryAudioManager.getInstance().pause();
+          if (videoRef.current && !videoRef.current.paused) {
+            videoRef.current.pause();
+          }
+          setPlaybackState(p => (p === 'Playing' ? 'Paused' : p));
+        }
+      }).then((h) => {
+        appStateHandle = h;
+      });
+    } catch (_) {
+      // web environment
+    }
+
     return () => {
-      StoryAudioManager.getInstance().stop();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('popstate', onPopState);
+      if (appStateHandle) void appStateHandle.remove();
+      StoryAudioManager.getInstance().stopImmediate();
+      if (videoRef.current) {
+        videoRef.current.pause();
+      }
     };
   }, []);
 
@@ -904,7 +948,7 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
                      key={currentStory.story_id}
                       ref={videoRef}
                       src={getMediaUrl(currentStory.media_url)}
-                      muted={videoMuted}
+                      muted={videoMuted || Boolean(currentStory.audio_url)}
                       playsInline
                      preload="auto"
                      className="h-full w-full object-cover"

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getOptimizedMediaUrl, getMediaUrl } from '../utils/imageUtils';
+import { getOptimizedMediaUrl, getMediaUrl, getDirectMediaUrl } from '../utils/imageUtils';
 import { useNetworkStore } from '../store/networkStore';
 
 interface ProgressiveImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
@@ -38,6 +38,7 @@ const buildLadder = (src, quality, width, cacheBust) => {
   push(getOptimizedMediaUrl(src, quality, width));
   push(getOptimizedMediaUrl(src, 'high', width));
   push(getMediaUrl(src));
+  push(getDirectMediaUrl(src));
   return ladder;
 };
 
@@ -79,21 +80,26 @@ export const ProgressiveImage: React.FC<ProgressiveImageProps> = ({
     const freshInitialQuality = saveDataMode || quality === 'weak' || quality === 'unstable' ? 'low' : 'medium';
 
     clearRetryTimer();
-    setLadder(buildLadder(src, freshInitialQuality, width, cacheBust));
+    const nextLadder = buildLadder(src, freshInitialQuality, width, cacheBust);
+    setLadder(nextLadder);
     setAttempt(0);
     setIsLoaded(false);
     setIsHdLoaded(false);
-    setError(false);
+    setError(nextLadder.length === 0);
 
     if (preloadRef.current) {
       preloadRef.current.onload = null;
       preloadRef.current = null;
     }
 
-    // Safety Guardian: Force fully visible state after 1000ms to guarantee no blank space
+    if (nextLadder.length === 0) {
+      return;
+    }
+
+    // Safety Guardian for slow connections: only reveal after 15s if still pending
     const forceShowTimer = setTimeout(() => {
       setIsLoaded(true);
-    }, 1000);
+    }, 15000);
 
     return () => {
       clearTimeout(forceShowTimer);
@@ -184,7 +190,7 @@ export const ProgressiveImage: React.FC<ProgressiveImageProps> = ({
       )}
 
       {/* 2. Optimized Image (Loads compressed medium first, then silent HD swap on success) */}
-      {!error && (
+      {!error && currentSrc && (
         <img
           loading="lazy"
           {...props}

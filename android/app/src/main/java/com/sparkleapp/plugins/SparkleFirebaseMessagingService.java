@@ -1,5 +1,11 @@
 package com.sparkleapp.plugins;
 
+import androidx.work.Constraints;
+import androidx.work.ExistingWorkPolicy;
+import androidx.work.NetworkType;
+import androidx.work.OneTimeWorkRequest;
+import androidx.work.WorkManager;
+
 import com.capacitorjs.plugins.pushnotifications.PushNotificationsPlugin;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
@@ -49,10 +55,29 @@ public class SparkleFirebaseMessagingService extends FirebaseMessagingService {
             return;
         }
 
+        if ("message".equals(type) || "chat".equals(type) || "chat_message".equals(type)) {
+            enqueueMessageSync();
+        }
+
         // Everything else stays exactly as it was: hand it to Capacitor's
         // push-notifications plugin, which owns tokens, the JS
         // pushNotificationReceived event and notification-message rendering.
         PushNotificationsPlugin.sendRemoteMessage(remoteMessage);
+    }
+
+    private void enqueueMessageSync() {
+        try {
+            Constraints constraints = new Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build();
+            OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(SparkleMessageSyncWorker.class)
+                    .setConstraints(constraints)
+                    .build();
+            WorkManager.getInstance(getApplicationContext())
+                    .enqueueUniqueWork("sparkle_msg_sync", ExistingWorkPolicy.REPLACE, request);
+        } catch (Exception ignored) {
+            // Non-fatal if WorkManager is unavailable in a restricted context
+        }
     }
 
     @Override

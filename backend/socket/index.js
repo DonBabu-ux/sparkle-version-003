@@ -267,15 +267,24 @@ socket.on('get-rooms', () => {
             const { chatId, isTyping } = data;
             if (!chatId) return;
 
-            // Check sender's typing_indicator_enabled setting
+            // Check sender's per-chat and global typing_indicator_enabled setting
             try {
                 const [pRows] = await pool.query(
-                    'SELECT typing_indicator_enabled FROM chat_privacy_settings WHERE chat_id = ? AND user_id = ?',
+                    'SELECT typing_indicator_enabled FROM chat_privacy_settings WHERE chat_id = ? AND user_id = ? LIMIT 1',
                     [chatId, socket.userId]
                 );
-                if (pRows && pRows.length > 0 && pRows[0].typing_indicator_enabled === 0) {
-                    // Typing indicator privacy is disabled — do not transmit event
+                const chatOverride = pRows && pRows.length > 0 ? pRows[0].typing_indicator_enabled : null;
+                if (chatOverride === 0) {
                     return;
+                }
+                if (chatOverride === null || chatOverride === undefined) {
+                    const [uRows] = await pool.query(
+                        'SELECT default_typing_indicator FROM users WHERE user_id = ? LIMIT 1',
+                        [socket.userId]
+                    );
+                    if (uRows && uRows.length > 0 && uRows[0].default_typing_indicator === 0) {
+                        return;
+                    }
                 }
             } catch (pErr) {
                 // If query fails, fallback to normal broadcast
@@ -764,39 +773,38 @@ socket.on('get-rooms', () => {
                         if (trueRecipientId) {
                             io.to(`user:${trueRecipientId}`).emit('chat-updated', { chatId: finalChatId });
 
-                            // Push Notification queueing for offline recipient
-                            const isOnline = userSockets.has(trueRecipientId) && userSockets.get(trueRecipientId).size > 0;
-                            if (!isOnline) {
-                                try {
-                                    const { buildMessageNotificationPayload } = require('../utils/notificationPayloadHelper');
-                                    const payload = buildMessageNotificationPayload({
-                                        sender: {
-                                            user_id: socket.userId,
-                                            name: message.sender_name || socket.user?.name,
-                                            username: message.sender_username || socket.user?.username,
-                                            avatar_url: message.sender_avatar || socket.user?.avatar_url
-                                        },
-                                        message: {
-                                            message_id: messageId,
-                                            chat_id: finalChatId,
-                                            conversation_id: message.conversation_id,
-                                            content: message.content,
-                                            type: message.type,
-                                            media_url: message.media_url,
-                                            metadata: message.metadata,
-                                            sent_at: message.sent_at,
-                                            server_sequence: message.server_sequence
-                                        }
-                                    });
-                                    await queuePushNotification(trueRecipientId, {
-                                        type: 'message',
-                                        title: payload.title,
-                                        body: payload.body,
-                                        data: payload.data
-                                    });
-                                } catch (pushQueueErr) {
-                                    logger.warn('[Socket queuePushNotification error]:', pushQueueErr?.message || pushQueueErr);
-                                }
+                            // Queue push notification independently of whether the recipient has an
+                            // active socket (app open on Home, another chat, or backgrounded).
+                            // Client-side PushService deduplicates by messageId so no duplicates show.
+                            try {
+                                const { buildMessageNotificationPayload } = require('../utils/notificationPayloadHelper');
+                                const payload = buildMessageNotificationPayload({
+                                    sender: {
+                                        user_id: socket.userId,
+                                        name: message.sender_name || socket.user?.name,
+                                        username: message.sender_username || socket.user?.username,
+                                        avatar_url: message.sender_avatar || socket.user?.avatar_url
+                                    },
+                                    message: {
+                                        message_id: messageId,
+                                        chat_id: finalChatId,
+                                        conversation_id: message.conversation_id,
+                                        content: message.content,
+                                        type: message.type,
+                                        media_url: message.media_url,
+                                        metadata: message.metadata,
+                                        sent_at: message.sent_at,
+                                        server_sequence: message.server_sequence
+                                    }
+                                });
+                                await queuePushNotification(trueRecipientId, {
+                                    type: 'message',
+                                    title: payload.title,
+                                    body: payload.body,
+                                    data: payload.data
+                                });
+                            } catch (pushQueueErr) {
+                                logger.warn('[Socket queuePushNotification error]:', pushQueueErr?.message || pushQueueErr);
                             }
                         }
 

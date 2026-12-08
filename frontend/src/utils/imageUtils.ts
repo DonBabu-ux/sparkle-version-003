@@ -93,18 +93,44 @@ export const getMediaUrl = (url?: string | null): string => {
     return '';
   }
 
-  if (isDeadCloudinaryUrl(url)) {
+  const trimmed = url.trim().replace(/\\/g, '/');
+
+  if (isDeadCloudinaryUrl(trimmed)) {
     return '';
   }
 
-  if (url.startsWith('/uploads')) {
-    return `${BASE_URL}${url}`;
+  if (trimmed.startsWith('/uploads')) {
+    return `${BASE_URL}${trimmed}`;
+  }
+
+  if (trimmed.startsWith('uploads/')) {
+    return `${BASE_URL}/${trimmed}`;
+  }
+
+  if (trimmed.startsWith('media/')) {
+    return `${R2_PUBLIC_PREFIXES[0]}/${trimmed}`;
   }
 
   // R2 public CDN URLs — serve directly
-  if (isR2Url(url)) return url;
+  if (isR2Url(trimmed)) return trimmed;
 
-  return rewriteToImageKit(url);
+  return rewriteToImageKit(trimmed);
+};
+
+/**
+ * Returns the direct origin URL without ImageKit rewriting (used as final
+ * fallback in ProgressiveImage if the ImageKit proxy fails).
+ */
+export const getDirectMediaUrl = (url?: string | null): string => {
+  if (!url || url === 'null' || url === 'undefined' || url.trim() === '') {
+    return '';
+  }
+  const trimmed = url.trim().replace(/\\/g, '/');
+  if (isDeadCloudinaryUrl(trimmed)) return '';
+  if (trimmed.startsWith('/uploads')) return `${BASE_URL}${trimmed}`;
+  if (trimmed.startsWith('uploads/')) return `${BASE_URL}/${trimmed}`;
+  if (trimmed.startsWith('media/')) return `${R2_PUBLIC_PREFIXES[0]}/${trimmed}`;
+  return trimmed;
 };
 
 /**
@@ -122,7 +148,7 @@ export const getSafeVideoUrl = (url?: string | null): string => {
 };
 
 /** Extensions that are video containers rather than images. */
-const VIDEO_EXT_RE = /\.(mp4|webm|ogg|quicktime|mov|m3u8)$/i;
+const VIDEO_EXT_RE = /\.(mp4|m4v|webm|ogg|quicktime|mov|m3u8|3gp|3gpp)$/i;
 
 /**
  * Does this URL point at a video?

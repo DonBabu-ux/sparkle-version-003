@@ -6,7 +6,12 @@ const { serverError } = require('../utils/serverError');
 const crypto = require('crypto');
 const notificationController = require('./notification.controller');
 const MediaService = require('../services/media.service');
+const MediaResolverService = require('../services/mediaResolver.service');
 const { resolveStoryAudience, canViewStory } = require('../services/story-audience.service');
+const {
+    STORY_VIDEO_MAX_DURATION_SECONDS,
+    STORY_VIDEO_SUPPORTED_EXTENSIONS
+} = require('../config/constants');
 
 // Helper to trim video server-side via Cloudinary video transformations
 const trimCloudinaryVideo = (url, start, duration) => {
@@ -41,18 +46,31 @@ const getSafeAvatarUrl = (url) => {
     return url;
 };
 
-// Helper for post media - prioritizes internal uploads, fallbacks for broken external
+// Helper for post media - resolves R2 object keys, local /uploads, and filters dead external hotlinks
 const getSafeMediaUrl = (url) => {
-    if (!url) return null;
-    let safeUrl = url.replace(/\\/g, '/');
-    if (!safeUrl.startsWith('/') && safeUrl.startsWith('uploads/')) {
-        safeUrl = '/' + safeUrl;
-    }
-    if (safeUrl.startsWith('/uploads/')) return safeUrl;
+    if (!url || typeof url !== 'string') return null;
+    let safeUrl = url.trim().replace(/\\/g, '/');
+    if (!safeUrl || safeUrl === 'null' || safeUrl === 'undefined') return null;
     if (safeUrl.includes('fbcdn.net') || safeUrl.includes('fbsbx.com')) {
         return '/uploads/defaults/no-image.png';
     }
-    return safeUrl;
+    if (safeUrl.startsWith('/uploads/')) return safeUrl;
+    if (safeUrl.startsWith('uploads/')) return '/' + safeUrl;
+    if (safeUrl.startsWith('media/')) {
+        return MediaResolverService.resolve(safeUrl) || safeUrl;
+    }
+    return MediaResolverService.resolve(safeUrl) || safeUrl;
+};
+
+const sanitizePostMediaFiles = (mediaFiles) => {
+    if (!Array.isArray(mediaFiles)) return mediaFiles;
+    return mediaFiles
+        .filter((item) => item && (item.url || item.media_url))
+        .map((item) => ({
+            ...item,
+            url: getSafeMediaUrl(item.url || item.media_url)
+        }))
+        .filter((item) => Boolean(item.url));
 };
 
 // Deezer preview CDN audio must be same-origin for the Web Audio graph
@@ -287,6 +305,7 @@ const getFeedPosts = async (req, res) => {
         let sanitizedPosts = finalPage.map(post => ({
             ...post,
             media_url: getSafeMediaUrl(post.media_url),
+            media_files: sanitizePostMediaFiles(post.media_files),
             avatar_url: getSafeAvatarUrl(post.avatar_url),
             timestamp: post.created_at,
             _id: post.post_id,
@@ -348,6 +367,7 @@ const getNewPosts = async (req, res) => {
         const sanitizedPosts = (posts || []).map(post => ({
             ...post,
             media_url: getSafeMediaUrl(post.media_url),
+            media_files: sanitizePostMediaFiles(post.media_files),
             avatar_url: getSafeAvatarUrl(post.avatar_url),
             timestamp: post.created_at,
             _id: post.post_id, // For frontend compatibility
@@ -668,7 +688,7 @@ const createStory = async (req, res) => {
             // Try to determine from URL extension; fall back to an explicit
             // media_type from the body (moment reshare URLs often carry no
             // recognizable extension).
-            const videoExtensions = ['.mp4', '.webm', '.mov', '.avi', '.mkv', '.mpg', '.mpeg'];
+            const videoExtensions = STORY_VIDEO_SUPPORTED_EXTENSIONS;
             if (videoExtensions.some(ext => String(media_url).toLowerCase().includes(ext))) {
                 media_type = 'video';
             } else if (req.body.media_type === 'video' || req.body.media_type === 'image') {
@@ -708,6 +728,12 @@ const createStory = async (req, res) => {
         const width = req.body.width ? parseInt(req.body.width) : null;
         const height = req.body.height ? parseInt(req.body.height) : null;
         const duration = req.body.duration ? parseFloat(req.body.duration) : null;
+        const effectiveVideoDuration = req.body.video_duration ? parseFloat(req.body.video_duration) : duration;
+        if (media_type === 'video' && Number.isFinite(effectiveVideoDuration) && effectiveVideoDuration > STORY_VIDEO_MAX_DURATION_SECONDS) {
+            return res.status(400).json({
+                error: `Story video duration cannot exceed ${STORY_VIDEO_MAX_DURATION_SECONDS} seconds`
+            });
+        }
         const file_size = req.body.file_size ? parseInt(req.body.file_size) : null;
         const processing_status = req.body.processing_status || 'PUBLISHED';
 
@@ -756,15 +782,17 @@ const createStory = async (req, res) => {
                             story_layers.push({
                                 id: st.id || st.sticker_id || `st-${idx}-${Date.now()}`,
                                 type: st.type || 'emoji',
-                                x: st.x || 50,
-                                y: st.y || 50,
-                                scale: st.scale || 1,
-                                rotation: st.rotation || 0,
+                                x: st.x ?? 50,
+                                y: st.y ?? 50,
+                                nx: typeof st.nx === 'number' ? st.nx : Number(((st.x ?? 50) / 100).toFixed(4)),
+                                ny: typeof st.ny === 'number' ? st.ny : Number(((st.y ?? 50) / 100).toFixed(4)),
+                                scale: st.scale ?? 1,
+                                rotation: st.rotation ?? 0,
                                 opacity: 1,
-                                zIndex: idx + 1,
+                                zIndex: st.zIndex ?? (idx + 1),
                                 locked: false,
                                 hidden: false,
-                                data: st.config || {}
+                                data: st.config || st.data || {}
                             });
                         });
                     }

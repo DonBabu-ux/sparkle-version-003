@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Play, Pause, RotateCcw, Film, X } from 'lucide-react';
+import { Play, Pause, RotateCcw, Film, X, AlertCircle } from 'lucide-react';
+import { STORY_VIDEO_MAX_DURATION_SECONDS } from './storyStudioTypes';
 
 interface StoryVideoTrimmerProps {
   videoUrl: string;
@@ -13,7 +14,7 @@ interface StoryVideoTrimmerProps {
   onCancel: () => void;
 }
 
-const MAX_STORY_SECONDS = 15;
+const MAX_STORY_SECONDS = STORY_VIDEO_MAX_DURATION_SECONDS;
 
 const fmt = (sec: number) => {
   const s = Math.max(0, Math.floor(sec));
@@ -32,13 +33,16 @@ const StoryVideoTrimmer: React.FC<StoryVideoTrimmerProps> = ({
   onApply,
   onCancel,
 }) => {
-  const total = Math.max(1, duration || 15);
+  const [detectedDuration, setDetectedDuration] = useState<number>(duration || 0);
+  const total = Math.max(1, detectedDuration || duration || MAX_STORY_SECONDS);
   const [start, setStart] = useState<number>(initialTrimStart ?? 0);
   const [end, setEnd] = useState<number>(
     Math.min(total, (initialTrimStart ?? 0) + (initialTrimDuration ?? Math.min(MAX_STORY_SECONDS, total)))
   );
   const [currentTime, setCurrentTime] = useState<number>(initialTrimStart ?? 0);
   const [playing, setPlaying] = useState(true);
+  const [videoReady, setVideoReady] = useState(false);
+  const [videoLoadError, setVideoLoadError] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -46,6 +50,21 @@ const StoryVideoTrimmer: React.FC<StoryVideoTrimmerProps> = ({
     if (!v) return;
     v.currentTime = start;
   }, []);
+
+  const handleLoadedMetadata = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    setVideoReady(true);
+    setVideoLoadError(false);
+    if (Number.isFinite(v.duration) && v.duration > 0) {
+      setDetectedDuration(v.duration);
+      const nextEnd = Math.min(
+        v.duration,
+        (initialTrimStart ?? 0) + (initialTrimDuration ?? Math.min(MAX_STORY_SECONDS, v.duration))
+      );
+      setEnd(Math.max(1, nextEnd));
+    }
+  };
 
   const handleTimeUpdate = () => {
     const v = videoRef.current;
@@ -126,16 +145,30 @@ const StoryVideoTrimmer: React.FC<StoryVideoTrimmerProps> = ({
 
       {/* Large Video Preview */}
       <div className="flex-1 min-h-0 flex items-center justify-center p-4 relative">
-        <div className="relative h-full max-h-[54dvh] aspect-[9/16] rounded-2xl overflow-hidden bg-zinc-950 border border-white/10 shadow-2xl">
+        <div className="relative h-full max-h-[54dvh] aspect-[9/16] rounded-2xl overflow-hidden bg-zinc-950 border border-white/10 shadow-2xl flex items-center justify-center">
           <video
             ref={videoRef}
             src={videoUrl}
             autoPlay
             playsInline
+            onLoadedMetadata={handleLoadedMetadata}
+            onLoadedData={() => setVideoReady(true)}
+            onError={() => setVideoLoadError(true)}
             onTimeUpdate={handleTimeUpdate}
             onClick={togglePlay}
-            className="w-full h-full object-cover cursor-pointer"
+            className="w-full h-full object-contain cursor-pointer"
           />
+          {!videoReady && !videoLoadError && (
+            <div className="absolute inset-0 flex items-center justify-center bg-black/60 text-xs text-zinc-300">
+              Loading video…
+            </div>
+          )}
+          {videoLoadError && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/80 px-4 text-center">
+              <AlertCircle size={22} className="text-rose-400" />
+              <p className="text-xs text-white/80">Could not decode this video for trimming.</p>
+            </div>
+          )}
           <button
             onClick={togglePlay}
             aria-label={playing ? 'Pause preview' : 'Play preview'}

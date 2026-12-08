@@ -26,6 +26,7 @@ import SetupSheet from '../components/setup/SetupSheet';
 import { logger } from '../utils/logger';
 import { showError, showSuccess } from '../utils/toast';
 import { validateFiles } from '../utils/fileValidation';
+import { formatStoryRelativeTime } from '../utils/format';
 
 interface StoryItem {
   story_id?: string;
@@ -493,14 +494,7 @@ const posts = orderedPostIds.map(id => postsById[id]);
                       const isVideo = firstStory?.media_type === 'video';
                       const duration = formatDuration(firstStory?.duration);
                       const storyAge = firstStory?.created_at
-                        ? (() => {
-                            const diff = Date.now() - new Date(firstStory.created_at).getTime();
-                            const mins = Math.floor(diff / 60000);
-                            if (mins < 60) return `${mins}m ago`;
-                            const hrs = Math.floor(mins / 60);
-                            if (hrs < 24) return `${hrs}h ago`;
-                            return `${Math.floor(hrs / 24)}d ago`;
-                          })()
+                        ? formatStoryRelativeTime(firstStory.created_at)
                         : null;
 
                       return (

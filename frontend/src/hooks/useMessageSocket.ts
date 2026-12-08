@@ -77,8 +77,8 @@ export const useMessageSocket = () => {
           }
         }
 
-        // Step 2: Incoming Delta Sync
-        let maxCursor = 0;
+        // Step 2: Incoming Delta Sync (use durable lastServerSequence cursor)
+        let maxCursor = getChatStore().lastServerSequence || 0;
         Object.values(getChatStore().messagesByConversation).forEach((msgs: any) => {
           msgs.forEach((m: any) => {
             if (m.server_sequence && m.server_sequence > maxCursor) {
@@ -88,6 +88,7 @@ export const useMessageSocket = () => {
         });
 
         const affectedChatIds = new Set<string>();
+        const myId = useUserStore.getState().user?.user_id || useUserStore.getState().user?.id;
 
         await new Promise<void>((resolve) => {
           socket.emit('cursor-sync-request', { lastCursor: maxCursor }, (res: any) => {
@@ -98,6 +99,21 @@ export const useMessageSocket = () => {
                 if (chatId) {
                   getChatStore().addMessage(chatId, msg);
                   affectedChatIds.add(chatId);
+                  // Acknowledge delivery for missed incoming messages synced on reconnect
+                  const msgId = msg.message_id || msg.id;
+                  if (
+                    msgId &&
+                    msg.sender_id &&
+                    myId &&
+                    String(msg.sender_id) !== String(myId) &&
+                    msg.status !== 'delivered' &&
+                    msg.status !== 'read'
+                  ) {
+                    socket.emit('message-delivered-ack', {
+                      messageId: msgId,
+                      sessionId: (socket as any).sessionId || null,
+                    });
+                  }
                 }
               });
             }
@@ -471,6 +487,9 @@ export const useMessageSocket = () => {
 
     socket.on('connect', handleConnect);
     socket.on('disconnect', handleDisconnect);
+    if (socket.connected) {
+      void runReconnectSyncSequence();
+    }
     socket.on('new-message', handleNewMessage);
     socket.on('receive_message', handleNewMessage);
     socket.on('message-delivered-update', handleMessageDeliveredUpdate);

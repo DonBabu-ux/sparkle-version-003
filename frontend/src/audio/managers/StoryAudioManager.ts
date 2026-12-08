@@ -14,8 +14,13 @@ export class StoryAudioManager {
   // Incremented on every play()/fadeOut() so an in-flight fade's delayed
   // pause() can never kill a track that has already started playing again.
   private fadeGeneration = 0;
+  // Incremented on every play()/stopImmediate() so an async play() awaiting
+  // AudioContext.resume() can never start audio for a superseded Story.
+  private playGeneration = 0;
+  private activeStoryId: string | null = null;
   private currentTrackUrl: string | null = null;
   private isInitialized = false;
+  private isMuted = false;
   private originalVolume = 1.0;
 
   constructor(audioContext: AudioContext | null, eventBus: EventBus) {
@@ -86,8 +91,13 @@ export class StoryAudioManager {
     }
   }
 
-  public async play(url: string, startOffset: number = 0, _duration: number = 15) {
+  public async play(url: string, startOffset: number = 0, _duration: number = 15, storyId?: string) {
     if (!url) return;
+
+    // Claim playback ownership synchronously before any await so an older
+    // Story's pending play() cannot hijack the active session.
+    const myPlayGen = ++this.playGeneration;
+    this.activeStoryId = storyId ?? null;
 
     // Cancel any fade-out still pending from a previous pause()/stop():
     // otherwise its delayed audio.pause() lands ~400ms after this track
@@ -108,6 +118,10 @@ export class StoryAudioManager {
         // Some browsers need a gesture; fall back to element output below.
       }
     }
+
+    // Abort if superseded by stopImmediate() or a newer Story while awaiting.
+    if (myPlayGen !== this.playGeneration) return;
+
     const graphLive = !!this.ctx && this.ctx.state === 'running' && !!this.source && !!this.gainNode;
 
     if (this.currentTrackUrl !== url) {
@@ -117,19 +131,56 @@ export class StoryAudioManager {
     }
 
     this.audio.currentTime = startOffset;
+    this.audio.muted = this.isMuted;
 
     if (graphLive) {
+      const targetVol = this.isMuted ? 0 : this.originalVolume;
       this.gainNode!.gain.setValueAtTime(0, this.ctx!.currentTime);
       this.audio.play().catch(e => logger.warn('[StoryAudioManager] Play request failed/blocked:', e));
-      this.gainNode!.gain.linearRampToValueAtTime(this.originalVolume, this.ctx!.currentTime + 0.4);
+      this.gainNode!.gain.linearRampToValueAtTime(targetVol, this.ctx!.currentTime + 0.4);
     } else {
       // Context never reached 'running' (autoplay policy / no gesture yet).
       // The element is NOT connected to the speakers in that case, so keep it
       // muted inside the graph and play it directly instead of going silent.
-      this.audio.muted = false;
-      this.audio.volume = this.originalVolume;
+      this.audio.muted = this.isMuted;
+      this.audio.volume = this.isMuted ? 0 : this.originalVolume;
       this.audio.play().catch(e => logger.warn('[StoryAudioManager] Play request failed/blocked:', e));
     }
+  }
+
+  public setMuted(muted: boolean) {
+    this.isMuted = muted;
+    this.audio.muted = muted;
+    if (this.gainNode && this.ctx) {
+      try {
+        this.gainNode.gain.setValueAtTime(muted ? 0 : this.originalVolume, this.ctx.currentTime);
+      } catch (_) {
+        this.audio.volume = muted ? 0 : this.originalVolume;
+      }
+    } else {
+      this.audio.volume = muted ? 0 : this.originalVolume;
+    }
+  }
+
+  public getActiveStoryId(): string | null {
+    return this.activeStoryId;
+  }
+
+  /**
+   * Immediately halts all Story audio with zero fade-out delay and invalidates
+   * any in-flight async play() calls. Used on Story switch, viewer close, and
+   * app backgrounding to guarantee zero audio overlap.
+   */
+  public stopImmediate() {
+    this.playGeneration++;
+    this.fadeGeneration++;
+    this.cancelPendingFades();
+    this.audio.pause();
+    this.audio.currentTime = 0;
+    this.audio.removeAttribute('src');
+    this.audio.load();
+    this.currentTrackUrl = null;
+    this.activeStoryId = null;
   }
 
   public pause() {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ShieldAlert, Lock, Clock, CheckCircle2, XCircle } from 'lucide-react';
+import { ArrowLeft, ShieldAlert, Clock, CheckCircle2, XCircle } from 'lucide-react';
 import {
   chatRestrictionsApi,
   formatCountdown,
@@ -45,6 +45,7 @@ export default function ChatRestrictionSheet({
       const s = await chatRestrictionsApi.getStatus(chatId);
       setStatus(s);
       onStatusChange?.(s);
+      window.dispatchEvent(new CustomEvent('sparkle:restriction-changed', { detail: { chatId, status: s } }));
       if (s.partnerRestriction) {
         setRemaining(
           Math.max(0, Math.ceil((new Date(s.partnerRestriction.expiresAt).getTime() - Date.now()) / 1000))
@@ -76,21 +77,6 @@ export default function ChatRestrictionSheet({
     }, 1000);
     return () => clearInterval(timer);
   }, [status?.partnerRestriction?.expiresAt]);
-
-  const toggleContentProtection = async () => {
-    if (!status || busy) return;
-    setBusy(true);
-    try {
-      const next = !status.contentProtectionEnabled;
-      await chatRestrictionsApi.setContentProtection(chatId, next);
-      await load();
-      showSuccess(next ? 'Content Protection enabled' : 'Content Protection turned off');
-    } catch {
-      showError('Failed to update Content Protection');
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const applyTimedRestriction = async (seconds: number, label: string) => {
     if (busy) return;
@@ -138,7 +124,7 @@ export default function ChatRestrictionSheet({
         </button>
         <div>
           <h3 className="text-base font-bold">Restrict</h3>
-          <p className="text-[11px] text-white/50">Content protection &amp; timed messaging controls</p>
+          <p className="text-[11px] text-white/50">Timed messaging limits for this conversation</p>
         </div>
       </div>
 
@@ -149,45 +135,7 @@ export default function ChatRestrictionSheet({
           </div>
         ) : (
           <>
-            {/* A. Content Protection */}
-            <section className="p-4 rounded-2xl bg-white/[0.04] border border-white/10 space-y-2.5">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-[#ff1493]/15 text-[#ff1493] flex items-center justify-center shrink-0 mt-0.5">
-                    <Lock size={18} />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold">Protect conversation content</h4>
-                    <p className="text-xs text-white/60 leading-relaxed mt-0.5">
-                      Prevent messages and media from being forwarded or exported from this conversation. Overrides Allow Forward.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void toggleContentProtection()}
-                  className={`w-12 h-7 rounded-full p-1 transition-colors shrink-0 ${
-                    status.contentProtectionEnabled ? 'bg-[#ff1493]' : 'bg-white/15'
-                  }`}
-                  aria-label="Toggle content protection"
-                >
-                  <div
-                    className={`w-5 h-5 rounded-full bg-white transition-transform ${
-                      status.contentProtectionEnabled ? 'translate-x-5' : ''
-                    }`}
-                  />
-                </button>
-              </div>
-              <div className="text-[11px] font-semibold text-white/50">
-                Status:{' '}
-                <span className={status.contentProtectionEnabled ? 'text-emerald-400' : 'text-white/60'}>
-                  {status.contentProtectionEnabled ? 'Protected (Forwarding & Export Blocked)' : 'Standard'}
-                </span>
-              </div>
-            </section>
-
-            {/* B. Timed Messaging Restriction */}
+            {/* Timed Messaging Restriction */}
             <section className="p-4 rounded-2xl bg-white/[0.04] border border-white/10 space-y-3">
               <div className="flex items-start gap-3">
                 <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0 mt-0.5">

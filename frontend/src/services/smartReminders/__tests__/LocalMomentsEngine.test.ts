@@ -29,14 +29,27 @@ describe('Sparkle Local Rich Notification & Media Card Engine', () => {
 
   it('SmartMediaComposer selects big_picture / typography_card when cached asset exists and falls back to compact_text on low battery or missing media', () => {
     vi.spyOn(deviceContextService, 'getSnapshot').mockReturnValue({
-      platform: 'android',
-      networkTransport: 'wifi',
-      effectiveType: '4g',
-      saveData: false,
+      timestamp: Date.now(),
       batteryLevel: 80,
       isCharging: false,
+      chargingSource: 'none',
+      batterySaver: false,
+      isLowBattery: false,
+      isCriticalBattery: false,
+      thermalState: 'nominal',
+      networkTransport: 'wifi',
+      isMetered: false,
+      effectiveType: '4g',
+      saveData: false,
+      networkQuality: 'strong',
+      estimatedBandwidthMbps: 20,
+      avgLatencyMs: 30,
+      failedRequestsCount: 0,
+      failedUploadsCount: 0,
       perfClass: 'high',
-      capturedAt: Date.now(),
+      totalMemoryMb: 4096,
+      availableMemoryMb: 2048,
+      isLowMemory: false,
     });
 
     const rich = smartMediaComposer.compose({
@@ -63,14 +76,27 @@ describe('Sparkle Local Rich Notification & Media Card Engine', () => {
 
     // Low battery fallback -> compact_text without heavy image attachment
     vi.spyOn(deviceContextService, 'getSnapshot').mockReturnValue({
-      platform: 'android',
-      networkTransport: 'cellular',
-      effectiveType: '3g',
-      saveData: false,
+      timestamp: Date.now(),
       batteryLevel: 10,
       isCharging: false,
+      chargingSource: 'none',
+      batterySaver: true,
+      isLowBattery: true,
+      isCriticalBattery: false,
+      thermalState: 'nominal',
+      networkTransport: 'cellular',
+      isMetered: true,
+      effectiveType: '3g',
+      saveData: false,
+      networkQuality: 'weak',
+      estimatedBandwidthMbps: 1,
+      avgLatencyMs: 180,
+      failedRequestsCount: 0,
+      failedUploadsCount: 0,
       perfClass: 'low',
-      capturedAt: Date.now(),
+      totalMemoryMb: 2048,
+      availableMemoryMb: 512,
+      isLowMemory: true,
     });
 
     const lowBat = smartMediaComposer.compose({

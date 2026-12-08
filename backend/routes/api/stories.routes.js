@@ -86,6 +86,7 @@ router.post('/:id/restore', authMiddleware, mutationRateLimiter, async (req, res
 // for compat but returns its own shape — new clients should use this one.
 router.get('/archive', authMiddleware, feedController.getStoryArchive);
 router.get('/active', authMiddleware, feedController.getStories);
+router.post('/availability', authMiddleware, feedController.getStoryAvailabilityBatch);
 router.get('/single/:id', authMiddleware, feedController.getSingleStory);
 router.post('/', authMiddleware, storiesUpload.fields([{ name: 'media', maxCount: 1 }, { name: 'audio', maxCount: 1 }, { name: 'thumbnail', maxCount: 1 }]), feedController.createStory);
 // interactions

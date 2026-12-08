@@ -1,8 +1,18 @@
 package com.sparkleapp.plugins;
 
+import android.Manifest;
+import android.app.AlarmManager;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.PowerManager;
 import android.util.Base64;
+
+import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -135,6 +145,51 @@ public class SparkleLocalMomentsPlugin extends Plugin {
         SparkleLocalMomentsReceiver.cancelAlarm(getContext(), id);
         SparkleLocalMomentsReceiver.recordFeedback(getContext(), "cancelled", id, null);
         call.resolve(new JSObject().put("cancelled", true));
+    }
+
+    @PluginMethod
+    public void getDeliveryDiagnostics(PluginCall call) {
+        Context ctx = getContext();
+        String channelId = call.getString("channelId", "reminders");
+        JSObject ret = new JSObject();
+        try {
+            boolean notificationsEnabled = NotificationManagerCompat.from(ctx).areNotificationsEnabled();
+            boolean postPermissionGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                    || ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            boolean canExactAlarms = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+                    || (am != null && am.canScheduleExactAlarms());
+
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            boolean ignoringBatteryOpt = Build.VERSION.SDK_INT < Build.VERSION_CODES.M
+                    || (pm != null && pm.isIgnoringBatteryOptimizations(ctx.getPackageName()));
+
+            boolean channelBlocked = false;
+            int channelImportance = NotificationManager.IMPORTANCE_DEFAULT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                NotificationChannel ch = nm != null ? nm.getNotificationChannel(channelId) : null;
+                if (ch != null) {
+                    channelImportance = ch.getImportance();
+                    channelBlocked = channelImportance == NotificationManager.IMPORTANCE_NONE;
+                }
+            }
+
+            SharedPreferences prefs = ctx.getSharedPreferences(
+                    SparkleLocalMomentsReceiver.PREFS_SCHEDULES, Context.MODE_PRIVATE);
+
+            ret.put("notificationsEnabled", notificationsEnabled);
+            ret.put("postPermissionGranted", postPermissionGranted);
+            ret.put("canScheduleExactAlarms", canExactAlarms);
+            ret.put("ignoringBatteryOptimizations", ignoringBatteryOpt);
+            ret.put("channelBlocked", channelBlocked);
+            ret.put("channelImportance", channelImportance);
+            ret.put("pendingScheduleCount", prefs.getAll().size());
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Failed to read delivery diagnostics: " + e.getMessage());
+        }
     }
 
     @PluginMethod

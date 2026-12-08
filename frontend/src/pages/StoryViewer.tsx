@@ -82,6 +82,35 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
   const location = useLocation();
   const { user: currentUser } = useUserStore();
 
+  const closeViewer = useCallback(() => {
+    StoryAudioManager.getInstance().stop();
+    const st = location.state as any;
+    if (st?.returnTo) {
+      navigate(st.returnTo, {
+        replace: true,
+        state: { restoreScrollTop: st.restoreScrollTop },
+      });
+      return;
+    }
+    if (window.history.length > 1) {
+      navigate(-1);
+      return;
+    }
+    navigate('/dashboard');
+  }, [navigate, location.state]);
+
+  const advanceToNextUserOrClose = useCallback(() => {
+    const st = location.state as any;
+    const seq: string[] = Array.isArray(st?.storySequenceIds) ? st.storySequenceIds : [];
+    const idx = userId ? seq.indexOf(String(userId)) : -1;
+    if (idx >= 0 && idx + 1 < seq.length) {
+      StoryAudioManager.getInstance().stop();
+      navigate(`/stories/${seq[idx + 1]}`, { replace: true, state: st });
+      return;
+    }
+    closeViewer();
+  }, [navigate, location.state, userId, closeViewer]);
+
   // Pre-populate from previewData, Router state, or in-memory cache for instant open
   const preloaded: UserStoryGroup | null =
     previewData?.group ?? location.state?.userStoryGroup ?? storyCache.get(userId || '') ?? null;
@@ -247,7 +276,7 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
       // this viewer — and the story_id resolution below would only bounce the
       // viewer back into this same dead screen, so go straight to the feed.
       if (preloadedGroup) {
-        navigate('/dashboard');
+        closeViewer();
         return;
       }
 
@@ -264,12 +293,12 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
           navigate(`/story/${userId}`, { replace: true });
         }
       } catch {
-        navigate('/dashboard');
+        closeViewer();
       }
     };
     fetchStories();
     return () => { cancelled = true; };
-  }, [userId, navigate, preloadedGroup, loadActiveStories, previewData]);
+  }, [userId, navigate, preloadedGroup, loadActiveStories, previewData, closeViewer]);
 
   useEffect(() => {
     // Owners always track the visible story (inline view stack follows it);
@@ -480,11 +509,10 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
         setCurrentIndex(currentIndex + 1);
         setProgress(0);
       } else if (userStories) {
-        StoryAudioManager.getInstance().stop();
-        navigate('/dashboard');
+        advanceToNextUserOrClose();
       }
     }
-  }, [playbackState, currentIndex, userStories, navigate]);
+  }, [playbackState, currentIndex, userStories, advanceToNextUserOrClose]);
 
   // Pipeline Preloading (Current, Next, Next + 1)
   useEffect(() => {
@@ -798,8 +826,8 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
                 hasSwiped.current = true;
                 setTimeout(() => { hasSwiped.current = false; }, 350);
                 if (deltaY > 70) {
-                  // Swipe Down -> dismiss viewer back to dashboard
-                  navigate('/dashboard');
+                  // Swipe Down -> dismiss viewer back to origin
+                  closeViewer();
                   return;
                 } else if (deltaY < -70 && isOwner) {
                   // Swipe Up on owner's story -> open Viewers & Insights sheet
@@ -844,7 +872,7 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
                   </div>
                </div>
             </div>
-            <button onClick={() => navigate('/dashboard')} className="text-white bg-neutral-900/80 backdrop-blur-md p-2 rounded-full border border-white/15 active:scale-90 transition-transform"><X size={20} /></button>
+            <button onClick={closeViewer} className="text-white bg-neutral-900/80 backdrop-blur-md p-2 rounded-full border border-white/15 active:scale-90 transition-transform"><X size={20} /></button>
           </div>
 
           {/* Media */}
@@ -994,7 +1022,7 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
 
           {/* Navigation Tap Zones (Invisible but responsive; blocked during vertical swipes) */}
           <div className="absolute inset-y-0 left-0 w-[30%] z-20" onClick={() => { if (hasSwiped.current) return; if (currentIndex > 0) { setCurrentIndex(currentIndex - 1); setProgress(0); } }} />
-          <div className="absolute inset-y-0 right-0 w-[30%] z-20" onClick={() => { if (hasSwiped.current) return; if (currentIndex < userStories.stories.length - 1) { setCurrentIndex(currentIndex + 1); setProgress(0); } else { navigate('/dashboard'); } }} />
+          <div className="absolute inset-y-0 right-0 w-[30%] z-20" onClick={() => { if (hasSwiped.current) return; if (currentIndex < userStories.stories.length - 1) { setCurrentIndex(currentIndex + 1); setProgress(0); } else { advanceToNextUserOrClose(); } }} />
 
           {/* Interaction Bar */}
           <div className="absolute bottom-8 left-0 right-0 px-5 z-(--z-scrim) flex items-end justify-between pointer-events-none">
@@ -1406,7 +1434,7 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
                         if (!await confirmDialog('Delete this story? It will be removed for everyone.')) return;
                         await api.delete(`/stories/${currentStory.story_id}`);
                         showSuccess('Story deleted');
-                        navigate('/dashboard');
+                        closeViewer();
                       }}
                       className="w-full flex items-center justify-between py-2 px-3 rounded-xl hover:bg-rose-500/10 transition-colors text-rose-400"
                     >
@@ -1762,7 +1790,7 @@ export default function StoryViewer({ previewData }: { previewData?: StoryViewer
                   { label: 'Story Settings', icon: <Settings size={18} />, color: 'text-white', action: () => { setShowOptionsSheet(false); setShowStorySettings(true); } },
                   { label: currentStory.comments_enabled ? 'Turn off comments' : 'Turn on comments', icon: <MessageCircleOff size={18} />, color: 'text-white', action: async () => { await api.post(`/stories/${currentStory.story_id}/comments/toggle`); setShowOptionsSheet(false); } },
                   { label: 'Archive story', icon: <Archive size={18} />, color: 'text-white', action: async () => { await api.post(`/stories/${currentStory.story_id}/archive`); setShowOptionsSheet(false); } },
-                  { label: 'Delete story', icon: <Trash2 size={18} />, color: 'text-rose-500', action: async () => { setShowOptionsSheet(false); if (!await confirmDialog('Delete this story? It will be removed for everyone.')) return; await api.delete(`/stories/${currentStory.story_id}`); showSuccess('Story deleted'); navigate('/dashboard'); } },
+                  { label: 'Delete story', icon: <Trash2 size={18} />, color: 'text-rose-500', action: async () => { setShowOptionsSheet(false); if (!await confirmDialog('Delete this story? It will be removed for everyone.')) return; await api.delete(`/stories/${currentStory.story_id}`); showSuccess('Story deleted'); closeViewer(); } },
                 ].map((item, i) => (
                   <button key={i} onClick={item.action} className={`w-full flex items-center gap-4 px-4 py-3.5 rounded-xl bg-[#2a2a2a] active:bg-white/10 transition-all`}>
                     <span className={`flex-shrink-0 ${item.color}`}>{item.icon}</span>

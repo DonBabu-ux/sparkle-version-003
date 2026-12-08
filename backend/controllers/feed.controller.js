@@ -1259,6 +1259,18 @@ const deleteStory = async (req, res) => {
             logger.error('Delete story: media cleanup failed (ignored):', mediaErr.message);
         }
 
+        try {
+            const redisService = require('../services/redis.service');
+            await redisService.del(`stories:active:${userId}`);
+        } catch { /* ignore */ }
+
+        try {
+            const io = require('../socket').getIO();
+            if (io) {
+                io.emit('story:deleted', { storyId, userId });
+            }
+        } catch { /* ignore */ }
+
         res.json({ success: true, message: 'Story deleted successfully' });
     } catch (error) {
         logger.error('Delete story error:', error);
@@ -1420,6 +1432,16 @@ const viewStory = async (req, res) => {
             'UPDATE stories SET view_count = (SELECT COUNT(*) FROM story_views WHERE story_id = ? AND user_id != ?) WHERE story_id = ?',
             [storyId, userId, storyId]
         );
+
+        try {
+            const io = require('../socket').getIO();
+            if (io) {
+                io.to(`user:${userId}`).emit('story:viewed', {
+                    storyId,
+                    ownerId: storyRows[0].user_id
+                });
+            }
+        } catch { /* ignore */ }
 
         res.json({ success: true });
     } catch (error) {
@@ -1770,10 +1792,90 @@ const getSingleStory = async (req, res) => {
     }
 };
 
+/**
+ * POST /api/stories/availability
+ * Batch story availability metadata for Messages conversation partner IDs.
+ * Enforces full per-story visibility via canViewStory (audience, close friends,
+ * custom audiences, hide-from, blocks, private accounts, expiry).
+ */
+const getStoryAvailabilityBatch = async (req, res) => {
+    try {
+        const viewerId = req.user.userId || req.user.user_id;
+        const rawIds = Array.isArray(req.body?.userIds) ? req.body.userIds : [];
+        const uniqueIds = Array.from(
+            new Set(rawIds.map((id) => String(id || '').trim()).filter(Boolean))
+        ).slice(0, 100);
+
+        if (uniqueIds.length === 0) {
+            return res.json({ status: 'success', data: {} });
+        }
+
+        const placeholders = uniqueIds.map(() => '?').join(',');
+        const [rows] = await pool.query(
+            `SELECT s.story_id, s.user_id, s.audience, s.created_at, s.expires_at,
+                    COALESCE((SELECT 1 FROM story_views sv WHERE sv.story_id = s.story_id AND sv.user_id = ? LIMIT 1), 0) AS is_viewed
+             FROM stories s
+             WHERE s.user_id IN (${placeholders})
+               AND s.is_archived = 0
+               AND s.created_at > NOW() - INTERVAL 24 HOUR
+             ORDER BY s.created_at ASC`,
+            [viewerId, ...uniqueIds]
+        );
+
+        const availability = {};
+        for (const uid of uniqueIds) {
+            availability[uid] = {
+                userId: uid,
+                hasActiveStory: false,
+                totalCount: 0,
+                unseenCount: 0,
+                viewedCount: 0,
+                latestCreatedAt: null,
+                expiresAt: null
+            };
+        }
+
+        for (const row of rows || []) {
+            const allowed = await canViewStory(pool, row, viewerId);
+            if (!allowed) continue;
+
+            const uid = String(row.user_id);
+            const entry = availability[uid];
+            if (!entry) continue;
+
+            entry.hasActiveStory = true;
+            entry.totalCount += 1;
+            if (Number(row.is_viewed) === 1) {
+                entry.viewedCount += 1;
+            } else {
+                entry.unseenCount += 1;
+            }
+
+            const createdIso = row.created_at ? new Date(row.created_at).toISOString() : null;
+            const expiresIso = row.expires_at
+                ? new Date(row.expires_at).toISOString()
+                : (row.created_at ? new Date(new Date(row.created_at).getTime() + 24 * 3600 * 1000).toISOString() : null);
+
+            if (createdIso && (!entry.latestCreatedAt || createdIso > entry.latestCreatedAt)) {
+                entry.latestCreatedAt = createdIso;
+            }
+            if (expiresIso && (!entry.expiresAt || expiresIso > entry.expiresAt)) {
+                entry.expiresAt = expiresIso;
+            }
+        }
+
+        return res.json({ status: 'success', data: availability });
+    } catch (error) {
+        logger.error('getStoryAvailabilityBatch error:', error);
+        return res.status(500).json({ status: 'error', error: 'Failed to check story availability' });
+    }
+};
+
 module.exports = {
     getFeedPosts,
     getNewPosts,
     getStories,
+    getStoryAvailabilityBatch,
     getSingleStory,
     createStory,
     likeStory,

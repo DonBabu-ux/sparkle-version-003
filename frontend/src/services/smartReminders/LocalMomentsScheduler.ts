@@ -95,8 +95,8 @@ class LocalMomentsSchedulerService {
       }
       if (ev.type === 'opened' || ev.type === 'action_selected') {
         interactionTracker.trackNotificationOutcome(
-          { notificationId: String(ev.id), category: ev.detail || 'local_moments' },
-          'opened'
+          'notif_opened',
+          ev.detail || 'local_moments'
         );
         void sicClient.reportOutcome({
           domain: 'notifications',
@@ -106,8 +106,8 @@ class LocalMomentsSchedulerService {
         });
       } else if (ev.type === 'dismissed') {
         interactionTracker.trackNotificationOutcome(
-          { notificationId: String(ev.id), category: 'local_moments' },
-          'dismissed'
+          'notif_dismissed',
+          'local_moments'
         );
       }
     }

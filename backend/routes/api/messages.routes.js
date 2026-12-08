@@ -124,6 +124,7 @@ router.post('/chat/:chatId/restrict', async (req, res) => {
         });
         const io = req.app.get('io') || global.io;
         if (io) {
+            io.to(`chat:${req.params.chatId}`).emit('restriction:created', created);
             io.to(`user:${created.restrictedUserId}`).emit('restriction:created', created);
             io.to(`user:${created.restrictedByUserId}`).emit('restriction:created', created);
         }
@@ -140,6 +141,7 @@ router.delete('/chat/:chatId/restrict', async (req, res) => {
         const cancelled = await svc.cancelRestriction({ conversationId: req.params.chatId, actorUserId: userId });
         const io = req.app.get('io') || global.io;
         if (io) {
+            io.to(`chat:${req.params.chatId}`).emit('restriction:cancelled', cancelled);
             io.to(`user:${cancelled.restrictedUserId}`).emit('restriction:cancelled', cancelled);
             io.to(`user:${cancelled.restrictedByUserId}`).emit('restriction:cancelled', cancelled);
         }
@@ -162,6 +164,105 @@ router.get('/chat/:chatId/restriction/history', async (req, res) => {
 router.get('/:chatId/privacy', permissionController.getPrivacySettings);
 router.patch('/:chatId/privacy', permissionController.updatePrivacySettings);
 router.post('/:chatId/capture-attempt', permissionController.recordCaptureAttempt);
+
+// Security & Message Control Centre
+router.get('/:chatId/security-controls', async (req, res) => {
+    try {
+        const svc = require('../../services/SecurityControlService');
+        const userId = req.user.user_id || req.user.userId;
+        const data = await svc.getSecurityState(req.params.chatId, userId);
+        res.json({ status: 'success', data });
+    } catch (err) {
+        res.status(err.status || 500).json({ status: 'error', error: err.message });
+    }
+});
+
+router.patch('/:chatId/security-controls', async (req, res) => {
+    try {
+        const svc = require('../../services/SecurityControlService');
+        const userId = req.user.user_id || req.user.userId;
+        const idempotencyKey = req.body?.idempotencyKey || req.headers['idempotency-key'] || null;
+        const data = await svc.updateSecurityControls({
+            chatId: req.params.chatId,
+            actorUserId: userId,
+            patch: req.body || {},
+            idempotencyKey
+        });
+        res.json({ status: 'success', data });
+    } catch (err) {
+        res.status(err.status || 500).json({ status: 'error', error: err.message });
+    }
+});
+
+router.get('/:chatId/security-activity', async (req, res) => {
+    try {
+        const svc = require('../../services/SecurityControlService');
+        const userId = req.user.user_id || req.user.userId;
+        const limit = req.query.limit ? Number(req.query.limit) : 50;
+        const events = await svc.getSecurityActivity(req.params.chatId, userId, limit);
+        res.json({ status: 'success', data: events });
+    } catch (err) {
+        res.status(err.status || 500).json({ status: 'error', error: err.message });
+    }
+});
+
+router.get('/:chatId/export', async (req, res) => {
+    try {
+        const svc = require('../../services/SecurityControlService');
+        const userId = req.user.user_id || req.user.userId;
+        const payload = await svc.exportConversation({ chatId: req.params.chatId, userId });
+        res.json({ status: 'success', data: payload });
+    } catch (err) {
+        res.status(err.status || 500).json({ status: 'error', code: err.code || undefined, error: err.message });
+    }
+});
+
+// Admin Structured Code Messages
+router.post('/chat/:chatId/structured', async (req, res) => {
+    try {
+        const svc = require('../../services/StructuredMessageService');
+        const userId = req.user.user_id || req.user.userId;
+        const idempotencyKey = req.body?.idempotencyKey || req.headers['idempotency-key'] || null;
+        const result = await svc.publishStructuredMessage({
+            chatId: req.params.chatId,
+            publisherUserId: userId,
+            rawPayload: req.body?.payload ?? req.body,
+            idempotencyKey
+        });
+        res.json({ status: 'success', data: result });
+    } catch (err) {
+        res.status(err.status || 500).json({ status: 'error', error: err.message });
+    }
+});
+
+router.patch('/structured/:messageId', async (req, res) => {
+    try {
+        const svc = require('../../services/StructuredMessageService');
+        const userId = req.user.user_id || req.user.userId;
+        const result = await svc.updateStructuredMessage({
+            messageId: req.params.messageId,
+            publisherUserId: userId,
+            rawPayload: req.body?.payload ?? req.body
+        });
+        res.json({ status: 'success', data: result });
+    } catch (err) {
+        res.status(err.status || 500).json({ status: 'error', error: err.message });
+    }
+});
+
+router.delete('/structured/:messageId', async (req, res) => {
+    try {
+        const svc = require('../../services/StructuredMessageService');
+        const userId = req.user.user_id || req.user.userId;
+        const result = await svc.withdrawStructuredMessage({
+            messageId: req.params.messageId,
+            publisherUserId: userId
+        });
+        res.json({ status: 'success', data: result });
+    } catch (err) {
+        res.status(err.status || 500).json({ status: 'error', error: err.message });
+    }
+});
 
 // Chat Shared Content Explorer & Info Endpoints
 router.get('/chat/:chatId/pinned', messageController.getChatPinnedMessages);

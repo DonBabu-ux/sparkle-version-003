@@ -21,10 +21,32 @@ export interface LocalMomentSchedulePayload {
 }
 
 export interface LocalMomentFeedbackEvent {
-  type: 'scheduled' | 'delivered' | 'opened' | 'dismissed' | 'action_selected' | 'expired' | 'cancelled' | 'permission_denied' | 'device_unlock';
+  type:
+    | 'scheduled'
+    | 'delivered'
+    | 'opened'
+    | 'dismissed'
+    | 'action_selected'
+    | 'expired'
+    | 'cancelled'
+    | 'permission_denied'
+    | 'blocked_by_os_setting'
+    | 'channel_disabled'
+    | 'delivery_error'
+    | 'device_unlock';
   id: number;
   detail?: string;
   timestamp: number;
+}
+
+export interface LocalMomentsDeliveryDiagnostics {
+  notificationsEnabled: boolean;
+  postPermissionGranted: boolean;
+  canScheduleExactAlarms: boolean;
+  ignoringBatteryOptimizations: boolean;
+  channelBlocked: boolean;
+  channelImportance: number;
+  pendingScheduleCount: number;
 }
 
 interface SparkleLocalMomentsNative {
@@ -35,6 +57,7 @@ interface SparkleLocalMomentsNative {
   }>;
   scheduleMoment(opts: LocalMomentSchedulePayload): Promise<{ scheduled: boolean; id: number }>;
   cancelMoment(opts: { id: number }): Promise<{ cancelled: boolean }>;
+  getDeliveryDiagnostics(opts?: { channelId?: string }): Promise<LocalMomentsDeliveryDiagnostics>;
   consumeFeedbackEvents(): Promise<{ events: LocalMomentFeedbackEvent[] }>;
 }
 
@@ -74,6 +97,15 @@ export const localMomentsBridge = {
       await nativePlugin.cancelMoment({ id });
     } catch {
       // ignore
+    }
+  },
+
+  async getDeliveryDiagnostics(channelId = 'reminders'): Promise<LocalMomentsDeliveryDiagnostics | null> {
+    if (!this.isNativeAndroid()) return null;
+    try {
+      return await nativePlugin.getDeliveryDiagnostics({ channelId });
+    } catch {
+      return null;
     }
   },
 

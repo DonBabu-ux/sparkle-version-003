@@ -73,6 +73,7 @@ import { clearAdminSession } from './api/api';
 const StorageIntelligencePanel = lazyWithRetry(() => import('./pages/StorageIntelligencePanel'));
 const PostDetail = lazyWithRetry(() => import('./pages/PostDetail'));
 const StoryViewer = lazyWithRetry(() => import('./pages/StoryViewer'));
+const SecurityFeatureInfoPage = lazyWithRetry(() => import('./pages/SecurityFeatureInfoPage'));
 const GroupDetail = lazyWithRetry(() => import('./pages/GroupDetail'));
 const CreateGroup = lazyWithRetry(() => import('./pages/CreateGroup'));
 const GroupAdmin = lazyWithRetry(() => import('./pages/GroupAdmin'));
@@ -642,6 +643,7 @@ function App() {
                     <Route path="/messages" element={isAuthenticated ? <Messages /> : <Navigate to="/login" />} />
                     <Route path="/messages/:targetId" element={isAuthenticated ? <Messages /> : <Navigate to="/login" />} />
                     <Route path="/messages/settings" element={isAuthenticated ? <MessagesSettings /> : <Navigate to="/login" />} />
+                    <Route path="/messages/security-info/:topic" element={isAuthenticated ? <SecurityFeatureInfoPage /> : <Navigate to="/login" />} />
                     <Route path="/stories/:userId" element={isAuthenticated ? <StoryViewer /> : <Navigate to="/login" />} />
 
 

@@ -17,6 +17,23 @@
 # attributes the stacks it receives would be useless).
 -keepattributes SourceFile,LineNumberTable
 
+# Capacitor reads plugin metadata reflectively at runtime: PluginHandle looks
+# up the plugin's @CapacitorPlugin annotation with Class.getAnnotation() and
+# hands it to Bridge.getPermissionStates().
+#
+# R8 removed PluginHandle's pluginAnnotation / legacyPluginAnnotation fields
+# (the reflective lookup was considered side-effect free), so
+# getPluginAnnotation() returned null and Bridge.getPermissionStates() threw a
+# NullPointerException the first time the web layer asked for a permission
+# state - the app opened, rendered the dashboard and then died with
+# "Sparkle keeps stopping". Keeping these classes intact stops R8 from
+# dropping the annotation handles.
+-keep class com.getcapacitor.PluginHandle { *; }
+-keep class com.getcapacitor.Plugin { *; }
+-keep class com.getcapacitor.Bridge { *; }
+-keep class com.getcapacitor.annotation.** { *; }
+-keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,RuntimeInvisibleAnnotations,AnnotationDefault,Signature,InnerClasses,EnclosingMethod,Exceptions
+
 # Preserve WorkManager worker instantiated via reflection
 -keep class com.sparkleapp.plugins.SparkleIntelligenceSyncWorker { *; }
 -keep class com.sparkleapp.plugins.SparkleIntelligencePlugin { *; }

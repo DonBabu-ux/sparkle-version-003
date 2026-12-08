@@ -1031,8 +1031,18 @@ class MessageController {
                     });
                 }
 
-                // Content Protection precedence + destination Timed Restriction check
+                // Content Protection + Security & Message Control forwarding check
                 const chatRestrictionService = require('../services/ChatRestrictionService');
+                const securityControlService = require('../services/SecurityControlService');
+                const fwdCheck = await securityControlService.canForwardFromChat(sourceChatId);
+                if (!fwdCheck.allowed) {
+                    return res.status(403).json({
+                        status: 'error',
+                        code: 'CONTENT_PROTECTED',
+                        permission: 'forward',
+                        error: fwdCheck.reason
+                    });
+                }
                 if (await chatRestrictionService.isContentProtected(sourceChatId)) {
                     return res.status(403).json({
                         status: 'error',

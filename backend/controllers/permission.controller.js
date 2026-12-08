@@ -767,6 +767,21 @@ async function recordCaptureAttempt(req, res) {
       }
     }
 
+    // Also emit authoritative shared Security Activity event into the conversation timeline
+    if (!existingAttempts || existingAttempts.length === 0) {
+      try {
+        const securityControlService = require('../services/SecurityControlService');
+        await securityControlService.recordCaptureEvent({
+          chatId,
+          actorUserId: userId,
+          attemptType: attemptType || 'SCREENSHOT_ATTEMPT',
+          source: detectionMethod || 'UNKNOWN'
+        });
+      } catch (secErr) {
+        logger.debug('recordCaptureAttempt: SecurityControlService event skipped:', secErr?.message);
+      }
+    }
+
     return res.json({ success: true, attemptId });
   } catch (err) {
     console.error('recordCaptureAttempt error:', err?.message || err);

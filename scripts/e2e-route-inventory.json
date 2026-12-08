@@ -87,8 +87,7 @@
     "/studio",
     "/analytics",
     "/wallet/history",
-    "/admin/login",
-    "/story-preview"
+    "/admin/login"
   ],
   "dynamicRoutes": [
     {
@@ -102,6 +101,10 @@
         "pickRows": ["users", "suggestions", "data"],
         "pickId": ["user_id", "id"]
       }
+    },
+    {
+      "route": "/messages/security-info/:topic",
+      "resolver": { "staticIds": ["disappearing-messages", "content-protection"] }
     },
     {
       "route": "/moments/:id",

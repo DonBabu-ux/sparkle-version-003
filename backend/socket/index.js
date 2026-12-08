@@ -1235,6 +1235,14 @@ socket.on('get-rooms', () => {
                         continue;
                     }
                     const chatRestrictionService = require('../services/ChatRestrictionService');
+                    const securityControlService = require('../services/SecurityControlService');
+                    const fwdCheck = await securityControlService.canForwardFromChat(sourceChatId);
+                    if (!fwdCheck.allowed) {
+                        if (typeof callback === 'function') {
+                            callback({ success: false, code: 'CONTENT_PROTECTED', error: fwdCheck.reason });
+                        }
+                        return;
+                    }
                     if (await chatRestrictionService.isContentProtected(sourceChatId)) {
                         if (typeof callback === 'function') {
                             callback({ success: false, code: 'CONTENT_PROTECTED', error: 'Content Protection is enabled on this conversation.' });

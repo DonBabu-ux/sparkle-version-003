@@ -1,5 +1,5 @@
 import { showError, showInfo, showSuccess } from '../utils/toast';
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 
 import { formatMessageGroupDate, isSameCalendarDay, formatLastSeenChat } from '../utils/format';
 import { useUserStore } from '../store/userStore';
@@ -44,7 +44,7 @@ import { SparkleHorizontalActionBar } from '../components/chat/SparkleHorizontal
 import { SparkleSelectionMenu } from '../components/chat/SparkleSelectionMenu';
 import { sanitizePartnerName } from '../utils/nameSanitizer';
 import { SparklePeekCard } from '../components/chat/SparklePeekCard';
-import { SparkleSwipeableChatItem } from '../components/chat/SparkleSwipeableChatItem';
+import { SparkleSwipeableChatItem, type StoryAvailabilityMeta } from '../components/chat/SparkleSwipeableChatItem';
 import { useTimeTick } from '../hooks/useTimeTick';
 import { LocationPickerModal, type LocationPayload } from '../components/chat/LocationPickerModal';
 import { LocationMessageBubble } from '../components/chat/LocationMessageBubble';
@@ -73,6 +73,9 @@ import { getAvatarUrl, getMediaUrl } from '../utils/imageUtils';
 import ModernOfflineState from '../components/ui/ModernOfflineState';
 import CameraModal from '../components/chat/CameraModal';
 import ChatSettingsModal from '../components/chat/ChatSettingsModal';
+import SecuritySystemMessage from '../components/chat/SecuritySystemMessage';
+import { StructuredCodeMessageCard } from '../components/chat/StructuredCodeMessageCard';
+import StructuredCodeAuthorModal from '../components/chat/StructuredCodeAuthorModal';
 import FullscreenMediaViewer from '../components/chat/FullscreenMediaViewer';
 import { PullUpDisappearingGesture } from '../components/chat/PullUpDisappearingGesture';
 import { ForwardModal, type ForwardContact } from '../components/chat/ForwardModal';
@@ -417,6 +420,8 @@ export default function Messages() {
     timestamp: string;
   } | null>(null);
   const [showScreenshotShield, setShowScreenshotShield] = useState(false);
+  const [showStructuredAuthor, setShowStructuredAuthor] = useState(false);
+  const [storyAvailabilityByUser, setStoryAvailabilityByUser] = useState<Record<string, StoryAvailabilityMeta>>({});
   const [isWindowBlurred, setIsWindowBlurred] = useState(false);
 
   const toggleAndroidSecure = async (enabled: boolean) => {
@@ -887,6 +892,7 @@ export default function Messages() {
   const [, setSelectedForwardChatIds] = useState<string[]>([]);
   const [chatRestriction, setChatRestriction] = useState<ChatRestrictionStatusDto | null>(null);
   const [restrictionRemaining, setRestrictionRemaining] = useState<number>(0);
+  const [partnerRestrictionRemaining, setPartnerRestrictionRemaining] = useState<number>(0);
   const [pendingRestrictedForwards, setPendingRestrictedForwards] = useState<PendingRestrictedForward[]>([]);
   const [showFullEmojiPicker, setShowFullEmojiPicker] = useState(false);
   const [infoModalMessageId, setInfoModalMessageId] = useState<string | null>(null);
@@ -1486,26 +1492,77 @@ export default function Messages() {
         } else {
           setRestrictionRemaining(0);
         }
+        if (s.partnerRestriction) {
+          const pLeft = Math.max(0, Math.ceil((new Date(s.partnerRestriction.expiresAt).getTime() - Date.now()) / 1000));
+          setPartnerRestrictionRemaining(pLeft);
+        } else {
+          setPartnerRestrictionRemaining(0);
+        }
       } catch {
         // fail open
       }
     };
 
     void refreshRestriction();
-    if (!socket) return;
+
+    const onLocalChanged = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail?.chatId === chatId && detail?.status) {
+        const s: ChatRestrictionStatusDto = detail.status;
+        setChatRestriction(s);
+        if (s.myRestriction) {
+          setRestrictionRemaining(Math.max(0, Math.ceil((new Date(s.myRestriction.expiresAt).getTime() - Date.now()) / 1000)));
+        } else {
+          setRestrictionRemaining(0);
+        }
+        if (s.partnerRestriction) {
+          setPartnerRestrictionRemaining(Math.max(0, Math.ceil((new Date(s.partnerRestriction.expiresAt).getTime() - Date.now()) / 1000)));
+        } else {
+          setPartnerRestrictionRemaining(0);
+        }
+      }
+    };
+    window.addEventListener('sparkle:restriction-changed', onLocalChanged);
+
+    if (!socket) {
+      return () => window.removeEventListener('sparkle:restriction-changed', onLocalChanged);
+    }
 
     const onCreatedOrUpdated = (payload: any) => {
-      if (payload?.conversationId === chatId) void refreshRestriction();
+      const targetConv = payload?.conversationId || payload?.chatId;
+      if (targetConv === chatId) {
+        // Optimistic immediate update so UI switches without waiting for round-trip
+        const myId = user?.id || user?.user_id;
+        if (payload?.restrictedUserId && myId && String(payload.restrictedUserId) === String(myId) && payload?.expiresAt) {
+          const left = Math.max(0, Math.ceil((new Date(payload.expiresAt).getTime() - Date.now()) / 1000));
+          setRestrictionRemaining(left);
+          setChatRestriction((prev) => ({
+            conversationId: chatId,
+            serverTimeUtc: new Date().toISOString(),
+            contentProtectionEnabled: prev?.contentProtectionEnabled ?? false,
+            isRestrictedForMe: true,
+            myRestriction: payload,
+            partnerRestriction: prev?.partnerRestriction ?? null,
+          }));
+        }
+        void refreshRestriction();
+      }
     };
     const onCancelled = (payload: any) => {
-      if (payload?.conversationId === chatId) {
+      const targetConv = payload?.conversationId || payload?.chatId;
+      if (targetConv === chatId) {
         if (payload?.restrictionId) void chatRestrictionsApi.cancelLocalExpiryNotification(payload.restrictionId);
+        setRestrictionRemaining(0);
+        setPartnerRestrictionRemaining(0);
         void refreshRestriction();
       }
     };
     const onExpired = (payload: any) => {
-      if (payload?.conversationId === chatId) {
+      const targetConv = payload?.conversationId || payload?.chatId;
+      if (targetConv === chatId) {
         toast.success('Messaging restriction has ended. You can now send messages normally.');
+        setRestrictionRemaining(0);
+        setPartnerRestrictionRemaining(0);
         void refreshRestriction();
       }
     };
@@ -1515,14 +1572,15 @@ export default function Messages() {
     socket.on('restriction:cancelled', onCancelled);
     socket.on('restriction:expired', onExpired);
     return () => {
+      window.removeEventListener('sparkle:restriction-changed', onLocalChanged);
       socket.off('restriction:created', onCreatedOrUpdated);
       socket.off('restriction:updated', onCreatedOrUpdated);
       socket.off('restriction:cancelled', onCancelled);
       socket.off('restriction:expired', onExpired);
     };
-  }, [socket, selectedChat?.chat_id]);
+  }, [socket, socket?.connected, selectedChat?.chat_id, user?.id, user?.user_id]);
 
-  // Smooth 1s countdown anchored on authoritative server expiresAt
+  // Smooth 1s countdown anchored on authoritative server expiresAt (both sides)
   useEffect(() => {
     const exp = chatRestriction?.myRestriction?.expiresAt;
     if (!chatRestriction?.isRestrictedForMe || !exp) return;
@@ -1536,6 +1594,23 @@ export default function Messages() {
     }, 1000);
     return () => clearInterval(timer);
   }, [chatRestriction?.isRestrictedForMe, chatRestriction?.myRestriction?.expiresAt, selectedChat?.chat_id]);
+
+  useEffect(() => {
+    const pExp = chatRestriction?.partnerRestriction?.expiresAt;
+    if (!pExp) {
+      setPartnerRestrictionRemaining(0);
+      return;
+    }
+    const timer = setInterval(() => {
+      const left = Math.max(0, Math.ceil((new Date(pExp).getTime() - Date.now()) / 1000));
+      setPartnerRestrictionRemaining(left);
+      if (left <= 0 && selectedChat?.chat_id) {
+        clearInterval(timer);
+        void chatRestrictionsApi.getStatus(selectedChat.chat_id).then(setChatRestriction).catch(() => {});
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [chatRestriction?.partnerRestriction?.expiresAt, selectedChat?.chat_id]);
 
   // Listen to real-time privacy settings update
   useEffect(() => {
@@ -1619,6 +1694,27 @@ export default function Messages() {
     };
     socket.on('disappearing_messages_update', handleDisappearingUpdate);
 
+    // Authoritative Security & Message Control update
+    const handleSecurityEvent = (data: any) => {
+      if (!data || data.chatId !== selectedChat.chat_id) return;
+      if (data.controls) {
+        const eff = data.controls.effective || {};
+        setSelectedChat(prev => prev ? { ...prev, disappearing_duration: data.controls.disappearingDuration ?? prev.disappearing_duration } : null);
+        setActivePrivacy(prev => ({
+          ...prev,
+          screenshotProtection: !!eff.screenshotProtection,
+          screenRecordingProtection: !!eff.screenRecordingProtection,
+          forwardProtection: eff.canForward === false,
+        }));
+        toggleAndroidSecure(!!eff.screenshotProtection || !!eff.screenRecordingProtection);
+      }
+      if (data.systemMessage) {
+        const store = useChatStore.getState();
+        store.addMessage(selectedChat.chat_id, store.normalizeMessage(data.systemMessage));
+      }
+    };
+    socket.on('chat:security-event', handleSecurityEvent);
+
     // Nickname updated by remote participant
     const handleNicknameUpdated = (data: any) => {
       if (data.chatId === selectedChat.chat_id) {
@@ -1644,6 +1740,7 @@ export default function Messages() {
       socket.off('global_privacy_updated', handleGlobalPrivacyUpdated);
       socket.off('capture_attempt', handleCaptureAttempt);
       socket.off('disappearing_messages_update', handleDisappearingUpdate);
+      socket.off('chat:security-event', handleSecurityEvent);
       socket.off('nickname_updated', handleNicknameUpdated);
       socket.off('chat:nickname_updated', handleNicknameUpdated);
     };
@@ -1653,6 +1750,100 @@ export default function Messages() {
   useEffect(() => {
     localStorage.setItem('sparkle_custom_lists', JSON.stringify(customLists));
   }, [customLists]);
+
+  // Batch Story availability metadata for 1-on-1 chat partners
+  const fetchStoryAvailability = useCallback(async (chatList: any[]) => {
+    const partnerIds = Array.from(
+      new Set(
+        (chatList || [])
+          .filter((c) => c && !c.is_group && c.chat_type !== 'group' && c.chat_type !== 'self' && c.partner_id)
+          .map((c) => String(c.partner_id))
+      )
+    ).slice(0, 100);
+    if (partnerIds.length === 0) return;
+    try {
+      const res = await api.post('/stories/availability', { userIds: partnerIds });
+      const map = res.data?.data;
+      if (map && typeof map === 'object') {
+        setStoryAvailabilityByUser((prev) => ({ ...prev, ...map }));
+      }
+    } catch {
+      // Non-blocking: chat list continues rendering without rings if offline
+    }
+  }, []);
+
+  useEffect(() => {
+    if (Array.isArray(conversations) && conversations.length > 0) {
+      void fetchStoryAvailability(conversations);
+    }
+  }, [conversations, fetchStoryAvailability]);
+
+  // Real-time Story ring sync (publish, delete, view)
+  useEffect(() => {
+    if (!socket) return;
+    const onStoryPublished = (data: any) => {
+      const uid = data?.userId ? String(data.userId) : '';
+      if (!uid) return;
+      void fetchStoryAvailability([{ partner_id: uid }]);
+    };
+    const onStoryDeleted = (data: any) => {
+      const uid = data?.userId ? String(data.userId) : '';
+      if (!uid) return;
+      void fetchStoryAvailability([{ partner_id: uid }]);
+    };
+    const onStoryViewed = (data: any) => {
+      const ownerId = data?.ownerId ? String(data.ownerId) : '';
+      if (!ownerId) return;
+      setStoryAvailabilityByUser((prev) => {
+        const cur = prev[ownerId];
+        if (!cur || !cur.hasActiveStory) return prev;
+        const nextUnseen = Math.max(0, cur.unseenCount - 1);
+        const nextViewed = Math.min(cur.totalCount, cur.viewedCount + 1);
+        return {
+          ...prev,
+          [ownerId]: { ...cur, unseenCount: nextUnseen, viewedCount: nextViewed },
+        };
+      });
+    };
+    socket.on('story:published', onStoryPublished);
+    socket.on('story:deleted', onStoryDeleted);
+    socket.on('story:viewed', onStoryViewed);
+    return () => {
+      socket.off('story:published', onStoryPublished);
+      socket.off('story:deleted', onStoryDeleted);
+      socket.off('story:viewed', onStoryViewed);
+    };
+  }, [socket, fetchStoryAvailability]);
+
+  // Prune locally expired Story rings without restarting Sparkle
+  useEffect(() => {
+    const now = Date.now();
+    setStoryAvailabilityByUser((prev) => {
+      let changed = false;
+      const next: Record<string, StoryAvailabilityMeta> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (v.hasActiveStory && v.expiresAt && new Date(v.expiresAt).getTime() <= now) {
+          changed = true;
+          next[k] = { ...v, hasActiveStory: false, totalCount: 0, unseenCount: 0, viewedCount: 0 };
+        } else {
+          next[k] = v;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [referenceTime]);
+
+  // Restore chat list scroll position when returning from StoryViewer
+  useEffect(() => {
+    const st = (window.history.state && window.history.state.usr) || null;
+    if (st && typeof st.restoreScrollTop === 'number' && scrollContainerRef.current) {
+      requestAnimationFrame(() => {
+        if (scrollContainerRef.current) {
+          scrollContainerRef.current.scrollTop = st.restoreScrollTop;
+        }
+      });
+    }
+  }, [conversations.length]);
 
   useEffect(() => {
     localStorage.setItem('sparkle_tab_order', JSON.stringify(tabOrder));
@@ -3663,6 +3854,19 @@ export default function Messages() {
                   key={chat.chat_id}
                   chat={chat}
                   referenceTime={referenceTime}
+                  storyStatus={chat.partner_id ? storyAvailabilityByUser[String(chat.partner_id)] || null : null}
+                  onOpenStory={(partnerId) => {
+                    const sequenceIds = (filteredConversations || [])
+                      .filter((c) => c && !c.is_group && c.chat_type !== 'group' && c.chat_type !== 'self' && c.partner_id && storyAvailabilityByUser[String(c.partner_id)]?.hasActiveStory)
+                      .map((c) => String(c.partner_id));
+                    navigate(`/stories/${partnerId}`, {
+                      state: {
+                        returnTo: '/messages',
+                        restoreScrollTop: scrollContainerRef.current?.scrollTop || 0,
+                        storySequenceIds: sequenceIds,
+                      },
+                    });
+                  }}
                   domId={`chat-row-${chat.chat_id}`}
                   isActive={selectedChat?.chat_id === chat.chat_id}
                   isSelected={selectedChatIds.includes(chat.chat_id)}
@@ -3821,7 +4025,7 @@ export default function Messages() {
                         >
                           <h3 className="text-[14.5px] font-extrabold tracking-tight leading-none text-[#18181b] dark:text-white flex items-center gap-1.5 truncate whitespace-nowrap overflow-hidden text-ellipsis">
                             {headerDisplayName}
-                            {(selectedChat?.is_group || selectedChat?.chat_type === 'group') && (
+                            {Boolean(selectedChat?.is_group || selectedChat?.chat_type === 'group') && (
                               <Users size={13} strokeWidth={2.5} className="text-[#18181b]/50 dark:text-white/50 shrink-0" aria-label="Group chat" />
                             )}
                             {!isSelfHeader && (
@@ -4161,12 +4365,37 @@ export default function Messages() {
                       return dateSep ? [dateSep, callCardElement] : [callCardElement];
                     }
 
-                    // ── System messages render as a centred pill, not a bubble ──
+                    // ── System messages render as centered cards/pills, not chat bubbles ──
                     if (msg.type === 'system') {
-                      const isDisappearingNotice = 
-                        msg.system_type === 'disappearing_messages_change' || 
-                        /disappearing message/i.test(msg.content || '');
+                      const parsedMeta = (() => {
+                        if (!msg.metadata) return {};
+                        if (typeof msg.metadata === 'string') {
+                          try { return JSON.parse(msg.metadata); } catch { return {}; }
+                        }
+                        return msg.metadata;
+                      })();
 
+                      const isSecuritySystemEvent =
+                        parsedMeta?.system_type === 'security_control_event' ||
+                        parsedMeta?.system_type === 'disappearing_messages_change' ||
+                        msg.system_type === 'disappearing_messages_change' ||
+                        msg.message_category === 'security';
+
+                      if (isSecuritySystemEvent) {
+                        const secCard = (
+                          <SecuritySystemMessage
+                            key={msgId || `sys-${i}`}
+                            message={msg}
+                            onChangeDisappearing={() => {
+                              setChatSettingsInitialView('disappearing_selector');
+                              setShowChatSettings(true);
+                            }}
+                          />
+                        );
+                        return dateSep ? [dateSep, secCard] : [secCard];
+                      }
+
+                      const isDisappearingNotice = /disappearing message/i.test(msg.content || '');
                       const isNicknameNotice =
                         msg.system_type === 'nickname_change' ||
                         /nickname/i.test(msg.content || '');
@@ -4308,7 +4537,7 @@ export default function Messages() {
 
                             <div className="relative flex flex-col">
                               {/* Forwarded indicator */}
-                              {(msg.forwarded || msg.forward_count > 0 || msg.source_message_id) && !msg.is_deleted_for_everyone && (
+                              {Boolean(msg.forwarded || msg.forward_count > 0 || msg.source_message_id) && !msg.is_deleted_for_everyone && (
                                 <div className="flex items-center gap-1 mb-1 select-none text-zinc-300">
                                   {(msg.forward_count || 0) > 20 ? (
                                     <>
@@ -4468,6 +4697,15 @@ export default function Messages() {
                                             balance={msg.payload?.balance || msg.payload?.availableBalance}
                                             status={msg.payload?.status || 'Successful'}
                                             sentAt={msg.sent_at || msg.created_at}
+                                          />
+                                        );
+                                      }
+
+                                      if (msg.type === 'code_message') {
+                                        return (
+                                          <StructuredCodeMessageCard
+                                            rawPayload={msg.payload || msg.structured_data}
+                                            fallbackText={textContent}
                                           />
                                         );
                                       }
@@ -4938,7 +5176,7 @@ export default function Messages() {
 
                             {/* Timestamp & Ticks absolute inside bubble bottom-right */}
                             <div className="absolute bottom-[2px] right-[4px] flex items-center gap-0.5 opacity-90 text-[10.5px] font-medium tracking-tight h-[15px]">
-                              {(msg.is_edited || msg.edited) && !msg.is_deleted_for_everyone && (
+                              {Boolean(msg.is_edited || msg.edited) && !msg.is_deleted_for_everyone && (
                                 <span className="text-[9.5px] text-white/50 italic mr-0.5">Edited</span>
                               )}
                               <span style={{ color: 'rgba(255,255,255,0.85)' }}>{safeTime(msg.sent_at || msg.created_at || '')}</span>
@@ -5275,18 +5513,58 @@ export default function Messages() {
                   </div>
                 )}
                 {chatRestriction?.isRestrictedForMe ? (
-                  <div className="mx-3 mb-3 p-4 rounded-2xl bg-[#1b1b24] border border-amber-500/30 text-center space-y-1.5">
-                    <p className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                      Messaging restricted
-                    </p>
-                    <p className="text-xs text-white/70">
-                      You can view this conversation, but you cannot send messages right now.
-                    </p>
-                    <p className="text-sm font-mono font-bold text-[#ff1493]">
-                      {formatCountdown(restrictionRemaining)} remaining
-                    </p>
+                  <div className="mx-3 mb-3 px-5 py-6 rounded-3xl bg-amber-50/95 dark:bg-[#22171d] border-2 border-amber-500/50 dark:border-amber-500/45 shadow-lg text-center space-y-3">
+                    <div className="mx-auto w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-600 dark:text-amber-300">
+                      <ShieldAlert size={26} strokeWidth={2.3} />
+                    </div>
+                    <div className="space-y-1">
+                      <h4 className="text-base font-extrabold tracking-tight text-amber-950 dark:text-amber-200 uppercase">
+                        Messaging Restricted
+                      </h4>
+                      <p className="text-sm text-amber-900/80 dark:text-white/80 leading-relaxed max-w-md mx-auto">
+                        You can read messages in this conversation, but sending text, media, voice notes, and forwards is temporarily paused.
+                      </p>
+                    </div>
+                    <div className="inline-flex flex-col items-center justify-center px-5 py-2.5 rounded-2xl bg-white/80 dark:bg-black/35 border border-amber-500/35">
+                      <span className="text-[10px] font-bold uppercase tracking-widest text-amber-700 dark:text-amber-300/85">
+                        Time Remaining
+                      </span>
+                      <span className="text-2xl font-mono font-black tracking-wider text-[#e11d48] dark:text-[#ff1493] tabular-nums mt-0.5">
+                        {formatCountdown(restrictionRemaining)}
+                      </span>
+                    </div>
                   </div>
                 ) : (
+                <>
+                {chatRestriction?.partnerRestriction && partnerRestrictionRemaining > 0 && selectedChat?.chat_id && (
+                  <div className="mx-3 mb-2 px-3.5 py-2 rounded-2xl bg-zinc-100 dark:bg-[#1b1b24] border border-amber-500/35 flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-semibold text-amber-700 dark:text-amber-300 truncate">
+                        Messaging restricted for partner
+                      </span>
+                      <span className="font-mono font-bold text-[#ff1493] shrink-0">
+                        {formatCountdown(partnerRestrictionRemaining)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await chatRestrictionsApi.cancelRestriction(selectedChat.chat_id);
+                          setPartnerRestrictionRemaining(0);
+                          const next = await chatRestrictionsApi.getStatus(selectedChat.chat_id);
+                          setChatRestriction(next);
+                          toast.success('Messaging restriction lifted');
+                        } catch {
+                          toast.error('Could not lift restriction');
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-[#ff1493]/15 hover:bg-[#ff1493]/25 text-[#ff1493] font-bold shrink-0"
+                    >
+                      Lift
+                    </button>
+                  </div>
+                )}
                 <ChatInput
                   initialMessage=""
                   onTyping={handleTyping}
@@ -5304,7 +5582,21 @@ export default function Messages() {
                     setChatSettingsInitialView('disappearing_selector');
                     setShowChatSettings(true);
                   }}
+                  onOpenStructuredAuthor={() => setShowStructuredAuthor(true)}
                 />
+                </>
+                )}
+                {showStructuredAuthor && selectedChat?.chat_id && (
+                  <StructuredCodeAuthorModal
+                    chatId={selectedChat.chat_id}
+                    onClose={() => setShowStructuredAuthor(false)}
+                    onPublished={(publishedMsg) => {
+                      if (publishedMsg && selectedChat?.chat_id) {
+                        const store = useChatStore.getState();
+                        store.addMessage(selectedChat.chat_id, store.normalizeMessage(publishedMsg));
+                      }
+                    }}
+                  />
                 )}
                 </>
               )}

@@ -8,6 +8,16 @@ import { formatChatTimestamp } from '../../utils/format';
 import { resolveChatListDisplay } from '../../utils/chatListDisplay';
 import { useChatStore } from '../../store/chatStore';
 
+export interface StoryAvailabilityMeta {
+  userId: string;
+  hasActiveStory: boolean;
+  totalCount: number;
+  unseenCount: number;
+  viewedCount: number;
+  latestCreatedAt?: string | null;
+  expiresAt?: string | null;
+}
+
 interface SparkleSwipeableChatItemProps {
   chat: any;
   isSelected: boolean;
@@ -23,6 +33,8 @@ interface SparkleSwipeableChatItemProps {
   formatMessageText: (text: string) => string;
   typingUsers: { chatId: string; name: string }[];
   referenceTime?: number;
+  storyStatus?: StoryAvailabilityMeta | null;
+  onOpenStory?: (partnerId: string) => void;
 }
 
 export const SparkleSwipeableChatItem: React.FC<SparkleSwipeableChatItemProps> = ({
@@ -40,6 +52,8 @@ export const SparkleSwipeableChatItem: React.FC<SparkleSwipeableChatItemProps> =
   formatMessageText,
   typingUsers,
   referenceTime,
+  storyStatus,
+  onOpenStory,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const x = useMotionValue(0);
@@ -214,15 +228,57 @@ export const SparkleSwipeableChatItem: React.FC<SparkleSwipeableChatItemProps> =
             <div className="w-[52px] h-[52px] rounded-full bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center text-white shadow-md">
               <Bookmark size={22} />
             </div>
-          ) : (
-            <img
-              src={(chatAvatar && chatAvatar !== '/logo.png') ? chatAvatar : '/uploads/avatars/no-profile.png'}
-              className="w-[52px] h-[52px] rounded-full object-cover border border-black/10 dark:border-white/10 shadow-md"
-              alt=""
-            />
-          )}
+          ) : (() => {
+            const isGroupChat = Boolean(chat.is_group || chat.chat_type === 'group' || chat.group_id);
+            const hasStory = !isGroupChat && Boolean(storyStatus?.hasActiveStory);
+            const isUnseen = hasStory && (storyStatus!.unseenCount > 0);
+            const isPartial = hasStory && (storyStatus!.unseenCount > 0 && storyStatus!.viewedCount > 0);
+            const isFullyViewed = hasStory && (storyStatus!.unseenCount === 0 && storyStatus!.totalCount > 0);
+
+            const ringClass = isPartial
+              ? 'rounded-full p-[2.5px] border-2 border-dashed border-[#ff1493]'
+              : isUnseen
+                ? 'rounded-full ring-[2.5px] ring-[#ff1493] ring-offset-2 ring-offset-white dark:ring-offset-[#13131a]'
+                : isFullyViewed
+                  ? 'rounded-full ring-2 ring-zinc-400/50 dark:ring-white/25 ring-offset-2 ring-offset-white dark:ring-offset-[#13131a]'
+                  : '';
+
+            const avatarImg = (
+              <img
+                src={(chatAvatar && chatAvatar !== '/logo.png') ? chatAvatar : '/uploads/avatars/no-profile.png'}
+                className={clsx(
+                  'rounded-full object-cover border border-black/10 dark:border-white/10 shadow-md',
+                  isPartial ? 'w-[47px] h-[47px]' : 'w-[52px] h-[52px]'
+                )}
+                alt=""
+              />
+            );
+
+            if (hasStory && onOpenStory && !isSelectionMode && chat.partner_id) {
+              return (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenStory(String(chat.partner_id));
+                  }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  aria-label={`View ${displayName}'s story`}
+                  data-testid={`story-ring-${chat.partner_id}`}
+                  className={clsx(
+                    'block focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff1493] active:scale-95 transition-transform',
+                    ringClass
+                  )}
+                >
+                  {avatarImg}
+                </button>
+              );
+            }
+
+            return <div className={ringClass}>{avatarImg}</div>;
+          })()}
           {itemIdentity.presence.showPresence && itemIdentity.presence.isOnline && !isSelfChat && !isSelected && (
-            <div className="absolute -bottom-0.5 -right-0.5 w-4 h-4 bg-emerald-500 border-[2.5px] border-white dark:border-[#13131a] rounded-full" />
+            <div className="absolute -bottom-0.5 -right-0.5 z-20 w-4 h-4 bg-emerald-500 border-[2.5px] border-white dark:border-[#13131a] rounded-full pointer-events-none" />
           )}
         </div>
 

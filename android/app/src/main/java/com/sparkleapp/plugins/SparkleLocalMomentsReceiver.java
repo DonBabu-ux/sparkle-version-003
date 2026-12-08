@@ -55,7 +55,9 @@ public class SparkleLocalMomentsReceiver extends BroadcastReceiver {
         if (context == null || intent == null) return;
         String action = intent.getAction();
 
-        if (Intent.ACTION_BOOT_COMPLETED.equals(action)) {
+        if (Intent.ACTION_BOOT_COMPLETED.equals(action)
+                || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)
+                || AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED.equals(action)) {
             reconcileAllSchedules(context);
             return;
         }
@@ -118,7 +120,22 @@ public class SparkleLocalMomentsReceiver extends BroadcastReceiver {
                 }
             }
 
-            ensureChannel(context, pkg.optString("channelId", CHANNEL_ID));
+            String targetChannelId = pkg.optString("channelId", CHANNEL_ID);
+            ensureChannel(context, targetChannelId);
+
+            NotificationManagerCompat nmCompat = NotificationManagerCompat.from(context);
+            if (!nmCompat.areNotificationsEnabled()) {
+                recordFeedback(context, "blocked_by_os_setting", id, "notifications_disabled");
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                NotificationChannel ch = nm != null ? nm.getNotificationChannel(targetChannelId) : null;
+                if (ch != null && ch.getImportance() == NotificationManager.IMPORTANCE_NONE) {
+                    recordFeedback(context, "channel_disabled", id, targetChannelId);
+                    return;
+                }
+            }
 
             String title = pkg.optString("title", "Sparkle");
             String body = pkg.optString("body", "");
@@ -129,7 +146,7 @@ public class SparkleLocalMomentsReceiver extends BroadcastReceiver {
             PendingIntent contentPi = buildOpenPendingIntent(context, id, null, deepLink, id * 10 + 1);
             PendingIntent deletePi = buildDismissPendingIntent(context, id);
 
-            NotificationCompat.Builder builder = new NotificationCompat.Builder(context, pkg.optString("channelId", CHANNEL_ID))
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(context, targetChannelId)
                     .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle(title)
                     .setContentText(body)
@@ -141,7 +158,7 @@ public class SparkleLocalMomentsReceiver extends BroadcastReceiver {
 
             // Privacy-preserving public lock-screen version when requested
             if (lockScreenPrivate) {
-                Notification publicVer = new NotificationCompat.Builder(context, CHANNEL_ID)
+                Notification publicVer = new NotificationCompat.Builder(context, targetChannelId)
                         .setSmallIcon(R.drawable.ic_notification)
                         .setContentTitle("Sparkle")
                         .setContentText("You have a new Sparkle Moment")
@@ -231,6 +248,7 @@ public class SparkleLocalMomentsReceiver extends BroadcastReceiver {
                 NotificationManager.IMPORTANCE_DEFAULT
         );
         ch.setDescription("Thoughtful offline-ready local Sparkle notifications");
+        ch.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         nm.createNotificationChannel(ch);
     }
 

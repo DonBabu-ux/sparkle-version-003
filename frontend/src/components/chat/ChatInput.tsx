@@ -1,5 +1,5 @@
 import { memo, useState, useEffect, useRef, useCallback } from 'react';
-import { Search, Smile, Sparkles, ArrowLeft, Clock, Zap, X, Send, Mic, Paperclip, Ban } from 'lucide-react';
+import { Search, Smile, Sparkles, ArrowLeft, Clock, Zap, X, Send, Mic, Paperclip, Ban, Type } from 'lucide-react';
 import { clsx } from 'clsx';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useChatStore } from '../../store/chatStore';
@@ -15,6 +15,8 @@ import { OfficialComposerFooter } from './OfficialComposerFooter';
 import { fetchGiphyItems } from '../../utils/giphyClient';
 import Spinner from '../ui/Spinner';
 import { voiceRecordingService } from '../../services/VoiceRecordingService';
+import { FormattingToolbar, applyFormatToValue, type FormatActionId } from './FormattingToolbar';
+import { RichTextRenderer } from './RichTextRenderer';
 
 /**
  * The composer: text entry, the emoji/GIF/sticker picker, voice-note capture,
@@ -34,6 +36,7 @@ export interface ChatInputProps {
   theme: any;
   replyToMessage: any;
   onOpenDisappearingSettings: () => void;
+  onOpenStructuredAuthor?: () => void;
   // Accepted by the call site but not read — kept optional so narrowing the
   // props does not surface as a new type error at the call site.
   initialMessage?: string;
@@ -42,7 +45,9 @@ export interface ChatInputProps {
   showAttachmentMenu?: boolean;
 }
 
-const ChatInput = memo(({ onTyping, onSend, selectedChat, sending, setShowAttachmentMenu, onVoiceSend, theme, replyToMessage, onOpenDisappearingSettings }: ChatInputProps) => {
+const ChatInput = memo(({ onTyping, onSend, selectedChat, sending, setShowAttachmentMenu, onVoiceSend, theme, replyToMessage, onOpenDisappearingSettings, onOpenStructuredAuthor }: ChatInputProps) => {
+  const currentUser = useUserStore(state => state.user);
+  const canAuthorStructured = currentUser?.role === 'admin' || currentUser?.role === 'moderator';
   const drafts = useChatStore(state => state.drafts);
   const setDraft = useChatStore(state => state.setDraft);
   const localMessage = selectedChat ? (drafts[selectedChat.chat_id] || '') : '';
@@ -57,6 +62,8 @@ const ChatInput = memo(({ onTyping, onSend, selectedChat, sending, setShowAttach
   }, [selectedChat, drafts, setDraft, onTyping]);
 
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [showFormatToolbar, setShowFormatToolbar] = useState(false);
+  const [showFormatPreview, setShowFormatPreview] = useState(false);
   const [pickerTab, setPickerTab] = useState<'emojis' | 'stickers' | 'gifs' | 'avatars'>('emojis');
   const [giphySearch, setGiphySearch] = useState('');
   const [giphyResults, setGiphyResults] = useState<any[]>([]);
@@ -164,6 +171,25 @@ const ChatInput = memo(({ onTyping, onSend, selectedChat, sending, setShowAttach
     }
   }, [showEmojiPicker, pickerTab, giphySearch, fetchGiphy]);
 
+  const handleFormatAction = useCallback((action: FormatActionId) => {
+    const el = inputRef.current;
+    const selStart = el?.selectionStart ?? localMessage.length;
+    const selEnd = el?.selectionEnd ?? localMessage.length;
+    const { nextValue, nextCursorStart, nextCursorEnd } = applyFormatToValue(
+      localMessage,
+      selStart,
+      selEnd,
+      action
+    );
+    setLocalMessage(nextValue);
+    requestAnimationFrame(() => {
+      if (inputRef.current) {
+        inputRef.current.focus();
+        inputRef.current.setSelectionRange(nextCursorStart, nextCursorEnd);
+      }
+    });
+  }, [localMessage, setLocalMessage]);
+
   const themePrimary = theme?.colors?.primary || '#ff1493';
   // Mode-aware: the dock must follow the app's light/dark state, not paint the
   // theme's dark background in light mode (that produced a black bar with
@@ -243,6 +269,24 @@ const ChatInput = memo(({ onTyping, onSend, selectedChat, sending, setShowAttach
   const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     // IME composition guard — never send half-composed CJK text
     if (e.nativeEvent.isComposing) return;
+    if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === 'b') {
+        e.preventDefault();
+        handleFormatAction('bold');
+        return;
+      }
+      if (k === 'i') {
+        e.preventDefault();
+        handleFormatAction('italic');
+        return;
+      }
+      if (k === 'e') {
+        e.preventDefault();
+        handleFormatAction('inline_code');
+        return;
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if (!localMessage.trim() || sending) return;
@@ -295,6 +339,23 @@ const ChatInput = memo(({ onTyping, onSend, selectedChat, sending, setShowAttach
               }
             }}
           />
+        )}
+        {showFormatToolbar && !recordingSessionId && (
+          <FormattingToolbar
+            onFormat={handleFormatAction}
+            showPreview={showFormatPreview}
+            onTogglePreview={() => setShowFormatPreview((p) => !p)}
+            canAuthorStructured={canAuthorStructured}
+            onOpenStructuredAuthor={onOpenStructuredAuthor}
+          />
+        )}
+        {showFormatToolbar && showFormatPreview && localMessage.trim().length > 0 && (
+          <div className="mx-3 mt-2 p-3 rounded-2xl bg-zinc-50 dark:bg-[#16161f] border border-zinc-200 dark:border-white/10 text-sm text-zinc-900 dark:text-white max-h-40 overflow-y-auto">
+            <div className="text-[10px] uppercase tracking-wider text-zinc-500 dark:text-white/45 font-semibold mb-1">
+              Recipient Preview
+            </div>
+            <RichTextRenderer text={localMessage} />
+          </div>
         )}
         {recordingSessionId ? (
           <LiveRecordingBar
@@ -411,6 +472,18 @@ const ChatInput = memo(({ onTyping, onSend, selectedChat, sending, setShowAttach
                 autoComplete="off"
                 aria-label="Message text"
               />
+              <button
+                type="button"
+                onClick={() => setShowFormatToolbar((p) => !p)}
+                aria-label={showFormatToolbar ? 'Hide formatting toolbar' : 'Show formatting toolbar'}
+                title="Text formatting"
+                className={clsx(
+                  "transition-all ml-1.5 shrink-0 mb-0.5",
+                  showFormatToolbar ? "text-[#ff1493]" : "text-zinc-500 hover:text-zinc-900 dark:text-white/40 dark:hover:text-white"
+                )}
+              >
+                <Type size={18} strokeWidth={2.2} />
+              </button>
               <button
                 type="button"
                 onClick={() => setShowEmojiPicker(!showEmojiPicker)}

@@ -1,10 +1,10 @@
-import { showError, showInfo, showSuccess } from '../../utils/toast';
+import { showError, showSuccess } from '../../utils/toast';
 import { validateFile } from '../../utils/fileValidation';
 import { confirmDialog, promptDialog } from '../../store/dialogStore';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
-import { X, Search, Bell, Users, Image as ImageIcon, Pin, Volume2, Download, Share2, Clock, Eye, MoreHorizontal, Shield, Lock, MinusCircle, ShieldAlert, AlertTriangle, Trash2, ChevronLeft, Palette, Smile, ImagePlus, User, Edit3, Check, Sparkles, Send, Wand2, Play, RotateCcw, Copy, Globe, CheckCircle2, Link2, BarChart2, History } from 'lucide-react';
+import { X, Search, Bell, Users, Image as ImageIcon, Pin, Volume2, Download, Share2, Clock, Eye, MoreHorizontal, Shield, Lock, MinusCircle, ShieldAlert, AlertTriangle, Trash2, ChevronLeft, Palette, Smile, ImagePlus, User, Edit3, Check, Sparkles, Send, Wand2, Play, RotateCcw, Copy, Globe, CheckCircle2, Link2, BarChart2, History, Forward, FileLock2, CameraOff, VideoOff } from 'lucide-react';
 import { sanitizePartnerName } from '../../utils/nameSanitizer';
 import { getAvatarUrl, getMediaUrl, isVideoUrl } from '../../utils/imageUtils';
 import { useThemeStore, themeSectionsWith, DEFAULT_THEME, type SparkleTheme } from '../../store/themeStore';
@@ -41,6 +41,8 @@ import api from '../../api/api';
 import { logger } from '../../utils/logger';
 import ChatRestrictionSheet from './ChatRestrictionSheet';
 import { chatRestrictionsApi, formatCountdown, type ChatRestrictionStatusDto } from '../../services/chatRestrictionsApi';
+import { securityControlApi, type SecurityControlsDto, type SecurityActivityEventDto } from '../../services/securityControlApi';
+import type { SecurityLearnMoreTopicId } from '../../data/securityLearnMoreTopics';
 
 const PREVIEW_MESSAGES = [
   { text: "Hey! Did you see the new themes?", isMe: false },
@@ -78,15 +80,33 @@ const generateEncryptionKeys = (chatId: string) => {
 export default function ChatSettingsModal({ chat, onClose, onNavigateProfile, initialView }: ChatSettingsModalProps) {
   const navigate = useNavigate();
   const user = useUserStore((state) => state.user);
-  const [view, setView] = useState<'main' | 'customize' | 'preview_theme' | 'ai_generator' | 'custom_photo' | 'nicknames' | 'media' | 'pinned' | 'search_chat' | 'share_contact' | 'create_group' | 'word_emoji_picker' | 'notifications_sounds' | 'encryption_verification' | 'disappearing_selector' | 'restrict'>(initialView || 'main');
+  const [view, setView] = useState<'main' | 'customize' | 'preview_theme' | 'ai_generator' | 'custom_photo' | 'nicknames' | 'media' | 'pinned' | 'search_chat' | 'share_contact' | 'create_group' | 'word_emoji_picker' | 'notifications_sounds' | 'encryption_verification' | 'disappearing_selector' | 'restrict' | 'security_activity'>(initialView || 'main');
   const [customizeTab, setCustomizeTab] = useState<'themes' | 'reaction' | 'words'>('themes');
   const [restrictionState, setRestrictionState] = useState<ChatRestrictionStatusDto | null>(null);
+  const [securityControls, setSecurityControls] = useState<SecurityControlsDto | null>(null);
+  const [securityActivity, setSecurityActivity] = useState<SecurityActivityEventDto[]>([]);
+  const [securityBusyKey, setSecurityBusyKey] = useState<string | null>(null);
+
+  const fetchSecurityState = useCallback(() => {
+    const cId = chat.chat_id || chat.id;
+    if (!cId) return;
+    void securityControlApi.getState(cId).then((res) => {
+      if (res?.controls) {
+        setSecurityControls(res.controls);
+        setDisappearingDuration(res.controls.disappearingDuration || 0);
+      }
+      if (Array.isArray(res?.activity)) {
+        setSecurityActivity(res.activity);
+      }
+    }).catch(() => {});
+  }, [chat.chat_id, chat.id]);
 
   useEffect(() => {
     const cId = chat.chat_id || chat.id;
     if (!cId) return;
     void chatRestrictionsApi.getStatus(cId).then(setRestrictionState).catch(() => {});
-  }, [chat.chat_id, chat.id]);
+    fetchSecurityState();
+  }, [chat.chat_id, chat.id, fetchSecurityState]);
 
   // ── Create Group state ──
   const displayPartnerName = sanitizePartnerName(chat.partner_name, chat.partner_username);
@@ -680,7 +700,31 @@ const sections = themeSectionsWith(customThemes.filter((t) => !!t.wallpaperMedia
                     onClick={() => setShowPrivacyModal(true)} 
                     primaryColor={currentTheme?.colors.primary} 
                   />
-                  <ActionItem icon={Clock} label="Disappearing messages" subtext={disappearingMsgsLabel} onClick={() => setView('disappearing_selector')} primaryColor={currentTheme?.colors.primary} />
+                  <div className="px-4 py-2.5 flex items-center justify-between border-b border-white/5">
+                    <div className="flex items-center gap-3 min-w-0 pr-3">
+                      <Clock size={18} className="shrink-0" style={{ color: currentTheme?.colors.primary || '#ff1493' }} />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-white">Disappearing messages</p>
+                        <p className="text-xs text-white/55">
+                          {disappearingMsgsLabel} ·{' '}
+                          <button
+                            type="button"
+                            onClick={() => { onClose(); navigate('/messages/security-info/disappearing-messages'); }}
+                            className="text-[#ff1493] hover:underline font-medium"
+                          >
+                            Learn more
+                          </button>
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setView('disappearing_selector')}
+                      className="px-3 py-1.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] text-xs font-semibold text-white shrink-0"
+                    >
+                      {disappearingDuration > 0 ? disappearingMsgsLabel : 'Off'}
+                    </button>
+                  </div>
                   <ActionItem 
                     icon={Eye} 
                     label="Read receipts" 
@@ -712,20 +756,6 @@ const sections = themeSectionsWith(customThemes.filter((t) => !!t.wallpaperMedia
                   <ActionItem icon={Lock} label="End-to-end encryption" subtext="This chat is end-to-end encrypted. Not even Sparkle can listen to your messages" onClick={() => setView('encryption_verification')} primaryColor={currentTheme?.colors.primary} />
                   <ActionItem 
                     icon={Eye} 
-                    label="Allow forwarding" 
-                    subtext={rawPrivacyOverrides.allowForward === null || rawPrivacyOverrides.allowForward === undefined ? `Default (${privacyDefaults.allowForward ? 'Allowed' : 'Blocked'})` : (allowForward ? 'Allowed' : 'Blocked')} 
-                    toggle={allowForward} 
-                    onClick={() => {
-                      const newVal = !allowForward;
-                      setAllowForward(newVal);
-                      api.patch(`/messages/${chat.chat_id || chat.id}/privacy`, {
-                        allowForward: newVal
-                      }).then(() => fetchChatPrivacy()).catch(logger.error);
-                    }} 
-                    primaryColor={currentTheme?.colors.primary} 
-                  />
-                  <ActionItem 
-                    icon={Eye} 
                     label="Allow copy" 
                     subtext={rawPrivacyOverrides.allowCopy === null || rawPrivacyOverrides.allowCopy === undefined ? `Default (${privacyDefaults.allowCopy ? 'Allowed' : 'Blocked'})` : (allowCopy ? 'Allowed' : 'Blocked')} 
                     toggle={allowCopy} 
@@ -738,34 +768,197 @@ const sections = themeSectionsWith(customThemes.filter((t) => !!t.wallpaperMedia
                     }} 
                     primaryColor={currentTheme?.colors.primary} 
                   />
-                  <ActionItem 
-                    icon={Shield} 
-                    label="Block screenshots" 
-                    subtext={rawPrivacyOverrides.blockScreenshot === null || rawPrivacyOverrides.blockScreenshot === undefined ? 'Default (Off)' : (blockScreenshots ? 'Blocked' : 'Allowed')} 
-                    toggle={blockScreenshots} 
-                    onClick={() => {
-                      const newVal = !blockScreenshots;
-                      setBlockScreenshots(newVal);
-                      api.patch(`/messages/${chat.chat_id || chat.id}/privacy`, {
-                        blockScreenshots: newVal
-                      }).then(() => fetchChatPrivacy()).catch(logger.error);
-                    }} 
-                    primaryColor={currentTheme?.colors.primary} 
-                  />
-                  <ActionItem 
-                    icon={Shield} 
-                    label="Blur on screen recording" 
-                    subtext={rawPrivacyOverrides.blurScreenRecording === null || rawPrivacyOverrides.blurScreenRecording === undefined ? 'Default (On)' : (blurScreenRecording ? 'Enabled' : 'Disabled')} 
-                    toggle={blurScreenRecording} 
-                    onClick={() => {
-                      const newVal = !blurScreenRecording;
-                      setBlurScreenRecording(newVal);
-                      api.patch(`/messages/${chat.chat_id || chat.id}/privacy`, {
-                        blurScreenRecording: newVal
-                      }).then(() => fetchChatPrivacy()).catch(logger.error);
-                    }} 
-                    primaryColor={currentTheme?.colors.primary} 
-                  />
+
+                  {([
+                    {
+                      key: 'allowForward',
+                      Icon: Forward,
+                      label: 'Allow forwarding',
+                      sub: 'Control forwarding to other conversations',
+                      topic: 'allow-forwarding' as SecurityLearnMoreTopicId,
+                      checked: securityControls ? securityControls.allowForward : allowForward,
+                      onToggle: async (val: boolean) => {
+                        setAllowForward(val);
+                        setSecurityBusyKey('allowForward');
+                        try {
+                          const r = await securityControlApi.updateControls(chat.chat_id || chat.id, { allowForward: val });
+                          setSecurityControls(r.controls);
+                          fetchSecurityState();
+                          showSuccess(val ? 'Forwarding enabled' : 'Forwarding turned off');
+                        } catch {
+                          setAllowForward(!val);
+                          showError('Failed to update forwarding');
+                        } finally {
+                          setSecurityBusyKey(null);
+                        }
+                      },
+                    },
+                    {
+                      key: 'exportProtection',
+                      Icon: FileLock2,
+                      label: 'Message export protection',
+                      sub: 'Restrict exporting conversation history',
+                      topic: 'message-export-protection' as SecurityLearnMoreTopicId,
+                      checked: securityControls ? securityControls.exportProtection : false,
+                      onToggle: async (val: boolean) => {
+                        setSecurityBusyKey('exportProtection');
+                        try {
+                          const r = await securityControlApi.updateControls(chat.chat_id || chat.id, { exportProtection: val });
+                          setSecurityControls(r.controls);
+                          fetchSecurityState();
+                          showSuccess(val ? 'Export protection enabled' : 'Export protection turned off');
+                        } catch {
+                          showError('Failed to update export protection');
+                        } finally {
+                          setSecurityBusyKey(null);
+                        }
+                      },
+                    },
+                    {
+                      key: 'allowMediaSaving',
+                      Icon: Download,
+                      label: 'Allow media saving',
+                      sub: 'Control saving shared media to devices',
+                      topic: 'media-saving' as SecurityLearnMoreTopicId,
+                      checked: securityControls ? securityControls.allowMediaSaving : true,
+                      onToggle: async (val: boolean) => {
+                        setSecurityBusyKey('allowMediaSaving');
+                        try {
+                          const r = await securityControlApi.updateControls(chat.chat_id || chat.id, { allowMediaSaving: val });
+                          setSecurityControls(r.controls);
+                          fetchSecurityState();
+                          showSuccess(val ? 'Media saving allowed' : 'Media saving restricted');
+                        } catch {
+                          showError('Failed to update media saving');
+                        } finally {
+                          setSecurityBusyKey(null);
+                        }
+                      },
+                    },
+                    {
+                      key: 'allowMediaSharing',
+                      Icon: Share2,
+                      label: 'Allow media sharing',
+                      sub: 'Control redistributing media via share routes',
+                      topic: 'media-sharing' as SecurityLearnMoreTopicId,
+                      checked: securityControls ? securityControls.allowMediaSharing : true,
+                      onToggle: async (val: boolean) => {
+                        setSecurityBusyKey('allowMediaSharing');
+                        try {
+                          const r = await securityControlApi.updateControls(chat.chat_id || chat.id, { allowMediaSharing: val });
+                          setSecurityControls(r.controls);
+                          fetchSecurityState();
+                          showSuccess(val ? 'Media sharing allowed' : 'Media sharing restricted');
+                        } catch {
+                          showError('Failed to update media sharing');
+                        } finally {
+                          setSecurityBusyKey(null);
+                        }
+                      },
+                    },
+                    {
+                      key: 'screenshotProtection',
+                      Icon: CameraOff,
+                      label: 'Screenshot protection',
+                      sub: 'Android FLAG_SECURE & capture awareness where supported',
+                      topic: 'screenshot-protection' as SecurityLearnMoreTopicId,
+                      checked: securityControls ? securityControls.screenshotProtection : blockScreenshots,
+                      onToggle: async (val: boolean) => {
+                        setBlockScreenshots(val);
+                        setSecurityBusyKey('screenshotProtection');
+                        try {
+                          const r = await securityControlApi.updateControls(chat.chat_id || chat.id, { screenshotProtection: val });
+                          setSecurityControls(r.controls);
+                          fetchSecurityState();
+                          showSuccess(val ? 'Screenshot protection enabled' : 'Screenshot protection turned off');
+                        } catch {
+                          setBlockScreenshots(!val);
+                          showError('Failed to update screenshot protection');
+                        } finally {
+                          setSecurityBusyKey(null);
+                        }
+                      },
+                    },
+                    {
+                      key: 'screenRecordingProtection',
+                      Icon: VideoOff,
+                      label: 'Screen recording protection',
+                      sub: 'Protect supported screens from system recording',
+                      topic: 'screen-recording-protection' as SecurityLearnMoreTopicId,
+                      checked: securityControls ? securityControls.screenRecordingProtection : blurScreenRecording,
+                      onToggle: async (val: boolean) => {
+                        setBlurScreenRecording(val);
+                        setSecurityBusyKey('screenRecordingProtection');
+                        try {
+                          const r = await securityControlApi.updateControls(chat.chat_id || chat.id, { screenRecordingProtection: val });
+                          setSecurityControls(r.controls);
+                          fetchSecurityState();
+                          showSuccess(val ? 'Screen recording protection enabled' : 'Screen recording protection turned off');
+                        } catch {
+                          setBlurScreenRecording(!val);
+                          showError('Failed to update screen recording protection');
+                        } finally {
+                          setSecurityBusyKey(null);
+                        }
+                      },
+                    },
+                    {
+                      key: 'contentProtection',
+                      Icon: Shield,
+                      label: 'Content protection',
+                      sub: 'Protect conversation content from unauthorised redistribution',
+                      topic: 'content-protection' as SecurityLearnMoreTopicId,
+                      checked: securityControls ? securityControls.contentProtection : !!restrictionState?.contentProtectionEnabled,
+                      onToggle: async (val: boolean) => {
+                        setSecurityBusyKey('contentProtection');
+                        try {
+                          const r = await securityControlApi.updateControls(chat.chat_id || chat.id, { contentProtection: val });
+                          setSecurityControls(r.controls);
+                          setRestrictionState((prev) => prev ? { ...prev, contentProtectionEnabled: val } : prev);
+                          fetchSecurityState();
+                          showSuccess(val ? 'Content Protection enabled' : 'Content Protection disabled');
+                        } catch {
+                          showError('Failed to update Content Protection');
+                        } finally {
+                          setSecurityBusyKey(null);
+                        }
+                      },
+                    },
+                  ]).map((item) => {
+                    const ItemIcon = item.Icon;
+                    return (
+                    <div key={item.key} className="px-4 py-2.5 flex items-center justify-between border-b border-white/5">
+                      <div className="flex items-center gap-3 min-w-0 pr-3">
+                        <ItemIcon size={18} className="shrink-0" style={{ color: currentTheme?.colors.primary || '#ff1493' }} />
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-white">{item.label}</p>
+                          <p className="text-xs text-white/55">
+                            {item.sub} ·{' '}
+                            <button
+                              type="button"
+                              onClick={() => { onClose(); navigate(`/messages/security-info/${item.topic}`); }}
+                              className="text-[#ff1493] hover:underline font-medium"
+                            >
+                              Learn more
+                            </button>
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={securityBusyKey === item.key}
+                        onClick={() => void item.onToggle(!item.checked)}
+                        className={clsx(
+                          'w-11 h-6 rounded-full transition-colors p-0.5 shrink-0',
+                          item.checked ? 'bg-[#ff1493]' : 'bg-white/15'
+                        )}
+                        aria-label={item.label}
+                      >
+                        <div className={clsx('w-5 h-5 rounded-full bg-white transition-transform', item.checked ? 'translate-x-5' : 'translate-x-0')} />
+                      </button>
+                    </div>
+                  );})}
+
                   <ActionItem 
                     icon={Shield} 
                     label="Notify screenshot attempts" 
@@ -779,6 +972,17 @@ const sections = themeSectionsWith(customThemes.filter((t) => !!t.wallpaperMedia
                       }).then(() => fetchChatPrivacy()).catch(logger.error);
                     }} 
                     primaryColor={currentTheme?.colors.primary} 
+                  />
+                  <ActionItem
+                    icon={History}
+                    label="Security Activity"
+                    subtext={
+                      securityActivity.length > 0
+                        ? `${securityActivity[0].title}: ${securityActivity[0].new_value || 'Updated'}`
+                        : 'View shared security changes in this conversation'
+                    }
+                    onClick={() => setView('security_activity')}
+                    primaryColor={currentTheme?.colors.primary}
                   />
                   <ActionItem 
                     icon={MinusCircle} 
@@ -847,14 +1051,62 @@ const sections = themeSectionsWith(customThemes.filter((t) => !!t.wallpaperMedia
                 </Section>
               </div>
             </motion.div>
+          ) : view === 'security_activity' ? (
+            <motion.div key="security_activity" initial={{ x: 20, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: -20, opacity: 0 }} className="flex flex-col h-full bg-[#1b1b24]">
+              <div className="p-4 flex items-center gap-4 sticky top-0 bg-[#1b1b24]/95 backdrop-blur-xl z-20 border-b border-white/5">
+                <button onClick={() => setView('main')} className="p-2 text-white/90 hover:bg-white/[0.08] rounded-full transition-colors"><ChevronLeft size={24} /></button>
+                <div className="min-w-0">
+                  <h2 className="text-lg font-bold text-white">Security Activity</h2>
+                  <p className="text-xs text-white/55">Shared security &amp; message control history</p>
+                </div>
+              </div>
+              <div className="p-4 flex-1 overflow-y-auto space-y-2.5">
+                {securityActivity.length === 0 ? (
+                  <div className="rounded-2xl bg-white/5 border border-white/10 p-5 text-center">
+                    <Shield size={24} className="mx-auto text-white/40 mb-2" />
+                    <p className="text-sm text-white/75 font-medium">No security changes recorded yet</p>
+                    <p className="text-xs text-white/50 mt-1">Updates to shared security settings appear here and in the chat timeline for both participants.</p>
+                  </div>
+                ) : (
+                  securityActivity.map((ev) => (
+                    <div key={ev.event_id} className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-white">{ev.title}</span>
+                        <span className="text-[11px] text-white/45 shrink-0">
+                          {new Date(ev.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      </div>
+                      <p className="text-xs text-white/75 mt-1 leading-relaxed">{ev.description}</p>
+                      <div className="mt-2 flex items-center justify-between text-[11px] text-white/50">
+                        <span>
+                          {ev.previous_value && ev.new_value ? `${ev.previous_value} → ${ev.new_value}` : (ev.new_value || '')}
+                        </span>
+                        {ev.learn_more_topic && (
+                          <button
+                            type="button"
+                            onClick={() => { onClose(); navigate(`/messages/security-info/${ev.learn_more_topic}`); }}
+                            className="text-[#ff1493] hover:underline font-medium"
+                          >
+                            Learn more
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </motion.div>
           ) : view === 'restrict' ? (
             <motion.div key="restrict" initial={{ x: 20, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: -20, opacity: 0 }} className="flex flex-col h-full bg-[#1b1b24]">
               <ChatRestrictionSheet
                 chatId={chat.chat_id || chat.id}
                 partnerId={chat.partner_id}
                 partnerName={displayPartnerName}
-                onBack={() => setView('main')}
-                onStatusChange={setRestrictionState}
+                onBack={() => { setView('main'); fetchSecurityState(); }}
+                onStatusChange={(nextStatus) => {
+                  setRestrictionState(nextStatus);
+                  fetchSecurityState();
+                }}
               />
             </motion.div>
           ) : view === 'disappearing_selector' ? (
@@ -874,13 +1126,12 @@ const sections = themeSectionsWith(customThemes.filter((t) => !!t.wallpaperMedia
                 <div className="bg-white/5 border border-white/5 rounded-2xl divide-y divide-white/5 overflow-hidden">
                   {[
                     { label: 'Off', value: 0 },
-                    { label: '15 seconds', value: 15 },
                     { label: '30 seconds', value: 30 },
-                    { label: '1 minute', value: 60 },
                     { label: '5 minutes', value: 300 },
                     { label: '1 hour', value: 3600 },
-                    { label: '24 hours (1 day)', value: 86400 },
+                    { label: '24 hours', value: 86400 },
                     { label: '7 days', value: 604800 },
+                    { label: '30 days', value: 2592000 },
                   ].map(opt => (
                     <button
                       key={opt.value}
@@ -889,9 +1140,11 @@ const sections = themeSectionsWith(customThemes.filter((t) => !!t.wallpaperMedia
                         setDisappearingDuration(opt.value);
                         useChatStore.getState().setDisappearingDuration(chat.chat_id || chat.id, opt.value);
                         try {
-                          await api.patch(`/messages/${chat.chat_id || chat.id}/privacy`, {
+                          const r = await securityControlApi.updateControls(chat.chat_id || chat.id, {
                             disappearingDuration: opt.value,
                           });
+                          setSecurityControls(r.controls);
+                          fetchSecurityState();
                           showSuccess(opt.value > 0 ? `Disappearing messages set to ${opt.label}` : 'Disappearing messages turned off');
                         } catch (e) {
                           logger.error('Failed to update disappearing duration:', e);
@@ -912,6 +1165,13 @@ const sections = themeSectionsWith(customThemes.filter((t) => !!t.wallpaperMedia
                     </button>
                   ))}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => { onClose(); navigate('/messages/security-info/disappearing-messages'); }}
+                  className="text-xs text-[#ff1493] hover:underline font-medium self-start"
+                >
+                  Learn more about Disappearing Messages
+                </button>
               </div>
             </motion.div>
           ) : view === 'customize' ? (

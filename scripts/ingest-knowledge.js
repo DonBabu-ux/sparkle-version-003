@@ -2,9 +2,9 @@
 require('dotenv').config();
 const path = require('path');
 const fs = require('fs');
-const { pgQuery, isPostgresConfigured, closePgPool, checkPgHealth, ensurePostgresTablesExist } = require('../config/postgres');
-const SparklyKnowledgeService = require('../services/knowledge.service');
-const logger = require('../utils/logger');
+const { pgQuery, isPostgresConfigured, closePgPool, checkPgHealth, ensurePostgresTablesExist } = require('../backend/config/postgres');
+const SparklyKnowledgeService = require('../backend/services/knowledge.service');
+const logger = require('../backend/utils/logger');
 
 async function runIngestion() {
     logger.info('===================================================');

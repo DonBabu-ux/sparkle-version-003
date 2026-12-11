@@ -6,6 +6,7 @@ import { logger } from '../utils/logger';
 import AudioSessionManager from '../audio/managers/AudioSessionManager';
 import api from '../api/api';
 import { cancelIncomingCallNotification } from '../services/PushService';
+import { crashReporting } from '../services/crashReporting';
 import { PermissionRequestModal } from './PermissionRequestModal';
 import { PermissionService, type SparklePermission } from '../services/PermissionService';
 import {
@@ -316,7 +317,11 @@ export const CallProvider = ({ children }: { children: ReactNode }) => {
           });
         setAvailableAudioDevices(audioOutputs);
       }
-    } catch (_) {}
+    } catch (err) {
+      // Without the device list the audio-output picker just stays empty;
+      // permission-less enumerateDevices is the usual cause, so log it.
+      logger.warn('[CallProvider] Could not enumerate audio devices:', err);
+    }
   }, []);
 
   useEffect(() => {
@@ -511,7 +516,11 @@ export const CallProvider = ({ children }: { children: ReactNode }) => {
       if (packetLoss > 0.12 || rtt > 600) setConnectionQuality('poor');
       else if (packetLoss > 0.04 || rtt > 280) setConnectionQuality('good');
       else setConnectionQuality('excellent');
-    } catch (_) {}
+    } catch (err) {
+      // getStats is the only source for the quality badge; when it fails the
+      // badge freezes at its last value, so say so instead of hiding it.
+      logger.warn('[CallProvider] Could not read call network stats:', err);
+    }
   }, []);
 
   const applyBandwidthLimits = async (pc: RTCPeerConnection) => {
@@ -625,7 +634,11 @@ export const CallProvider = ({ children }: { children: ReactNode }) => {
       if (stored) {
         setCallHistory(JSON.parse(stored));
       }
-    } catch (_) {}
+    } catch (err) {
+      // The backend history fetch below refills the list, so this degrades to
+      // "no local history until the network answers" — log which one broke.
+      logger.warn('[CallProvider] Could not read stored call history:', err);
+    }
 
     // Also fetch authoritative backend call history
     api.get('/calls/history')
@@ -969,7 +982,17 @@ export const CallProvider = ({ children }: { children: ReactNode }) => {
         if (data.sdp && pcRef.current) {
           try {
             await pcRef.current.setRemoteDescription(data.sdp);
-          } catch (_) {}
+          } catch (err) {
+            // The peer already moved to video (mode/camera are set above), so
+            // this half of the upgrade is now stuck: without the remote
+            // description the media never flows and the call goes silent.
+            // Log loudly and roll the optimistic state back to voice so the
+            // user is not left staring at a dead video view.
+            logger.error('[CallProvider] Video upgrade failed mid-answer:', err);
+            crashReporting.logError(err, { kind: 'call.video_upgrade' });
+            setMode(prev => prev === 'video' ? 'voice' : prev);
+            setCamera(false);
+          }
         }
       }
     };

@@ -38,8 +38,25 @@ router.get('/csrf-token', csrfTokenProtection, (req, res) => {
     res.json({ csrfToken: req.csrfToken() });
 });
 
-// Health Check Endpoint
-router.get('/health', async (req, res) => {
+// Health endpoints (liveness / readiness split)
+//
+// A single /health that probed the pool made a 20-second DDL or cold-start
+// window read as an outage: monitors that restart on a slow probe would have
+// killed a healthy process mid-migration. Liveness (/health/live) answers from
+// the process alone — no DB touch, so it returns in well under a second — while
+// readiness (/health/ready) is the check that means "traffic is safe to send".
+// /health remains and delegates to ready so existing monitors, the frontend
+// failover manager and the device runbook keep working unchanged.
+router.get('/health/live', (req, res) => {
+    res.json({
+        status: 'ok',
+        service: 'sparkle-api',
+        uptime_s: Math.round(process.uptime()),
+        timestamp: new Date().toISOString()
+    });
+});
+
+const healthReady = async (req, res) => {
     const { getPoolStatus } = require('../../config/database');
     const poolStatus = getPoolStatus();
     try {
@@ -48,11 +65,13 @@ router.get('/health', async (req, res) => {
     } catch (error) {
         // Same as the health probe in server.js: the driver message carries the
         // database username and host, and neither an uptime monitor nor the
-        // failover manager reads this field — both key off the status code.
+        // failover manager reads this field - both key off the status code.
         logger.error('[health] database probe failed:', error);
         res.status(503).json({ status: 'error', database: 'disconnected', pool: poolStatus, error: 'Database query failed' });
     }
-});
+};
+router.get('/health/ready', healthReady);
+router.get('/health', healthReady);
 router.use('/users', userRoutes);
 router.use('/messages', messagesRoutes);
 router.use('/calls', require('./calls.routes'));

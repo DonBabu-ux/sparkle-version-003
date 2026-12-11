@@ -13,6 +13,8 @@ import type { AuthErrorInfo } from '../utils/authErrorClassifier';
 import { getRoleFromToken } from '../utils/tokenUtils';
 import { getPostLoginRoute } from '../utils/adminRoute';
 import { recordDeviceSession } from '../utils/deviceSession';
+import { analytics } from '../services/analytics';
+import { crashReporting } from '../services/crashReporting';
 import AuthErrorCard from '../components/auth/AuthErrorCard';
 
 const HERO_IMAGE = 'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?w=640&q=80&auto=format';
@@ -139,6 +141,11 @@ export default function Login() {
         setSuccessView('Welcome back!');
         login(data.token, data.refreshToken || '', data.user);
         recordDeviceSession(data.user?.user_id, data.sessionId);
+        // Funnel: a real login is the top of every retention funnel, and the
+        // identifier ties future crashes to this account in Crashlytics.
+        analytics.track('login_succeeded', { role: data.user?.role ?? getRoleFromToken(data.token) });
+        analytics.identify(data.user?.user_id ?? 'unknown');
+        crashReporting.setUserId(String(data.user?.user_id ?? 'anonymous'));
         const targetRoute = data.next?.route === '/onboarding'
           ? '/onboarding'
           : getPostLoginRoute(data.user?.role ?? getRoleFromToken(data.token));

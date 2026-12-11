@@ -1,11 +1,11 @@
 // scripts/test-sparkly-backend.js - Comprehensive Test Suite for Conversational & Web-Aware Sparkly Engine
 require('dotenv').config();
-const SparklyService = require('../services/sparkly.service');
-const SparklyKnowledgeService = require('../services/knowledge.service');
-const ToolRegistryService = require('../services/toolRegistry.service');
-const IntentService = require('../services/intent.service');
-const WebSearchService = require('../services/webSearch.service');
-const logger = require('../utils/logger');
+const SparklyService = require('../backend/services/sparkly.service');
+const SparklyKnowledgeService = require('../backend/services/knowledge.service');
+const ToolRegistryService = require('../backend/services/toolRegistry.service');
+const IntentService = require('../backend/services/intent.service');
+const WebSearchService = require('../backend/services/webSearch.service');
+const logger = require('../backend/utils/logger');
 
 async function runTests() {
     logger.info('===================================================');

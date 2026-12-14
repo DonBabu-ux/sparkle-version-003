@@ -262,16 +262,15 @@ const getMomentById = async (req, res) => {
         const { id } = req.params;
         const viewerId = req.user?.user_id;
         const [moments] = await pool.query(`
-            SELECT 
+            SELECT
                 m.*,
-                u.username,
-                u.name as user_name,
-                u.avatar_url,
+                ${MASKED_AUTHOR_SELECT},
+                ${AUTHOR_DELETED_FLAG},
                 (SELECT COUNT(*) FROM moment_likes WHERE moment_id = m.moment_id AND user_id = ?) as is_liked,
                 (SELECT COUNT(*) FROM saved_moments WHERE moment_id = m.moment_id AND user_id = ?) as is_saved,
                 (SELECT COUNT(*) FROM follows WHERE follower_id = ? AND following_id = m.user_id) as is_following
-            FROM moments m 
-            JOIN users u ON m.user_id = u.user_id 
+            FROM moments m
+            JOIN users u ON m.user_id = u.user_id
             WHERE m.moment_id = ? AND m.deleted_at IS NULL
         `, [viewerId, viewerId, viewerId, id]);
 
@@ -424,7 +423,7 @@ const getUserMoments = async (req, res) => {
         const limit = Math.min(parseInt(req.query.limit, 10) || 30, 50);
 
         const [rows] = await pool.query(
-            `SELECT m.*, u.username, u.name as user_name, u.avatar_url,
+            `SELECT m.*, ${MASKED_AUTHOR_SELECT}, ${AUTHOR_DELETED_FLAG},
                     (SELECT COUNT(*) FROM moment_likes WHERE moment_id = m.moment_id AND user_id = ?) as is_liked,
                     (SELECT COUNT(*) FROM saved_moments WHERE moment_id = m.moment_id AND user_id = ?) as is_saved,
                     (SELECT COUNT(*) FROM follows WHERE follower_id = ? AND following_id = m.user_id) as is_following
@@ -802,9 +801,9 @@ const createMoment = async (req, res) => {
 
             // Get created moment with user details
             const [newMoment] = await pool.query(
-                `SELECT m.*, u.username, u.name as user_name, u.avatar_url 
-                FROM moments m 
-                JOIN users u ON m.user_id = u.user_id 
+                `SELECT m.*, ${MASKED_AUTHOR_SELECT}, ${AUTHOR_DELETED_FLAG}
+                FROM moments m
+                JOIN users u ON m.user_id = u.user_id
                 WHERE m.moment_id = ?`,
                 [momentId]
             );
@@ -1034,9 +1033,9 @@ const addComment = async (req, res) => {
 
         // Get comment with user details
         const [newComment] = await pool.query(
-            `SELECT c.*, u.username, u.avatar_url 
-            FROM moment_comments c 
-            JOIN users u ON c.user_id = u.user_id 
+            `SELECT c.*, ${MASKED_AUTHOR_SELECT}, ${AUTHOR_DELETED_FLAG}
+            FROM moment_comments c
+            JOIN users u ON c.user_id = u.user_id
             WHERE c.comment_id = ?`,
             [commentId]
         );
@@ -1245,9 +1244,9 @@ const getShareData = async (req, res) => {
     try {
         const { id } = req.params;
         const [moments] = await pool.query(`
-            SELECT m.*, u.username, u.name 
-            FROM moments m 
-            JOIN users u ON m.user_id = u.user_id 
+            SELECT m.*, ${MASKED_AUTHOR_SELECT}, ${AUTHOR_DELETED_FLAG}
+            FROM moments m
+            JOIN users u ON m.user_id = u.user_id
             WHERE m.moment_id = ?
         `, [id]);
 
@@ -1356,7 +1355,7 @@ const getMomentViewers = async (req, res) => {
         }
 
         const [viewers] = await pool.query(
-            `SELECT v.viewer_id, u.username, u.name, u.avatar_url, v.viewed_at
+            `SELECT v.viewer_id, ${MASKED_AUTHOR_SELECT}, v.viewed_at
              FROM moment_views v
              JOIN users u ON u.user_id = v.viewer_id
              WHERE v.moment_id = ?
@@ -1688,7 +1687,7 @@ const getMomentSuggestions = async (req, res) => {
                 GROUP BY mh2.user_id
             ) ht ON ht.user_id = u.user_id
             WHERE u.user_id != ?
-              AND u.account_status = 'active'
+              AND ${AUTHOR_VISIBLE_COND}
               AND NOT EXISTS (
                   SELECT 1 FROM follows fl
                   WHERE fl.follower_id = ? AND fl.following_id = u.user_id
@@ -1794,7 +1793,7 @@ const editComment = async (req, res) => {
         );
 
         const [updated] = await pool.query(
-            `SELECT c.*, u.username, u.avatar_url FROM moment_comments c
+            `SELECT c.*, ${MASKED_AUTHOR_SELECT}, ${AUTHOR_DELETED_FLAG} FROM moment_comments c
              JOIN users u ON c.user_id = u.user_id WHERE c.comment_id = ?`,
             [id]
         );
@@ -2108,7 +2107,7 @@ const getComment = async (req, res) => {
         await ensureCommentSchema();
 
         const [rows] = await pool.query(
-            `SELECT c.*, u.username, u.avatar_url, m.user_id AS reel_owner_id
+            `SELECT c.*, ${MASKED_AUTHOR_SELECT}, ${AUTHOR_DELETED_FLAG}, m.user_id AS reel_owner_id
              FROM moment_comments c
              JOIN users u ON c.user_id = u.user_id
              JOIN moments m ON c.moment_id = m.moment_id

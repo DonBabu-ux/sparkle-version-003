@@ -21,6 +21,8 @@ export interface Moment {
   follower_count?: number;
   is_following?: boolean;
   user_id?: string;
+  /** 1 when the creator's account is deleted/anonymized. */
+  author_deleted?: boolean | number;
   /** 1/0 (or '1'/'0'); absent = default on. See utils/watermark.ts. */
   watermark?: string | number | boolean | null;
   /** JSON string (or object) from the composer: { id, title, artist, thumbnail }. */

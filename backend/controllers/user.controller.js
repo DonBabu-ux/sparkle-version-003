@@ -1,5 +1,6 @@
 const User = require('../models/User');
 const Post = require('../models/Post');
+const { MASKED_AUTHOR_SELECT, AUTHOR_DELETED_FLAG, AUTHOR_VISIBLE_COND } = Post;
 const logger = require('../utils/logger');
 const { clientError } = require('../utils/serverError');
 const bcrypt = require('bcryptjs');
@@ -1248,15 +1249,15 @@ const getUserTaggedPosts = async (req, res) => {
         }
 
         const [posts] = await User.pool.query(
-            `SELECT p.*, u.username, u.name, u.avatar_url,
+            `SELECT p.*, ${MASKED_AUTHOR_SELECT}, ${AUTHOR_DELETED_FLAG},
                     COALESCE(p.spark_count, 0) as sparks,
                     COALESCE(p.comment_count, 0) as comments,
-                    (SELECT JSON_ARRAYAGG(JSON_OBJECT('url', pm.media_url, 'type', pm.media_type)) 
+                    (SELECT JSON_ARRAYAGG(JSON_OBJECT('url', pm.media_url, 'type', pm.media_type))
                      FROM post_media pm WHERE pm.post_id = p.post_id ORDER BY pm.upload_order ASC) as media_files
              FROM posts p
              JOIN users u ON p.user_id = u.user_id
              WHERE (
-                 p.tagged_users LIKE ? OR 
+                 p.tagged_users LIKE ? OR
                  p.tagged_users LIKE ? OR
                  p.tagged_users LIKE ? OR
                  p.content LIKE ? OR
@@ -1264,6 +1265,7 @@ const getUserTaggedPosts = async (req, res) => {
              )
              AND (p.status IS NULL OR p.status != 'removed')
              AND p.group_id IS NULL
+             AND ${AUTHOR_VISIBLE_COND}
              ORDER BY p.created_at DESC LIMIT 30`,
             [
                 `%"user_id":"${targetUserId}"%`,

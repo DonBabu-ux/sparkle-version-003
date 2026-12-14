@@ -9,7 +9,7 @@ const { transaction } = require('../utils/database/transaction');
 const { STORY_AUDIENCES } = require('../services/story-audience.service');
 const { probeMediaUrl } = require('../utils/mediaProbe');
 const Post = require('../models/Post');
-const { MASKED_AUTHOR_SELECT, AUTHOR_DELETED_FLAG } = Post;
+const { MASKED_AUTHOR_SELECT, AUTHOR_DELETED_FLAG, AUTHOR_VISIBLE_COND } = Post;
 
 const VALID_AUDIENCES = new Set(['public', 'friends', 'close_friends', 'only_me']);
 

@@ -2,7 +2,7 @@ const pool = require('../config/database');
 const crypto = require('crypto');
 const logger = require('../utils/logger');
 const Post = require('./Post');
-const { MASKED_AUTHOR_SELECT, AUTHOR_DELETED_FLAG } = Post;
+const { MASKED_AUTHOR_SELECT, AUTHOR_DELETED_FLAG, AUTHOR_VISIBLE_COND } = Post;
 
 class Group {
     /**
@@ -295,12 +295,13 @@ class Group {
      */
     static async getPendingPosts(groupId) {
         const [rows] = await pool.query(
-            `SELECT p.*, u.username, u.name, u.avatar_url,
-                    (SELECT JSON_ARRAYAGG(JSON_OBJECT('url', pm.media_url, 'type', pm.media_type)) 
+            `SELECT p.*, ${MASKED_AUTHOR_SELECT}, ${AUTHOR_DELETED_FLAG},
+                    (SELECT JSON_ARRAYAGG(JSON_OBJECT('url', pm.media_url, 'type', pm.media_type))
                      FROM post_media pm WHERE pm.post_id = p.post_id) as media_files
              FROM posts p
              JOIN users u ON p.user_id = u.user_id
              WHERE p.group_id = ? AND p.approval_status = 'pending'
+             AND ${AUTHOR_VISIBLE_COND}
              ORDER BY p.created_at DESC`,
             [groupId]
         );

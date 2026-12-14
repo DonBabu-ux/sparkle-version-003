@@ -1,6 +1,8 @@
 const pool = require('../config/database');
 const crypto = require('crypto');
 const logger = require('../utils/logger');
+const Post = require('./Post');
+const { MASKED_AUTHOR_SELECT, AUTHOR_DELETED_FLAG } = Post;
 
 class Group {
     /**
@@ -204,7 +206,9 @@ class Group {
     static async getPosts(groupId, limit = 10, offset = 0) {
         const [rows] = await pool.query(
             `SELECT p.*, p.media_url, 
-                    u.username, u.avatar_url, g.name AS group_name, g.icon_url AS group_icon,
+                    ${MASKED_AUTHOR_SELECT},
+                    ${AUTHOR_DELETED_FLAG},
+                    g.name AS group_name, g.icon_url AS group_icon,
                     COALESCE(p.spark_count, 0) as spark_count,
                     COALESCE(p.comment_count, 0) as comment_count,
                     (SELECT JSON_ARRAYAGG(JSON_OBJECT('url', pm.media_url, 'type', pm.media_type)) 
@@ -212,7 +216,7 @@ class Group {
              FROM posts p
              JOIN users u ON p.user_id = u.user_id
              JOIN groups g ON p.group_id = g.group_id
-             WHERE p.group_id = ?
+             WHERE p.group_id = ? AND (u.account_status = 'active' OR u.account_status IS NULL)
              ORDER BY p.created_at DESC
              LIMIT ? OFFSET ?`,
             [groupId, limit, offset]

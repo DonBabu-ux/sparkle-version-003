@@ -37,6 +37,7 @@ export interface CommentData {
   comment_id: string;
   user_id?: string;
   username: string;
+  name?: string;
   avatar_url?: string;
   content: string;
   created_at: string;
@@ -45,6 +46,8 @@ export interface CommentData {
   is_liked?: boolean;
   replies?: CommentData[];
   parent_comment_id?: string | null;
+  /** 1 when the comment author's account is deleted/anonymized. */
+  author_deleted?: boolean | number;
 }
 
 interface GiphyResult {
@@ -191,6 +194,13 @@ const CommentRow: React.FC<CommentRowProps> = ({
   const rowRef = useRef<HTMLDivElement>(null);
   const isGif = comment.content.includes('giphy.com');
 
+  // Detect deleted author (same logic as PostCard)
+  const isDeletedAuthor = Boolean(
+    comment.author_deleted ||
+    comment.name === 'Deleted User' ||
+    /^deleted(_user)?_/.test(comment.username || '')
+  );
+
   const openMenu = useCallback(() => {
     const rect = rowRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -234,21 +244,38 @@ const CommentRow: React.FC<CommentRowProps> = ({
       }}
     >
       {/* Avatar */}
-      <img
-        src={getMediaUrl(comment.avatar_url) || '/uploads/avatars/no-profile.png'}
-        alt={comment.username}
-        className={clsx(
-          'rounded-full object-cover shrink-0 border border-white/10',
-          isReply ? 'w-7 h-7' : 'w-9 h-9'
-        )}
-      />
+      {isDeletedAuthor ? (
+        <img
+          src="/uploads/avatars/no-profile.png"
+          alt=""
+          className={clsx(
+            'rounded-full object-cover shrink-0 border border-white/10',
+            isReply ? 'w-7 h-7' : 'w-9 h-9'
+          )}
+        />
+      ) : (
+        <img
+          src={getMediaUrl(comment.avatar_url) || '/uploads/avatars/no-profile.png'}
+          alt={comment.username}
+          className={clsx(
+            'rounded-full object-cover shrink-0 border border-white/10',
+            isReply ? 'w-7 h-7' : 'w-9 h-9'
+          )}
+        />
+      )}
 
       {/* Body */}
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 mb-0.5 flex-wrap">
-          <span className="text-[13px] font-bold text-gray-900 dark:text-white leading-none">
-            @{comment.username}
-          </span>
+          {isDeletedAuthor ? (
+            <span className="text-[13px] font-bold text-gray-900 dark:text-white leading-none">
+              Deleted User
+            </span>
+          ) : (
+            <span className="text-[13px] font-bold text-gray-900 dark:text-white leading-none">
+              @{comment.username}
+            </span>
+          )}
           <span
             className="text-[11px] text-gray-400 dark:text-zinc-500 leading-none"
             title={parseCommentDate(comment.created_at)?.toLocaleString() || undefined}

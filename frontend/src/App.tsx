@@ -229,7 +229,7 @@ function App() {
       '/about',
       '/ai',
       '/legal',
-      '/onboarding-sheet',
+      '/onboarding',
       '/onboarding/about',
       '/onboarding/sheets',
       '/onboarding/sheet',
@@ -273,7 +273,7 @@ function App() {
         navigate('/login');
       } else {
         logger.log('NAVIGATING TO GET STARTED');
-        navigate('/onboarding-sheet');
+        navigate('/onboarding');
       }
     }
     setNavigationCompleted(true);
@@ -675,7 +675,7 @@ function App() {
                       }>
                     <Routes>
                     {/* ── Phase 1: Auth & Core ── */}
-                    <Route path="/" element={<Navigate to={isAuthenticated ? "/dashboard" : (typeof window !== 'undefined' && localStorage.getItem('sparkle_onboarding_seen') === '1' ? "/login" : "/onboarding-sheet")} replace />} />
+                    <Route path="/" element={<Navigate to={isAuthenticated ? "/dashboard" : (typeof window !== 'undefined' && localStorage.getItem('sparkle_onboarding_seen') === '1' ? "/login" : "/onboarding")} replace />} />
                     <Route path="/login" element={!isAuthenticated ? <Login /> : <Navigate to={getPostLoginRoute(getRoleFromToken(token))} />} />
                     <Route path="/signup" element={!isAuthenticated ? <Signup /> : <Navigate to={getPostLoginRoute(getRoleFromToken(token))} />} />
                     <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -711,11 +711,12 @@ function App() {
                     <Route path="/shop" element={<Navigate to="/marketplace/my-shop" replace />} />
 
                     {/* ── Phase 4: Utility & Features ── */}
-                    <Route path="/onboarding" element={isAuthenticated ? <Onboarding /> : <Navigate to="/login" />} />
+                    <Route path="/onboarding" element={<OnboardingSheet />} />
+                    <Route path="/onboarding/setup" element={isAuthenticated ? <Onboarding /> : <Navigate to="/login" />} />
                     <Route path="/onboarding/about" element={<OnboardingSheet />} />
                     <Route path="/onboarding/sheets" element={<OnboardingSheet />} />
                     <Route path="/onboarding/sheet" element={<OnboardingSheet />} />
-                    <Route path="/onboarding-sheet" element={<OnboardingSheet />} />
+                    <Route path="/onboarding-sheet" element={<Navigate to="/onboarding" replace />} />
                     <Route path="/get-started" element={<OnboardingSheet />} />
 
                     {/* ── Phase 5: Public & Static ── */}

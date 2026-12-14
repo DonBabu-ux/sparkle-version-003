@@ -90,7 +90,13 @@ class MediaService {
             }
         }
 
-        const effectiveBucket = bucketName || (storageProvider === 'r2' ? process.env.R2_BUCKET_NAME : null);
+        // The bucket name has to come from the adapter, not from a raw env
+        // lookup: the adapter resolves R2_BUCKET_NAME, CLOUDFLARE_R2_BUCKET_NAME
+        // and its own default, and a registry row with a null bucket_name
+        // cannot be deleted or backed up later.
+        const effectiveBucket = bucketName || (storageProvider === 'r2'
+            ? storageManager.getAdapter('r2').bucket
+            : null);
 
         await pool.query(
             `INSERT INTO media_registry (

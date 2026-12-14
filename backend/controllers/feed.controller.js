@@ -73,6 +73,46 @@ const sanitizePostMediaFiles = (mediaFiles) => {
         .filter((item) => Boolean(item.url));
 };
 
+/**
+ * First finite, non-negative number among the given values.
+ *
+ * The post queries expose the engagement counters under two names: the
+ * canonical ones the card reads (spark_count, comment_count, reshare_count,
+ * share_count) and the shorter aliases the scorer uses (sparks, comments,
+ * shares). Which set a row carries depends on the query that produced it, so
+ * the card has to be able to read either.
+ */
+const toCount = (...values) => {
+    for (const value of values) {
+        if (value === null || value === undefined || value === '') continue;
+        const n = Number(value);
+        if (Number.isFinite(n) && n >= 0) return n;
+    }
+    return 0;
+};
+
+/**
+ * Normalize one post row for the wire.
+ *
+ * The cache-hit branches below serve rows straight out of Redis, which were
+ * stored BEFORE this sanitizer ran, so they must go through it too — otherwise
+ * a cached page serves a placeholder body ("undefined") and an unresolved
+ * media key that the DB path would have cleaned up.
+ */
+const sanitizeFeedPost = (post) => ({
+    ...post,
+    content: Post.normalizeContent(post.content),
+    spark_count: toCount(post.spark_count, post.sparks),
+    comment_count: toCount(post.comment_count, post.comments),
+    reshare_count: toCount(post.reshare_count),
+    share_count: toCount(post.share_count, post.shares),
+    media_url: getSafeMediaUrl(post.media_url),
+    media_files: sanitizePostMediaFiles(post.media_files),
+    avatar_url: getSafeAvatarUrl(post.avatar_url),
+    timestamp: post.created_at,
+    _id: post.post_id,
+});
+
 // Deezer preview CDN audio must be same-origin for the Web Audio graph
 // (crossOrigin='anonymous' + AudioContext) and for Android WebView, which
 // blocks cleartext HTTP. Serve it through the backend preview proxy.
@@ -138,6 +178,10 @@ const getSeedFromDevice = (req) => {
 
 
 const getFeedPosts = async (req, res) => {
+    // Tracked outside the try so the error path can release the generation
+    // lock. A lock left behind turns the next request into a 429 until its
+    // 5s TTL runs out.
+    let heldLockKey = null;
     try {
         const currentUserId = req.user.userId || req.user.user_id;
         const affiliation = req.user.affiliation || req.user.campus || 'all';
@@ -159,20 +203,44 @@ const getFeedPosts = async (req, res) => {
         const batchKey = `batch_offset:${currentUserId}:${device_id}:${mode}`;
         const seenKey = `seen:${currentUserId}:${device_id}`;
         const cacheListKey = `feed_cache:${currentUserId}:${device_id}:${mode}`;
+        // How far into cacheListKey the client has already scrolled. The list
+        // itself is written once per regeneration and then never rewritten;
+        // each page only advances this counter. Rewriting the whole remaining
+        // list per page moved ~20KB in and ~20KB out over a link that sustains
+        // ~30KB/s, which cost 1-2s on every scroll.
+        const cachePosKey = `feed_cache_pos:${currentUserId}:${device_id}:${mode}`;
         const lockKey = `lock:feed:${currentUserId}:${device_id}`;
         const refreshKey = `refresh_count:${currentUserId}:${device_id}`;
 
-        const [refreshCountRaw, seenRaw, cachedPostsRaw, batchOffsetRaw] = await Promise.all([
-            redisService.get(refreshKey),
-            redisService.get(seenKey),
-            isForceRefresh ? Promise.resolve(null) : redisService.get(cacheListKey),
-            isForceRefresh ? Promise.resolve(null) : redisService.get(batchKey)
-        ]);
+        let refreshCountRaw, seenRaw, cachedPostsRaw, cachedPosRaw, batchOffsetRaw;
+        if (isForceRefresh) {
+            [refreshCountRaw, seenRaw] = await Promise.all([
+                redisService.get(refreshKey),
+                redisService.get(seenKey),
+            ]);
+            cachedPostsRaw = null;
+            cachedPosRaw = null;
+            batchOffsetRaw = null;
+        } else {
+            // The big cached list is read on its own: it is the only value
+            // large enough for the cache link to charge real bandwidth
+            // (~22KB, 1-2s to read), so it gets its own long-lived in-process
+            // entry. Bundling it with the small session keys meant one
+            // short-lived key (refresh_count, 3s) forced the whole bundle —
+            // including the 22KB list — back over the wire on every scroll.
+            const [session, cachedPosts] = await Promise.all([
+                redisService.mget(refreshKey, seenKey, cachePosKey, batchKey),
+                redisService.get(cacheListKey),
+            ]);
+            [refreshCountRaw, seenRaw, cachedPosRaw, batchOffsetRaw] = session;
+            cachedPostsRaw = cachedPosts;
+        }
 
         if (isForceRefresh) {
             await Promise.all([
                 redisService.del(batchKey),
                 redisService.del(cacheListKey),
+                redisService.del(cachePosKey),
                 redisService.incr(refreshKey)
             ]);
         }
@@ -188,15 +256,19 @@ const getFeedPosts = async (req, res) => {
 
         if (!isForceRefresh) {
             let cachedPosts = Array.isArray(cachedPostsRaw) ? cachedPostsRaw : [];
+            const cachedPos = Math.max(0, Number(cachedPosRaw) || 0);
+            const available = cachedPosts.length - cachedPos;
 
-            if (cachedPosts.length >= pageLimit) {
-                // We have enough in the cache! Slice them, update the cache, and return immediately.
-                page = cachedPosts.slice(0, pageLimit);
-                const remainingCache = cachedPosts.slice(pageLimit);
-                await redisService.set(cacheListKey, remainingCache, 3600); // 1 hour TTL
+            if (available >= pageLimit) {
+                // We have enough in the cache! Slice them, advance the cursor, and return immediately.
+                page = cachedPosts.slice(cachedPos, cachedPos + pageLimit).map(sanitizeFeedPost);
+                // Fire-and-forget: the page is already determined. The write is
+                // issued on the same Redis connection before the response is
+                // sent, so the next request's read is still ordered after it.
+                redisService.set(cachePosKey, cachedPos + pageLimit, 3600).catch(() => {}); // 1 hour TTL
 
                 // Update seen set (fire-and-forget: response is already determined;
-                // saves a ~450ms Upstash round-trip on every cached page hit)
+                // saves a cache round-trip on every cached page hit)
                 const updatedSeen = [...seenSet, ...page.map(p => p.post_id)];
                 redisService.set(seenKey, updatedSeen, 86400).catch(() => {});
 
@@ -206,17 +278,21 @@ const getFeedPosts = async (req, res) => {
                     seed: sessionSeed,
                     hasMore: true
                 });
-            } else if (cachedPosts.length > 0) {
+            } else if (available > 0) {
                 // Take whatever is left, we will fetch more to fill the gap if needed
-                page = [...cachedPosts];
+                page = cachedPosts.slice(cachedPos).map(sanitizeFeedPost);
                 await redisService.del(cacheListKey);
+                redisService.set(cachePosKey, 0, 3600).catch(() => {});
             }
         }
 
         // --- LOCK ONLY FOR DATABASE REGENERATION ---
         // 5-second lock to prevent concurrent heavy generation
-        const lock = await redisService.set(lockKey, 'locked', 5, 'NX');
-        if (!lock && !isForceRefresh) {
+        const lock = await redisService.setNx(lockKey, 'locked', 5);
+        // Only a lock that is actually HELD blocks the request. A cache that
+        // cannot be reached (reason 'error') must not turn into a 429 — the
+        // feed can still be regenerated without the cache.
+        if (!lock.acquired && lock.reason === 'held' && !isForceRefresh) {
             // If we already have some partial page from cache, return it instead of 429
             if (page.length > 0) {
                 return res.json({
@@ -228,6 +304,7 @@ const getFeedPosts = async (req, res) => {
             }
             return res.status(429).json({ error: 'Feed is generating, please wait.' });
         }
+        if (lock.acquired) heldLockKey = lockKey;
 
         // 2. If Cache is empty (or we need more), Hit the Database
         // Reuse batchOffsetRaw from the opening parallel fetch instead of a
@@ -261,8 +338,10 @@ const getFeedPosts = async (req, res) => {
                 break; // Hit end of database
             }
         }
-        // Persist the final offset once (was per-iteration: up to 3 extra ~450ms rounds)
-        await redisService.set(batchKey, batchOffset, 86400);
+        // Persist the final offset once (was per-iteration: up to 3 extra ~450ms rounds).
+        // Off the critical path: the response is already determined and this is
+        // a one-way ~850ms round-trip to the remote cache.
+        redisService.set(batchKey, batchOffset, 86400).catch(() => {});
 
         // --- Exhaustion Cycle: Soft Reset (Smart Memory Management) ---
         if (fresh.length === 0 && postsFetched < fetchLimit) {
@@ -290,26 +369,31 @@ const getFeedPosts = async (req, res) => {
         // 3. Fulfill the page, and stash the REST in Redis for the next scroll
         const allAvailable = [...page, ...fresh];
         const finalPage = allAvailable.slice(0, pageLimit);
-        const cacheForLater = allAvailable.slice(pageLimit);
 
-        if (cacheForLater.length > 0) {
-            await redisService.set(cacheListKey, cacheForLater, 3600); // Store for 1 hour
+        if (allAvailable.length > pageLimit) {
+            // The whole list is written once and then left alone; each scroll
+            // only advances cachePosKey. Fire-and-forget for the same reason as
+            // the seen/batch writes: the response no longer depends on the
+            // cache write, and pushing ~20KB of posts to the remote cache
+            // costs ~700ms on the wire.
+            redisService.set(cacheListKey, allAvailable, 3600).catch(() => {}); // Store for 1 hour
+            redisService.set(cachePosKey, pageLimit, 3600).catch(() => {});
+        } else {
+            // Nothing left over: make sure a stale cursor cannot point past
+            // the end of the list we are about to drop.
+            redisService.del(cacheListKey).catch(() => {});
+            redisService.set(cachePosKey, 0, 3600).catch(() => {});
         }
 
         if (finalPage.length > 0) {
             const updatedSeen = [...seenSet, ...finalPage.map(p => p.post_id)];
-            await redisService.set(seenKey, updatedSeen, 86400);
+            // Fire-and-forget like the cache-hit branch above: the browser
+            // already has its page, and this write costs ~850ms on the wire.
+            redisService.set(seenKey, updatedSeen, 86400).catch(() => {});
         }
 
         // Sanitize
-        let sanitizedPosts = finalPage.map(post => ({
-            ...post,
-            media_url: getSafeMediaUrl(post.media_url),
-            media_files: sanitizePostMediaFiles(post.media_files),
-            avatar_url: getSafeAvatarUrl(post.avatar_url),
-            timestamp: post.created_at,
-            _id: post.post_id,
-        }));
+        let sanitizedPosts = finalPage.map(sanitizeFeedPost);
 
         try {
             const sicCore = require('../services/sic/SparkleIntelligenceCore');
@@ -327,7 +411,9 @@ const getFeedPosts = async (req, res) => {
             // fail open
         }
 
-        await redisService.del(lockKey);
+        // The lock carries a 5s TTL, so releasing it does not have to block the response.
+        heldLockKey = null;
+        redisService.del(lockKey).catch(() => {});
 
         res.json({
             posts: sanitizedPosts,
@@ -337,6 +423,13 @@ const getFeedPosts = async (req, res) => {
         });
     } catch (error) {
         logger.error('Feed Retrieval Error:', error);
+        // Release the generation lock so the failure does not make the next
+        // request answer 429 until the 5s TTL expires.
+        if (heldLockKey) {
+            try {
+                await require('../services/redis.service').del(heldLockKey);
+            } catch (_) { /* best effort */ }
+        }
         res.status(500).json({ error: 'Failed to fetch feed' });
     }
 };
@@ -366,6 +459,11 @@ const getNewPosts = async (req, res) => {
 
         const sanitizedPosts = (posts || []).map(post => ({
             ...post,
+            content: Post.normalizeContent(post.content),
+            spark_count: toCount(post.spark_count, post.sparks),
+            comment_count: toCount(post.comment_count, post.comments),
+            reshare_count: toCount(post.reshare_count),
+            share_count: toCount(post.share_count, post.shares),
             media_url: getSafeMediaUrl(post.media_url),
             media_files: sanitizePostMediaFiles(post.media_files),
             avatar_url: getSafeAvatarUrl(post.avatar_url),

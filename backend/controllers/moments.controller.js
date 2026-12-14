@@ -8,6 +8,8 @@ const notificationController = require('./notification.controller');
 const { transaction } = require('../utils/database/transaction');
 const { STORY_AUDIENCES } = require('../services/story-audience.service');
 const { probeMediaUrl } = require('../utils/mediaProbe');
+const Post = require('../models/Post');
+const { MASKED_AUTHOR_SELECT, AUTHOR_DELETED_FLAG } = Post;
 
 const VALID_AUDIENCES = new Set(['public', 'friends', 'close_friends', 'only_me']);
 
@@ -1076,7 +1078,9 @@ const getComments = async (req, res) => {
         }
 
         const [allComments] = await pool.query(
-            `SELECT c.*, u.username, u.avatar_url,
+            `SELECT c.*, 
+                    ${MASKED_AUTHOR_SELECT.replace('as username', 'as username').replace('as user_name', 'as name').replace('as avatar_url', 'as avatar_url')},
+                    ${AUTHOR_DELETED_FLAG},
                     (SELECT COUNT(*) FROM moment_comment_likes mcl WHERE mcl.comment_id = c.comment_id AND mcl.user_id = ?) as is_liked
             FROM moment_comments c 
             JOIN users u ON c.user_id = u.user_id 

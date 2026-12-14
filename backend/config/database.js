@@ -628,9 +628,16 @@ setInterval(() => {
     }
 }, 1000).unref();
 
-// Warm the pool immediately
+// Warm the pool immediately. A cold pool makes the FIRST user request pay
+// ~0.7-0.9s per new connection (measured: 6 connections = ~3.7s on the first
+// feed render after an idle restart), so open a few connections up front
+// instead of on the first request. mysql2 grows the pool per concurrent
+// request, so firing several SELECT 1s at once pre-opens that many sockets.
 setImmediate(() => {
-    originalQuery('SELECT 1').catch(() => { /* warm-up is best-effort */ });
+    const warmCount = Math.min(6, TOTAL_CONNECTION_LIMIT);
+    for (let i = 0; i < warmCount; i++) {
+        originalQuery('SELECT 1').catch(() => { /* warm-up is best-effort */ });
+    }
 });
 
 /**

@@ -53,9 +53,18 @@ function shuffleWithSeed(array, seed, intensity = 1.0) {
 function bandedSeededShuffle(posts, seed) {
     if (!posts || posts.length === 0) return posts;
 
-    const top = posts.filter(p => (p.discovery_score || 0) >= 0.7);
-    const mid = posts.filter(p => (p.discovery_score || 0) >= 0.4 && (p.discovery_score || 0) < 0.7);
-    const low = posts.filter(p => (p.discovery_score || 0) < 0.4);
+    // Bands are relative to this batch's own score range. The absolute 0.7/0.4
+    // cut-offs assumed a 0-1 discovery_score, but the weighted formula tops out
+    // around 0.3, so every post fell into the "low" tier and its 80% shuffle
+    // flattened the ranking into random order — the top-ranked posts (e.g. the
+    // only media posts in the pool) were as likely to land at #400 as #1.
+    const maxScore = posts.reduce((m, p) => Math.max(m, p.discovery_score || 0), 0);
+    const topCut = maxScore * 0.8;
+    const midCut = maxScore * 0.5;
+
+    const top = posts.filter(p => (p.discovery_score || 0) >= topCut);
+    const mid = posts.filter(p => (p.discovery_score || 0) >= midCut && (p.discovery_score || 0) < topCut);
+    const low = posts.filter(p => (p.discovery_score || 0) < midCut);
 
     return [
         ...shuffleWithSeed(top, seed, 0.15),   // top posts barely move

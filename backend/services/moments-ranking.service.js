@@ -3,6 +3,15 @@ const pool = require('../config/database');
 const { safeQuery } = pool; // safeQuery is attached to pool export
 const logger = require('../utils/logger');
 const sessionInterestService = require('./session-interest.service');
+const Post = require('../models/Post');
+const { MASKED_AUTHOR_SELECT, AUTHOR_DELETED_FLAG, DELETED_AUTHOR_COND } = Post;
+// Same deleted-author predicate the post pool uses, so both feeds agree on
+// who is allowed to appear. Without it the moments feed re-surfaces a
+// deleted account's anonymized username (deleted_user_<uuid>).
+const AUTHOR_VISIBLE_COND = `NOT (${DELETED_AUTHOR_COND})`;
+// Pool cache generation. Bumped when the SELECT shape changes, so a cached
+// row from an older generation cannot outlive its query.
+const POOL_SHARD = 'shard_02';
 
 const CATEGORIES = ['Sports', 'Technology', 'Entertainment', 'Academic', 'Social', 'Music', 'Lifestyle', 'Gaming', 'Comedy', 'Education', 'Politics', 'Viral', 'Dance', 'Nature', 'Fashion', 'Health', 'Travel'];
 
@@ -98,13 +107,13 @@ class MomentsRankingService {
                            m.category, m.resolution, m.bitrate, m.like_count, m.comment_count, m.share_count, m.view_count,
                            m.audience, m.hide_from_user_ids, m.show_only_user_ids, m.watermark, m.clips_info,
                            m.created_at, m.completion_rate, m.quality_score,
-                           u.username, u.name as user_name, u.avatar_url`;
+                           ${MASKED_AUTHOR_SELECT}, ${AUTHOR_DELETED_FLAG}`;
             // Outer projections must use bare column names (no m./u. aliases —
             // those only exist inside the derived table).
             const COLS_OUTER = `moment_id, user_id, caption, media_url, streaming_url, thumbnail_url, media_type,
                                 category, resolution, bitrate, like_count, comment_count, share_count, view_count,
                                 audience, hide_from_user_ids, show_only_user_ids, watermark, clips_info,
-                                created_at, completion_rate, quality_score, username, user_name, avatar_url`;
+                                created_at, completion_rate, quality_score, username, user_name, avatar_url, author_deleted`;
 
             // ── 2 queries instead of 19 (single scan each, fits pool of 3) ─────
             const [catRes, mixRes] = await Promise.allSettled([
@@ -115,31 +124,34 @@ class MomentsRankingService {
                                ROW_NUMBER() OVER (PARTITION BY LOWER(m.category) ORDER BY m.created_at DESC) as rn
                         FROM moments m
                         JOIN users u ON m.user_id = u.user_id
-                        WHERE m.deleted_at IS NULL
-                          AND (m.media_status IS NULL OR m.media_status = 'ok')
-                          AND (m.audience IS NULL OR m.audience = 'public')
-                    ) t WHERE t.rn <= 100
+WHERE m.deleted_at IS NULL
+                           AND ${AUTHOR_VISIBLE_COND}
+                           AND (m.media_status IS NULL OR m.media_status = 'ok')
+                           AND (m.audience IS NULL OR m.audience = 'public')
+                     ) t WHERE t.rn <= 100
                 `),
                 // Query 2: trending (48h by score) + strangers (liked, random) via UNION
                 safeQuery(`
                     SELECT 'trending' as pool_name, ${COLS_OUTER}, base_score FROM (
                         SELECT ${COLS}, ${SCORE_ENRICHED} as base_score
                         FROM moments m JOIN users u ON m.user_id = u.user_id
-                        WHERE m.created_at > DATE_SUB(NOW(), INTERVAL 48 HOUR)
-                          AND m.deleted_at IS NULL
-                          AND (m.media_status IS NULL OR m.media_status = 'ok')
-                          AND (m.audience IS NULL OR m.audience = 'public')
-                        ORDER BY base_score DESC LIMIT 200
+WHERE m.created_at > DATE_SUB(NOW(), INTERVAL 48 HOUR)
+                           AND m.deleted_at IS NULL
+                           AND ${AUTHOR_VISIBLE_COND}
+                           AND (m.media_status IS NULL OR m.media_status = 'ok')
+                           AND (m.audience IS NULL OR m.audience = 'public')
+                         ORDER BY base_score DESC LIMIT 200
                     ) t
                     UNION ALL
                     SELECT 'strangers' as pool_name, ${COLS_OUTER}, base_score FROM (
                         SELECT ${COLS}, ${SCORE} as base_score
                         FROM moments m JOIN users u ON m.user_id = u.user_id
-                        WHERE m.like_count > 10
-                          AND m.deleted_at IS NULL
-                          AND (m.media_status IS NULL OR m.media_status = 'ok')
-                          AND (m.audience IS NULL OR m.audience = 'public')
-                        ORDER BY RAND() LIMIT 100
+WHERE m.like_count > 10
+                           AND m.deleted_at IS NULL
+                           AND ${AUTHOR_VISIBLE_COND}
+                           AND (m.media_status IS NULL OR m.media_status = 'ok')
+                           AND (m.audience IS NULL OR m.audience = 'public')
+                         ORDER BY RAND() LIMIT 100
                     ) t
                 `)
             ]);
@@ -159,17 +171,19 @@ class MomentsRankingService {
 
             // ── Write all results to Redis simultaneously ───────────────────
             // Only write non-empty pools so a failed query keeps the prior cache.
+            // v2: the pools are now masked for deleted authors (see COLS), so
+            // rows written by the previous shape must not be served from cache.
             const writes = [];
             if (trendingData.length > 0) {
-                writes.push(redis.set('pool:trending:shard_01', JSON.stringify(trendingData), 300));
+                writes.push(redis.set(`pool:trending:${POOL_SHARD}`, JSON.stringify(trendingData), 300));
             }
             if (strangersData.length > 0) {
-                writes.push(redis.set('pool:strangers:shard_01', JSON.stringify(strangersData), 300));
+                writes.push(redis.set(`pool:strangers:${POOL_SHARD}`, JSON.stringify(strangersData), 300));
             }
             CATEGORIES.forEach((cat) => {
                 const rows = categoryBuckets.get(cat.toLowerCase());
                 if (rows && rows.length > 0) {
-                    writes.push(redis.set(`pool:category:${cat}:shard_01`, JSON.stringify(rows), 600));
+                    writes.push(redis.set(`pool:category:${cat}:${POOL_SHARD}`, JSON.stringify(rows), 600));
                 }
             });
 
@@ -206,13 +220,14 @@ class MomentsRankingService {
                 SELECT m.moment_id, m.user_id, m.caption, m.media_url, m.streaming_url, m.thumbnail_url, m.media_type,
                        m.category, m.resolution, m.bitrate, m.like_count, m.comment_count, m.share_count, m.view_count,
                        m.audience, m.hide_from_user_ids, m.show_only_user_ids, m.watermark, m.clips_info,
-                       m.created_at, m.completion_rate, m.quality_score,
-                       u.username, u.name as user_name, u.avatar_url, 0.7 as base_score
+m.created_at, m.completion_rate, m.quality_score,
+                        ${MASKED_AUTHOR_SELECT}, ${AUTHOR_DELETED_FLAG}, 0.7 as base_score
                 FROM moments m
                 JOIN users u ON m.user_id = u.user_id
                 JOIN follows f ON f.following_id = m.user_id AND f.follower_id = ?
                 WHERE m.created_at > DATE_SUB(NOW(), INTERVAL 14 DAY)
                   AND m.deleted_at IS NULL
+                  AND ${AUTHOR_VISIBLE_COND}
                   AND (m.media_status IS NULL OR m.media_status = 'ok')
                   AND (m.audience IS NULL OR m.audience IN ('public','friends','close_friends'))
                 ORDER BY m.created_at DESC
@@ -385,9 +400,10 @@ class MomentsRankingService {
                    m.category, m.resolution, m.bitrate, m.like_count, m.comment_count, m.share_count, m.view_count,
                    m.audience, m.hide_from_user_ids, m.show_only_user_ids, m.clips_info,
                    m.created_at, m.completion_rate, m.quality_score,
-                   u.username, u.name as user_name, u.avatar_url, 0.4 as base_score
+                   ${MASKED_AUTHOR_SELECT}, ${AUTHOR_DELETED_FLAG}, 0.4 as base_score
             FROM moments m JOIN users u ON m.user_id = u.user_id
             WHERE m.deleted_at IS NULL
+              AND ${AUTHOR_VISIBLE_COND}
               AND (m.media_status IS NULL OR m.media_status = 'ok')
               AND (m.audience IS NULL OR m.audience = 'public')
             ORDER BY m.created_at DESC LIMIT ? OFFSET ?
@@ -430,12 +446,12 @@ class MomentsRankingService {
      */
     async _retrieveCandidates(userId, query, offset = 0, sivProfile, followingPool) {
         let candidates = [];
-        const pools = ['pool:trending:shard_01', 'pool:strangers:shard_01'];
+        const pools = [`pool:trending:${POOL_SHARD}`, `pool:strangers:${POOL_SHARD}`];
 
         // Fetch base pools + interest pools simultaneously
         const poolKeys = [
             ...pools,
-            ...Object.keys(sivProfile || {}).map(cat => `pool:category:${cat}:shard_01`)
+            ...Object.keys(sivProfile || {}).map(cat => `pool:category:${cat}:${POOL_SHARD}`)
         ];
 
         // Fire pool reads and the DB fallback in ONE round: on cold pools this

@@ -15,17 +15,28 @@ const crypto = require('crypto');
 const StorageProvider = require('./StorageProvider.interface');
 const logger = require('../../utils/logger');
 
+// The r2.dev hostname is generated per bucket by Cloudflare and cannot be
+// derived from the account id, so it has to come from configuration. This is
+// the Sparkle bucket's public delivery domain — the same one the frontend
+// serves post media from (frontend/src/utils/imageUtils.ts).
+const DEFAULT_R2_PUBLIC_DOMAIN = 'https://pub-c4e59fbe4541454193123e8ba0730243.r2.dev';
+
 class CloudflareR2Adapter extends StorageProvider {
     constructor(config = {}) {
         super('cloudflare_r2');
 
-        this.accountId = config.accountId || process.env.R2_ACCOUNT_ID;
-        this.accessKeyId = config.accessKeyId || process.env.R2_ACCESS_KEY_ID;
-        this.secretAccessKey = config.secretAccessKey || process.env.R2_SECRET_ACCESS_KEY;
-        this.bucket = config.bucket || process.env.R2_BUCKET_NAME || 'sparkle-media';
-        this.publicDomain = (config.publicDomain || process.env.R2_PUBLIC_DOMAIN || '').replace(/\/+$/, '');
+        // Both naming conventions are in the wild: the migration/seed scripts
+        // write CLOUDFLARE_R2_* while this adapter historically read only R2_*.
+        // Reading one set while the environment defines the other leaves the
+        // SDK without credentials and every upload fails with
+        // "Resolved credential object is not valid".
+        this.accountId = config.accountId || process.env.R2_ACCOUNT_ID || process.env.CLOUDFLARE_ACCOUNT_ID;
+        this.accessKeyId = config.accessKeyId || process.env.R2_ACCESS_KEY_ID || process.env.CLOUDFLARE_R2_ACCESS_KEY_ID;
+        this.secretAccessKey = config.secretAccessKey || process.env.R2_SECRET_ACCESS_KEY || process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY;
+        this.bucket = config.bucket || process.env.R2_BUCKET_NAME || process.env.CLOUDFLARE_R2_BUCKET_NAME || 'sparkle-media';
+        this.publicDomain = (config.publicDomain || process.env.R2_PUBLIC_DOMAIN || process.env.CLOUDFLARE_R2_PUBLIC_URL || DEFAULT_R2_PUBLIC_DOMAIN).replace(/\/+$/, '');
 
-        const endpoint = config.endpoint || process.env.R2_ENDPOINT || 
+        const endpoint = config.endpoint || process.env.R2_ENDPOINT || process.env.CLOUDFLARE_R2_ENDPOINT ||
             (this.accountId ? `https://${this.accountId}.r2.cloudflarestorage.com` : null);
 
         if (!this.accessKeyId || !this.secretAccessKey || !endpoint) {

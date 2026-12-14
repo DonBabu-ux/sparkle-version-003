@@ -8,6 +8,13 @@ const SW_PATH = '/sw.js';
 let registrationPromise: Promise<ServiceWorkerRegistration> | null = null;
 let vapidKeyPromise: Promise<string> | null = null;
 
+// The browser push service is permanently unavailable in some environments
+// (localhost dev, browsers with push disabled) — subscribe() rejects with an
+// AbortError every time. Back off after a definitive failure instead of
+// re-running the doomed registration on every token refresh.
+const PUSH_RETRY_BACKOFF_MS = 15 * 60 * 1000;
+let pushRetryBlockedUntil = 0;
+
 export type WebPushResult = 'subscribed' | 'denied' | 'unsupported' | 'failed';
 
 export function isWebPushSupported(): boolean {
@@ -103,6 +110,7 @@ export async function disableWebPush(): Promise<void> {
 export async function ensureWebPushSubscription(): Promise<void> {
   if (!isWebPushSupported()) return;
   if (Notification.permission !== 'granted') return;
+  if (Date.now() < pushRetryBlockedUntil) return;
   const state = useUserStore.getState();
   if (!state.token || !state.isAuthenticated) return;
   const pref = state.user?.push_notifications;
@@ -113,7 +121,8 @@ export async function ensureWebPushSubscription(): Promise<void> {
     await persistSubscription(subscription);
     logger.log('[WebPush] subscription ensured');
   } catch (err) {
-    logger.warn('[WebPush] ensure failed:', err);
+    pushRetryBlockedUntil = Date.now() + PUSH_RETRY_BACKOFF_MS;
+    logger.warn('[WebPush] ensure failed (backing off 15m):', err);
   }
 }
 
@@ -141,7 +150,11 @@ export async function deregisterWebPush(authToken?: string | null): Promise<void
 export function startWebPushAuthSync(): () => void {
   let lastKey: string | null = null;
   return useUserStore.subscribe((state) => {
-    const key = `${state.token || ''}|${state.activeAccountId || ''}`;
+    // Keyed on the ACCOUNT identity, never the raw token: the access token
+    // rotates on every refresh, and the old key re-ran ensure() on each
+    // rotation — re-triggering a doomed push registration (and its error)
+    // every 15 minutes.
+    const key = state.activeAccountId || state.user?.user_id || (state.isAuthenticated ? 'authenticated' : '');
     if (key === lastKey) return;
     lastKey = key;
     if (!state.token || !state.isAuthenticated) return;

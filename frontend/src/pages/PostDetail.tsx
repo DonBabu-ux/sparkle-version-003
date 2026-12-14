@@ -145,7 +145,9 @@ export default function PostDetail() {
               </div>
            </div>
 
-           <p className="text-[#18181b] dark:text-zinc-100 text-lg leading-relaxed mb-8 whitespace-pre-wrap">{post.content}</p>
+            {post.content && post.content !== 'undefined' && post.content !== 'null' && (
+              <p className="text-[#18181b] dark:text-zinc-100 text-lg leading-relaxed mb-8 whitespace-pre-wrap">{post.content}</p>
+            )}
 
             {/*
               The API returns media_files: [{ url, media_type }] built by Post.findById.

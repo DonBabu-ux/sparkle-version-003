@@ -1,4 +1,5 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
+import { registerPluginOnce } from '../utils/pluginRegistry';
 import { App } from '@capacitor/app';
 import { useState, useEffect, useCallback } from 'react';
 import { logger } from '../utils/logger';
@@ -84,7 +85,7 @@ interface NativePermissionsPlugin {
   }>;
 }
 
-const NativeCallPermissions = registerPlugin<NativePermissionsPlugin>('CallPermissions');
+const NativeCallPermissions = registerPluginOnce<NativePermissionsPlugin>('CallPermissions');
 
 type PermissionChangeListener = (permissions: Record<SparklePermission, SparklePermissionStatus>) => void;
 

@@ -1,4 +1,5 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
+import { registerPluginOnce } from '../../../utils/pluginRegistry';
 import { logger } from '../../../utils/logger';
 
 /**
@@ -12,7 +13,7 @@ interface MediaStoreSaverLike {
 }
 let saverPlugin: MediaStoreSaverLike | null = null;
 try {
-  saverPlugin = registerPlugin<MediaStoreSaverLike>('MediaStoreSaver');
+  saverPlugin = registerPluginOnce<MediaStoreSaverLike>('MediaStoreSaver');
 } catch (_) {
   saverPlugin = null;
 }

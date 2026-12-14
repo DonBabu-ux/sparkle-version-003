@@ -167,6 +167,13 @@ const isFailoverCandidateError = (error: any): boolean => {
   return status === 408 || status === 502 || status === 503 || status === 504;
 };
 
+// In web dev, a 503 comes from the Vite proxy while the LOCAL backend
+// restarts — not from a remote outage. Re-issuing against the Render pair
+// there would only add failed cross-origin requests and CORS noise, so the
+// failover retry stays production/native-only.
+const isLocalWebDev = (): boolean =>
+  EnvironmentService.isDevelopment() && !EnvironmentService.isNative();
+
 // Interceptor to handle common errors and refresh token
 api.interceptors.response.use(
   (response) => {
@@ -182,7 +189,7 @@ api.interceptors.response.use(
     const originalRequest = error.config;
 
     // ── AUTOMATIC FAILOVER RETRY ──
-    if (originalRequest && !originalRequest._failoverRetried && isFailoverCandidateError(error)) {
+    if (originalRequest && !originalRequest._failoverRetried && !isLocalWebDev() && isFailoverCandidateError(error)) {
       originalRequest._failoverRetried = true;
       const currentActive = ServerFailoverManager.getActiveServer();
       const secondary = ServerFailoverManager.getSecondaryServer();

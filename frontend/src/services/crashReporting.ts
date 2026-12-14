@@ -1,4 +1,5 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
+import { registerPluginOnce } from '../utils/pluginRegistry';
 import { logger } from '../utils/logger';
 import { analytics } from './analytics';
 
@@ -39,7 +40,7 @@ export interface SparkleDiagnosticsPlugin {
   testNativeCrash(): Promise<void>;
 }
 
-const SparkleDiagnostics = registerPlugin<SparkleDiagnosticsPlugin>('SparkleDiagnostics');
+const SparkleDiagnostics = registerPluginOnce<SparkleDiagnosticsPlugin>('SparkleDiagnostics');
 
 /** Keys and log lines are capped by the native side; keep the payload small. */
 const MAX_MESSAGE_CHARS = 1024;

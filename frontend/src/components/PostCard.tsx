@@ -79,6 +79,23 @@ const BookmarkIcon = ({ size = 20, active = false, className = "" }) => (
   </svg>
 );
 
+/**
+ * First finite, non-negative number among the given values.
+ *
+ * The post APIs expose the engagement counters under two names: the canonical
+ * spark_count / comment_count / reshare_count / share_count and the shorter
+ * sparks / comments / shares aliases. Which set a row carries depends on the
+ * endpoint that produced it.
+ */
+const toCount = (...values: (number | string | null | undefined)[]): number => {
+  for (const value of values) {
+    if (value === null || value === undefined || value === '') continue;
+    const n = Number(value);
+    if (Number.isFinite(n) && n >= 0) return n;
+  }
+  return 0;
+};
+
 const IncognitoIcon = ({ size = 16, className = "" }) => (
   <svg 
     width={size} height={size} viewBox="0 0 24 24" fill="none" 
@@ -106,17 +123,22 @@ const PostCard: React.FC<PostCardProps> = ({ post }) => {
   const removePost = useFeedStore(state => state.removePost);
 
   const isSparked = storePost.is_sparked;
-  const sparkCount = storePost.spark_count || 0;
+  // The engagement counters reach the card under two names: the canonical
+  // spark_count / comment_count / reshare_count / share_count and the shorter
+  // sparks / comments / shares aliases. Which set a row carries depends on the
+  // endpoint that produced it, so read either — otherwise the card renders
+  // "0 likes" for every post.
+  const sparkCount = toCount(storePost.spark_count, storePost.sparks);
   const isSaved = storePost.is_saved;
 
   // The stats row owns every visible count label; both rows derive these from
   // storePost (the unified source of truth above) so they can never disagree.
-  const commentCount =
-    storePost.comment_count ||
-    storePost.comments_count ||
-    storePost.comments ||
-    0;
-  const shareCount = storePost.reshare_count || storePost.share_count || 0;
+  const commentCount = toCount(
+    storePost.comment_count,
+    storePost.comments_count,
+    storePost.comments,
+  );
+  const shareCount = toCount(storePost.reshare_count, storePost.share_count, storePost.shares);
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [isFollowed, setIsFollowed] = useState(false);
@@ -248,6 +270,15 @@ const PostCard: React.FC<PostCardProps> = ({ post }) => {
   const isVideo = 
     post.media_type === 'video' || 
     isVideoUrl(post.media_url);
+
+// A placeholder body ("undefined"/"null") is not a caption — some clients
+// stringify a missing body, and the feed then shows that word under the
+// picture. The backend strips it too; this keeps the card correct for rows
+// that arrive from a cached feed or another API surface.
+const placeholderContent =
+  post.content === 'undefined' || post.content === 'null';
+const bodyContent = placeholderContent ? '' : post.content;
+
 const isTextOnly =
   (!post.media_url ||
   post.media_url === 'undefined' ||
@@ -517,13 +548,13 @@ avatarClassName="shrink-0 mt-0.5"
       </div>
 
       {/* Content */}
-      {post.content && (
+      {bodyContent && (
       <div className={`px-3 pt-1 ${isTextOnly ? 'pb-2' : 'pb-1.5'}`}>
           <div className="text-[14px] text-[#18181b] dark:text-white leading-snug">
             <MentionText 
-              content={post.content.length > 150 && !isExpanded ? post.content.substring(0, 150) + '...' : post.content} 
+              content={bodyContent.length > 150 && !isExpanded ? bodyContent.substring(0, 150) + '...' : bodyContent} 
             />
-            {post.content.length > 150 && (
+            {bodyContent.length > 150 && (
               <button 
                 onClick={() => setIsExpanded(!isExpanded)}
                 className="text-black/40 dark:text-white/40 font-bold hover:underline ml-1 text-[13px]"

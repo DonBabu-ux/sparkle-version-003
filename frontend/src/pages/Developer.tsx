@@ -85,6 +85,88 @@ export default function Developer() {
             ))}
           </div>
 
+          <h2 className="eco-section-title">system architecture</h2>
+          <div className="eco-card">
+            <h3 className="text-xl font-black text-gray-900 dark:text-white">One interface, several real-time systems</h3>
+            <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">React and Capacitor on the front; Node, MySQL, Redis and Cloudinary behind it.</p>
+
+            <div className="mt-4 overflow-x-auto">
+              <svg
+                viewBox="0 0 760 400"
+                className="min-w-[640px] w-full h-auto"
+                role="img"
+                aria-label="Sparkle architecture diagram"
+              >
+                <g className="fill-[#f8e7ed] stroke-[#e6d8e1] dark:fill-white/10 dark:stroke-white/25">
+                  <rect x="290" y="10" width="180" height="46" rx="14" />
+                  <text x="380" y="38" fill="#18181b" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="inherit">
+                    Sparkle client
+                  </text>
+                </g>
+
+                <g className="fill-[#f8e7ed] stroke-[#e6d8e1] dark:fill-white/10 dark:stroke-white/25">
+                  <rect x="150" y="100" width="150" height="42" rx="14" />
+                  <text x="225" y="126" fill="#18181b" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="inherit">
+                    REST API
+                  </text>
+                </g>
+
+                <g className="fill-[#f8e7ed] stroke-[#e6d8e1] dark:fill-white/10 dark:stroke-white/25">
+                  <rect x="460" y="100" width="150" height="42" rx="14" />
+                  <text x="535" y="126" fill="#18181b" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="inherit">
+                    Socket.IO
+                  </text>
+                </g>
+
+                <g className="fill-[#f8e7ed] stroke-[#e6d8e1] dark:fill-white/10 dark:stroke-white/25">
+                  <rect x="290" y="186" width="180" height="46" rx="14" />
+                  <text x="380" y="215" fill="#18181b" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="inherit">
+                    Node + Express
+                  </text>
+                </g>
+
+                <g className="fill-[#f8e7ed] stroke-[#e6d8e1] dark:fill-white/10 dark:stroke-white/25">
+                  <rect x="90" y="272" width="140" height="42" rx="14" />
+                  <text x="160" y="298" fill="#18181b" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="inherit">
+                    MySQL
+                  </text>
+                </g>
+
+                <g className="fill-[#f8e7ed] stroke-[#e6d8e1] dark:fill-white/10 dark:stroke-white/25">
+                  <rect x="310" y="272" width="140" height="42" rx="14" />
+                  <text x="380" y="298" fill="#18181b" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="inherit">
+                    Redis
+                  </text>
+                </g>
+
+                <g className="fill-[#f8e7ed] stroke-[#e6d8e1] dark:fill-white/10 dark:stroke-white/25">
+                  <rect x="530" y="272" width="140" height="42" rx="14" />
+                  <text x="600" y="298" fill="#18181b" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="inherit">
+                    Cloudinary
+                  </text>
+                </g>
+
+                <g>
+                  <rect x="290" y="346" width="180" height="46" rx="14" fill="rgba(255,45,135,.12)" stroke="#ff2d87" strokeWidth="1.5" />
+                  <text x="380" y="375" fill="#c80e72" fontWeight="800" fontSize="14" textAnchor="middle" fontFamily="inherit">
+                    Sparkle core
+                  </text>
+                </g>
+
+                <path className="flow-path" d="M340 56 C340 80 240 80 225 100" />
+                <path className="flow-path" d="M420 56 C420 80 520 80 535 100" />
+                <path className="flow-path" d="M225 142 C225 170 340 160 345 186" />
+                <path className="flow-path" d="M535 142 C535 170 420 160 415 186" />
+                <path className="flow-path" d="M340 232 C300 250 200 250 160 272" />
+                <path className="flow-path" d="M380 232 V272" />
+                <path className="flow-path" d="M420 232 C460 250 560 250 600 272" />
+                <path className="flow-path" d="M160 314 C180 335 320 330 340 346" />
+                <path className="flow-path" d="M380 314 V346" />
+                <path className="flow-path" d="M600 314 C580 335 440 330 420 346" />
+              </svg>
+            </div>
+          </div>
+
           <h2 className="eco-section-title">api access</h2>
           <div className="eco-card">
             <h3 className="text-xl font-black text-gray-900 dark:text-white">Campus API Access</h3>

@@ -11,7 +11,8 @@
  * to the OS picker: a file input on the web, the Capacitor camera picker on
  * native. The composer gates the library grid on `isNativeGallerySupported()`.
  */
-import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
+import { registerPluginOnce } from '../utils/pluginRegistry';
 import { Camera } from '@capacitor/camera';
 import { logger } from '../utils/logger';
 
@@ -101,7 +102,7 @@ interface MediaGalleryPlugin {
   removeAllListeners(): Promise<void>;
 }
 
-const MediaGallery = registerPlugin<MediaGalleryPlugin>('MediaGallery');
+const MediaGallery = registerPluginOnce<MediaGalleryPlugin>('MediaGallery');
 
 // Blob URLs this module creates for browser file-picked media. Each is revoked
 // by `exportMediaToFile` once its bytes are read, so a picked-and-exported item

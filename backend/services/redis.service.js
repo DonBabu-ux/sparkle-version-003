@@ -2,6 +2,7 @@ const { Redis } = require('@upstash/redis');
 const IORedis = require('ioredis');
 const logger = require('../utils/logger');
 const dns = require('dns');
+const zlib = require('zlib');
 
 // Force IPv4 resolution to fix Node 18+ "fetch failed" issues with Upstash
 dns.setDefaultResultOrder('ipv4first');
@@ -16,6 +17,26 @@ dns.setDefaultResultOrder('ipv4first');
 // invisible to this map for at most the TTL. Set REDIS_L1_TTL_MS=0 to disable.
 const L1_DEFAULT_TTL_MS = 3000;
 const L1_MAX_ENTRIES = 5000;
+
+// ── Per-key L1 TTL overrides ────────────────────────────────────────────────
+// The feed page cache is a large value on a bandwidth-limited cache link
+// (~30KB/s measured): re-reading the whole remaining-page list on every scroll
+// costs 0.25s at 60 posts and 1-2s at 137. Keeping it in the in-process cache
+// for longer turns most scrolls into a local read.
+//
+// The feed cache is keyed per user AND per device, so it is read by exactly
+// one client; a longer local TTL cannot leak another user's data. The feed's
+// session keys (seen set, batch cursor, refresh counter) are written by that
+// same device only, and every write goes through L1, so the local copy stays
+// current.
+const L1_TTL_OVERRIDES = [
+    { prefix: 'feed_cache:', ttlMs: 60000 },
+    { prefix: 'feed_cache_pos:', ttlMs: 60000 },
+    { prefix: 'feed_cache_raw:', ttlMs: 60000 },
+    { prefix: 'seen:', ttlMs: 60000 },
+    { prefix: 'batch_offset:', ttlMs: 60000 },
+    { prefix: 'refresh_count:', ttlMs: 60000 },
+];
 
 // ── Native TCP adapter (REDIS_CACHE_URL) ─────────────────────────────────────
 // The Upstash REST client auto-serializes: strings are stored raw, everything
@@ -32,6 +53,102 @@ function tryParse(v) {
 /** Strings raw, non-strings JSON (matches REST client encode). */
 function encode(v) {
     return typeof v === 'string' ? v : JSON.stringify(v);
+}
+
+// ── Large-value compression ─────────────────────────────────────────────────
+// The managed cache endpoint (Layerbase, measured from this host) sustains only
+// ~30KB/s on bulk reads: a 1KB GET costs ~250ms (RTT-bound) while a 99KB GET
+// costs 9-15s (bandwidth-bound). The feed's candidate pool is a ~99KB JSON
+// blob, so every feed regeneration paid a 9-15s GET before it could score a
+// single post.
+//
+// Gzip takes that same blob to ~13KB (the pool is highly repetitive JSON),
+// which turns the 9-15s read into ~500ms. The marker below keeps the
+// compressed form distinguishable from a plain string, and every read path
+// falls back to the raw value when the marker is absent — so values written
+// before this change (and values written by other processes) still read back
+// correctly.
+const COMPRESS_MARKER = '\u0001gz:';
+const COMPRESS_THRESHOLD_BYTES = 2048;
+
+/** Compress a value for storage when it is large enough to be worth it. */
+function encodeCompressed(v) {
+    if (v === null || v === undefined) return v;
+    if (typeof v !== 'string' && typeof v !== 'object') return v;
+    let raw;
+    try {
+        // Always a JSON document, so decompression restores the exact original
+        // type. A bare string would be ambiguous: JSON.parse("123") yields a
+        // number, not the string "123".
+        raw = JSON.stringify(v);
+    } catch (e) {
+        return v;
+    }
+    if (typeof raw !== 'string' || Buffer.byteLength(raw) < COMPRESS_THRESHOLD_BYTES) return v;
+    try {
+        const packed = zlib.gzipSync(Buffer.from(raw, 'utf8'));
+        // Only worth it if the compressed form is actually smaller.
+        if (packed.length >= raw.length) return v;
+        return COMPRESS_MARKER + packed.toString('base64');
+    } catch (e) {
+        return v;
+    }
+}
+
+/** Restore a value written by encodeCompressed. */
+function decodeCompressed(v) {
+    if (typeof v !== 'string' || !v.startsWith(COMPRESS_MARKER)) return v;
+    try {
+        const packed = Buffer.from(v.slice(COMPRESS_MARKER.length), 'base64');
+        const raw = zlib.gunzipSync(packed).toString('utf8');
+        return tryParse(raw);
+    } catch (e) {
+        return v;
+    }
+}
+
+/**
+ * Storage form of a value: compressed when it is large, otherwise the plain
+ * string/JSON encoding the providers expect.
+ */
+function encodeForStorage(value) {
+    const compressed = encodeCompressed(value);
+    if (compressed !== value) return compressed;
+    return encode(value);
+}
+
+/**
+ * Wrap the Upstash REST client so it stores and returns values in the same
+ * shape as the TCP adapter — including the compressed form for large values.
+ *
+ * The REST client serializes strings raw and everything else as JSON, so a
+ * compressed value (a string) is stored verbatim and comes back as a string
+ * that decodeCompressed recognises.
+ */
+function makeRestClient(restClient) {
+    return {
+        get: async (key) => decodeCompressed(await restClient.get(key)),
+        mget: async (...keys) => (await restClient.mget(...keys)).map((v) => decodeCompressed(v)),
+        set: (key, value, options = {}) => restClient.set(key, encodeForStorage(value), options),
+        del: (...keys) => restClient.del(...keys),
+        incr: (key) => restClient.incr(key),
+        expire: (key, seconds) => restClient.expire(key, seconds),
+        sadd: (key, ...members) => restClient.sadd(key, ...members),
+        smembers: async (key) => (await restClient.smembers(key)).map((v) => tryParse(v)),
+        hgetall: async (key) => {
+            const o = await restClient.hgetall(key);
+            if (!o || Object.keys(o).length === 0) return null;
+            const out = {};
+            for (const [f, v] of Object.entries(o)) out[f] = tryParse(v);
+            return out;
+        },
+        hincrbyfloat: (key, field, value) => restClient.hincrbyfloat(key, field, value),
+        hset: (key, value) => restClient.hset(key, value),
+        lpush: (key, ...members) => restClient.lpush(key, ...members),
+        lrange: async (key, start, stop) => (await restClient.lrange(key, start, stop)).map((v) => tryParse(v)),
+        ltrim: (key, start, stop) => restClient.ltrim(key, start, stop),
+        disconnect: () => (typeof restClient.disconnect === 'function' ? restClient.disconnect() : undefined),
+    };
 }
 
 /**
@@ -53,6 +170,12 @@ function makeTcpClient(url) {
         connectTimeout: parseInt(process.env.REDIS_CONNECT_TIMEOUT || '20000', 10),
         maxRetriesPerRequest: 1,
         enableOfflineQueue: true,
+        // A connection can stay open while the endpoint stops answering, and
+        // ioredis has no per-command deadline of its own: the request then
+        // hangs until the client gives up. The feed was observed stuck for
+        // >120s on a command against this endpoint. Every command now fails
+        // fast instead, and the callers fall back to their stale/local copies.
+        commandTimeout: parseInt(process.env.REDIS_COMMAND_TIMEOUT_MS || '10000', 10),
         // Managed providers (Layerbase et al.) route TLS by SNI — the handshake
         // is rejected unless the database hostname is sent as the TLS servername.
         tls: isTls ? { servername } : undefined,
@@ -71,10 +194,10 @@ io.on('error', (err) => {
 });
     io.on('ready', () => logger.info('Redis Service (TCP): connected'));
     return {
-        get: (key) => io.get(key).then(tryParse),
-        mget: (...keys) => io.mget(...keys).then((arr) => arr.map(tryParse)),
+        get: (key) => io.get(key).then((raw) => decodeCompressed(tryParse(raw))),
+        mget: (...keys) => io.mget(...keys).then((arr) => arr.map((raw) => decodeCompressed(tryParse(raw)))),
         set: (key, value, options = {}) => {
-            const args = [key, encode(value)];
+            const args = [key, encodeForStorage(value)];
             const opts = {};
             for (const [k, v] of Object.entries(options || {})) opts[k.toLowerCase()] = v;
             if (opts.ex) args.push('EX', opts.ex);
@@ -157,10 +280,10 @@ class RedisService {
             }
 
             try {
-                this.client = new Redis({
+                this.client = makeRestClient(new Redis({
                     url: url,
                     token: token,
-                });
+                }));
                 this.isEnabled = true;
                 logger.info(`Redis Service: Initialized successfully (REST API, L1 ${this.l1TtlMs}ms)`);
             } catch (err) {
@@ -191,10 +314,18 @@ class RedisService {
         return e ? e.v : undefined;
     }
 
+    /** Effective local TTL for a key (global TTL unless overridden). */
+    _l1TtlFor(key) {
+        for (const o of L1_TTL_OVERRIDES) {
+            if (key.startsWith(o.prefix)) return o.ttlMs;
+        }
+        return this.l1TtlMs;
+    }
+
     _l1Write(l1k, baseKey, v) {
         if (this.l1TtlMs <= 0 || v === undefined) return;
         if (this.l1.size >= L1_MAX_ENTRIES) this._l1Prune();
-        this.l1.set(l1k, { v, exp: Date.now() + this.l1TtlMs });
+        this.l1.set(l1k, { v, exp: Date.now() + this._l1TtlFor(l1k) });
         let s = this.l1Deps.get(baseKey);
         if (!s) this.l1Deps.set(baseKey, (s = new Set()));
         s.add(l1k);
@@ -280,18 +411,57 @@ class RedisService {
                 options.nx = true;
             }
 
+            // Write THROUGH to L1 before the round-trip. Every mutator above
+            // invalidates L1 synchronously; set() used to wait for the remote
+            // write to land, which left the previous value readable in L1 for
+            // the whole round-trip. With a fire-and-forget write that gap
+            // served stale data to the next request (the feed returned the
+            // same page twice).
+            this._l1Invalidate(key);
+            this._l1Write(key, key, value);
+
             const res = await this.client.set(key, value, options);
-            // Truthy res ("OK") = write committed (NX success included);
-            // NX failure returns null/undefined — leave L1 untouched.
-            if (res) {
+            // Truthy res ("OK") = write committed (NX success included).
+            // NX failure returns null/undefined — the optimistic L1 entry must
+            // go, otherwise another caller would read a value that was never
+            // written (e.g. a lock that was not actually acquired).
+            if (!res && options.nx) {
                 this._l1Invalidate(key);
-                this._l1Write(key, key, value);
             }
             return res;
         } catch (error) {
             const msg = error.message || (typeof error === 'string' ? error : JSON.stringify(error));
             logger.error(`Redis Set Error [${key}]: ${msg}`);
+            this._l1Invalidate(key);
             return null;
+        }
+    }
+
+    /**
+     * Set a key only if it does not exist, and report WHY it did not write.
+     *
+     * `set()` cannot distinguish "the key is already there" (null) from "the
+     * cache could not be reached" (null as well). A caller that treats both
+     * as "someone else holds it" turns a cache outage into a user-visible
+     * error — the feed answered 429 while the cache was simply unreachable.
+     *
+     * @returns {{ acquired: boolean, reason: 'ok'|'held'|'error'|'disabled' }}
+     */
+    async setNx(key, value, ttlSeconds) {
+        if (!this.isEnabled) return { acquired: true, reason: 'disabled' };
+        try {
+            const res = await this.client.set(key, value, { ex: ttlSeconds, nx: true });
+            if (res) {
+                this._l1Invalidate(key);
+                this._l1Write(key, key, value);
+                return { acquired: true, reason: 'ok' };
+            }
+            return { acquired: false, reason: 'held' };
+        } catch (error) {
+            const msg = error.message || (typeof error === 'string' ? error : JSON.stringify(error));
+            logger.error(`Redis Set NX Error [${key}]: ${msg}`);
+            this._l1Invalidate(key);
+            return { acquired: false, reason: 'error' };
         }
     }
 

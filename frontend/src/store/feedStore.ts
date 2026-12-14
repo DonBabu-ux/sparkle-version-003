@@ -79,21 +79,20 @@ export const useFeedStore = create<FeedState>()(
       lastFetched: null,
 
       setPosts: (posts) => set((state) => {
-        const postsById = { ...state.postsById };
-        const orderedPostIds = [...state.orderedPostIds];
+        // Initial-page semantics: this is the authoritative first page of the
+        // feed and REPLACES whatever was hydrated from localStorage
+        // ('sparkle-feed-storage'). The previous merge kept stale persisted
+        // posts pinned to the top of orderedPostIds — their ids were already
+        // present, so a fresh page (e.g. one now containing media posts) was
+        // appended below them and the user kept seeing the old text-only
+        // posts after every refetch.
+        const postsById: Record<string, Post> = {};
+        const orderedPostIds: string[] = [];
 
         posts.forEach((post) => {
           if (post.post_id) {
-            postsById[post.post_id] = {
-              ...(postsById[post.post_id] || {}),
-              ...post
-            };
-            if (!orderedPostIds.includes(post.post_id)) {
-              // Preserve API order: setPosts receives the full initial page
-              // (newest-first from /posts/feed) and unshifting each item
-              // reversed the feed. New live posts use prependPosts.
-              orderedPostIds.push(post.post_id);
-            }
+            postsById[post.post_id] = post;
+            orderedPostIds.push(post.post_id);
           }
         });
 

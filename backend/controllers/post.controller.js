@@ -28,7 +28,12 @@ const createPost = async (req, res) => {
                 MediaService.registerMedia({
                     ownerId: userId,
                     category: 'post',
-                    cloudinaryPublicId: file.filename,
+                    // The upload middleware is R2-backed, so the object key — not
+                    // a Cloudinary public id — is what identifies the asset.
+                    objectKey: file.key || null,
+                    bucketName: file.bucket || null,
+                    mimeType: file.mimetype || null,
+                    storageProvider: file.storageProvider || 'r2',
                     secureUrl: file.path,
                     lifecycleState: 'active',
                     isReusable: false,
@@ -140,23 +145,19 @@ const sparkPost = async (req, res) => {
 
         const result = await Post.addSpark(postId, userId);
 
-        // Notify post owner on spark (not un-spark)
+        // Notify post owner on spark (not un-spark) — offload to background worker
         if (result.action === 'sparked') {
-            try {
-                const post = await Post.findById(postId);
-                if (post && post.user_id) {
-                    notificationController.createNotification({
-                        user_id: post.user_id,
-                        actor_id: userId,
-                        type: 'spark',
-                        title: 'New Spark',
-                        content: 'sparked your post',
-                        related_id: postId,
-                        related_type: 'post',
-                        action_url: `/posts/${postId}`
-                    }).catch(() => { });
-                }
-            } catch (_) { /* non-blocking */ logger.debug('spark owner notification failed for post ' + postId + ': ' + (_.message || _)); }
+            const post = await Post.findById(postId);
+            if (post && post.user_id && post.user_id !== userId) {
+                const NotificationService = require('../services/notification.service');
+                NotificationService.send({
+                    type: 'spark',
+                    priority: 'HIGH',
+                    recipients: [post.user_id],
+                    data: { title: 'New Spark', content: 'sparked your post', url: `/posts/${postId}` },
+                    eventId: `spark:${postId}:${userId}`
+                }).catch(err => logger.error('Spark notification enqueue failed:', err));
+            }
         }
 
         res.json({
@@ -223,19 +224,17 @@ const addComment = async (req, res) => {
         // Notify post owner of comment
         try {
             const post = await Post.findById(postId);
-            if (post && post.user_id) {
-                notificationController.createNotification({
-                    user_id: post.user_id,
-                    actor_id: userId,
+            if (post && post.user_id && post.user_id !== userId) {
+                const NotificationService = require('../services/notification.service');
+                NotificationService.send({
                     type: 'comment',
-                    title: 'New Comment',
-                    content: 'commented on your post',
-                    related_id: postId,
-                    related_type: 'post',
-                    action_url: `/posts/${postId}`
-                }).catch(() => { });
+                    priority: 'HIGH',
+                    recipients: [post.user_id],
+                    data: { title: 'New Comment', content: 'commented on your post', url: `/posts/${postId}` },
+                    eventId: `comment:${postId}:${userId}`
+                }).catch(err => logger.error('Comment notification enqueue failed:', err));
             }
-        } catch (_) { /* non-blocking */ logger.debug('comment owner notification failed for post ' + postId + ': ' + (_.message || _)); }
+        } catch (_) { /* non-blocking */ }
 
         res.status(201).json({
             message: 'Comment added successfully',
@@ -296,19 +295,17 @@ const sharePost = async (req, res) => {
         // Notify post owner of share
         try {
             const post = await Post.findById(postId);
-            if (post && post.user_id) {
-                notificationController.createNotification({
-                    user_id: post.user_id,
-                    actor_id: userId,
+            if (post && post.user_id && post.user_id !== userId) {
+                const NotificationService = require('../services/notification.service');
+                NotificationService.send({
                     type: 'share',
-                    title: 'Post Shared',
-                    content: 'shared your post',
-                    related_id: postId,
-                    related_type: 'post',
-                    action_url: `/posts/${postId}`
-                }).catch(() => { });
+                    priority: 'HIGH',
+                    recipients: [post.user_id],
+                    data: { title: 'Post Shared', content: 'shared your post', url: `/posts/${postId}` },
+                    eventId: `share:${postId}:${userId}`
+                }).catch(err => logger.error('Share notification enqueue failed:', err));
             }
-        } catch (_) { /* non-blocking */ logger.debug('reshare owner notification failed for post ' + postId + ': ' + (_.message || _)); }
+        } catch (_) { /* non-blocking */ }
 
         res.json({ message: 'Post share count updated' });
     } catch (error) {
@@ -329,20 +326,16 @@ const likeComment = async (req, res) => {
             try {
                 const comment = await Post.getCommentById(commentId);
                 if (comment && comment.user_id && comment.user_id !== userId) {
-                    notificationController.createNotification({
-                        user_id: comment.user_id,
-                        actor_id: userId,
-                        type: 'mention', // Using mention as a proxy or add 'comment_like'
-                        title: 'Comment Liked',
-                        content: 'liked your comment',
-                        related_id: comment.post_id,
-                        related_type: 'post',
-                        action_url: `/posts/${comment.post_id}`
-                    }).catch(() => { });
+                    const NotificationService = require('../services/notification.service');
+                    NotificationService.send({
+                        type: 'comment_like',
+                        priority: 'HIGH',
+                        recipients: [comment.user_id],
+                        data: { title: 'Comment Liked', content: 'liked your comment', url: `/posts/${comment.post_id}` },
+                        eventId: `comment_like:${commentId}:${userId}`
+                    }).catch(err => logger.error('Comment like notification enqueue failed:', err));
                 }
-            } catch (_) {
-                logger.debug(`likeComment: comment owner notification failed for comment ${commentId}`, _?.message || _);
-            }
+            } catch (_) { /* non-blocking */ }
         }
 
         const comment = await Post.getCommentById(commentId);
@@ -416,16 +409,14 @@ const resharePost = async (req, res) => {
         try {
             const originalPost = await Post.findById(originalPostId);
             if (originalPost && originalPost.user_id && originalPost.user_id !== userId) {
-                notificationController.createNotification({
-                    user_id: originalPost.user_id,
-                    actor_id: userId,
+                const NotificationService = require('../services/notification.service');
+                NotificationService.send({
                     type: 'reshare',
-                    title: 'Post Reshared',
-                    content: 'reshared your post',
-                    related_id: reshareId,
-                    related_type: 'post',
-                    action_url: `/posts/${reshareId}`
-                }).catch(() => { });
+                    priority: 'HIGH',
+                    recipients: [originalPost.user_id],
+                    data: { title: 'Post Reshared', content: 'reshared your post', url: `/posts/${reshareId}` },
+                    eventId: `reshare:${reshareId}:${userId}`
+                }).catch(err => logger.error('Reshare notification enqueue failed:', err));
             }
         } catch (_) {
             logger.debug(`resharePost: original owner notification failed for post ${originalPostId}`, _?.message || _);
@@ -525,7 +516,10 @@ module.exports = {
                     MediaService.registerMedia({
                         ownerId: userId,
                         category: 'post',
-                        cloudinaryPublicId: f.filename,
+                        objectKey: f.key || null,
+                        bucketName: f.bucket || null,
+                        mimeType: f.mimetype || null,
+                        storageProvider: f.storageProvider || 'r2',
                         secureUrl: f.path,
                         lifecycleState: 'active',
                         isReusable: false,

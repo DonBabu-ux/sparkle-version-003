@@ -1,7 +1,6 @@
 const Post = require('../models/Post');
 const logger = require('../utils/logger');
 const crypto = require('crypto');
-const notificationController = require('./notification.controller');
 const MediaService = require('../services/media.service');
 const { clampPage, clampLimit, clampOffset } = require('../utils/pagination');
 

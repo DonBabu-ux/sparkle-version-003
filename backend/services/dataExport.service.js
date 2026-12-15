@@ -47,9 +47,19 @@ function sanitizeCell(val) {
 const CATEGORY_MANIFEST = {
     profile: {
         title: 'Profile Information',
-        query: `SELECT user_id, username, display_name, name, email, bio, campus, affiliation, major, interests,
-                       followers_count, following_count, posts_count, created_at, updated_at
-                FROM users WHERE user_id = ?`,
+        // `affiliation`, `interests`, `followers_count`, `following_count`,
+        // `posts_count`, `created_at` and `updated_at` do not exist on users
+        // (142 real columns): the account date is `joined_at`, interests live
+        // in user_interests, and the three counts are derived from follows and
+        // posts. Selecting the invented names made this whole section throw.
+        query: `SELECT u.user_id, u.username, u.display_name, u.name, u.email, u.bio, u.campus, u.major,
+                       u.joined_at AS created_at,
+                       (SELECT COUNT(*) FROM follows f WHERE f.following_id = u.user_id) AS followers_count,
+                       (SELECT COUNT(*) FROM follows f WHERE f.follower_id = u.user_id) AS following_count,
+                       (SELECT COUNT(*) FROM posts p WHERE p.user_id = u.user_id) AS posts_count,
+                       (SELECT GROUP_CONCAT(DISTINCT i.interest_slug SEPARATOR ', ')
+                        FROM user_interests i WHERE i.user_id = u.user_id) AS interests
+                FROM users u WHERE u.user_id = ?`,
         formatters: (rows) => rows.map(r => ({
             'User ID': r.user_id,
             'Username': r.username,
@@ -65,7 +75,9 @@ const CATEGORY_MANIFEST = {
     },
     posts: {
         title: 'Posts & Captions',
-        query: `SELECT post_id, caption, location, sparks_count, comments_count, created_at
+        // posts has `content`, not `caption`, and `spark_count` /
+        // `comment_count`, not `sparks_count` / `comments_count`.
+        query: `SELECT post_id, content, location, spark_count, comment_count, created_at
                 FROM posts WHERE user_id = ? ORDER BY created_at DESC LIMIT 500`,
         formatters: (rows) => rows.map(r => ({
             'Post ID': r.post_id,
@@ -89,8 +101,9 @@ const CATEGORY_MANIFEST = {
     },
     messages: {
         title: 'Sent Messages (Outbox)',
-        query: `SELECT message_id, conversation_id, content, created_at
-                FROM messages WHERE sender_id = ? ORDER BY created_at DESC LIMIT 500`,
+        // messages is keyed by `sent_at`, not `created_at`.
+        query: `SELECT message_id, conversation_id, content, sent_at AS created_at
+                FROM messages WHERE sender_id = ? ORDER BY sent_at DESC LIMIT 500`,
         formatters: (rows) => rows.map(r => ({
             'Message ID': r.message_id,
             'Conversation Reference': r.conversation_id,
@@ -100,7 +113,8 @@ const CATEGORY_MANIFEST = {
     },
     moments: {
         title: 'Moments & Stories',
-        query: `SELECT moment_id, caption, location, views_count, created_at
+        // moments has no `location`, and `view_count`, not `views_count`.
+        query: `SELECT moment_id, caption, view_count AS views_count, created_at
                 FROM moments WHERE user_id = ? ORDER BY created_at DESC LIMIT 200`,
         formatters: (rows) => rows.map(r => ({
             'Moment ID': r.moment_id,
@@ -112,7 +126,8 @@ const CATEGORY_MANIFEST = {
     },
     groups: {
         title: 'Groups & Clubs Membership',
-        query: `SELECT g.group_id, g.name AS group_name, gm.role, gm.joined_at
+        // group_members is keyed by `created_at`, not `joined_at`.
+        query: `SELECT g.group_id, g.name AS group_name, gm.role, gm.created_at AS joined_at
                 FROM group_members gm
                 JOIN groups g ON gm.group_id = g.group_id
                 WHERE gm.user_id = ?`,
@@ -130,7 +145,8 @@ const CATEGORY_MANIFEST = {
         // on listing_id, with `condition` rather than condition_type and no
         // currency column at all (Sparkle is single-currency KES). This section
         // threw ER_NO_SUCH_TABLE on every data-export request.
-        query: `SELECT listing_id, title, price, category, condition, status, created_at
+        // `condition` is a reserved word in MariaDB, so it has to be backquoted.
+        query: `SELECT listing_id, title, price, category, \`condition\`, status, created_at
                 FROM marketplace_listings WHERE seller_id = ? ORDER BY created_at DESC LIMIT 100`,
         formatters: (rows) => rows.map(r => ({
             'Listing ID': r.listing_id,

@@ -3,6 +3,13 @@ const { connection } = require('../utils/queue');
 const { deliverNotificationToUser } = require('../services/notificationDelivery');
 const logger = require('../utils/logger');
 
+// A batch is delivered sequentially at ~0.8s per recipient, so a 50-recipient
+// batch runs ~42s. BullMQ declares a job stalled if it outlives its lock, and a
+// stalled job is re-queued while the original worker may still be running —
+// that double-sends the notification. The lock has to comfortably outlive the
+// slowest honest batch rather than trip on a busy host.
+const LOCK_DURATION_MS = parseInt(process.env.NOTIFICATION_WORKER_LOCK_MS || '300000', 10);
+
 let worker = null;
 
 if (connection) {
@@ -33,8 +40,9 @@ if (connection) {
         concurrency: 5,
         // Upstash-friendly intervals to prevent burning daily/second Redis command quotas
         drainDelay: 30,
-        stalledInterval: 120000,
-        lockDuration: 60000,
+        stalledInterval: parseInt(process.env.NOTIFICATION_STALLED_INTERVAL_MS || '120000', 10),
+        // Default raised from 60s: see LOCK_DURATION_MS above.
+        lockDuration: LOCK_DURATION_MS,
     });
 
     let rateLimitPauseTimer = null;

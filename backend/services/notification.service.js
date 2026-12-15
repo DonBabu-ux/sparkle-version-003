@@ -2,6 +2,13 @@ const { notificationQueue, connection } = require('../utils/queue');
 const logger = require('../utils/logger');
 const crypto = require('crypto');
 
+// One recipient costs ~0.8s on the shared DB host (a dedupe read, an INSERT
+// and a device-token read, measured), and the worker delivers a batch
+// sequentially. A batch therefore has to stay well inside the worker's job
+// lock or BullMQ declares it stalled and re-queues it — which double-sends.
+// 50 recipients x 0.8s = ~42s, leaving headroom under the 5-minute lock.
+const BATCH_SIZE = parseInt(process.env.NOTIFICATION_BATCH_SIZE || '50', 10);
+
 class NotificationService {
     /**
      * Enqueue a notification for a user or multiple users
@@ -28,7 +35,6 @@ class NotificationService {
         const MAX_FANOUT = 50000;
         const targetUsers = userIds.slice(0, MAX_FANOUT);
 
-        const BATCH_SIZE = 500;
         // A network flap can stall add() for minutes (queue connection uses
         // maxRetriesPerRequest: null). Time-box awaited enqueues; once the queue
         // lags, enqueue remaining batches WITHOUT awaiting — ioredis' offline

@@ -127,6 +127,14 @@ test.before(async () => {
   deletedHomePostId = await insertPost(deletedId, 'DELETED author post', { sparks: 7 });
   liveHomePostId = await insertPost(liveId, 'LIVE author post', { sparks: 0 });
 
+  // tagged_users is the structured path the tag feed matches first. It is
+  // written by the composer, and only 2 of 1226 posts carry it — so without
+  // this the tag feed has nothing to match and the positive control below
+  // would fail on an empty feed rather than on a bug.
+  const tagJson = (id, username) => JSON.stringify([{ user_id: id, username, name: `Fixture ${username}` }]);
+  await pool.query('UPDATE posts SET tagged_users = ? WHERE post_id = ?', [tagJson(deletedId, DELETED_USER), deletedHomePostId]);
+  await pool.query('UPDATE posts SET tagged_users = ? WHERE post_id = ?', [tagJson(liveId, LIVE_USER), liveHomePostId]);
+
   // Hashtag: one post each, same tag.
   await pool.query('INSERT IGNORE INTO post_hashtags (post_id, tag) VALUES (?, ?)', [deletedHomePostId, `fitag${RUN_ID}`]);
   await pool.query('INSERT IGNORE INTO post_hashtags (post_id, tag) VALUES (?, ?)', [liveHomePostId, `fitag${RUN_ID}`]);
@@ -257,6 +265,23 @@ test('Group.getPendingPosts returns live posts and excludes the deleted author',
   for (const row of rows) {
     assert.ok(!leakedIdentity(row), `leaked anonymized author: ${JSON.stringify(row.username)}`);
     assert.ok(row.author_deleted !== undefined, 'row is missing the author_deleted flag');
+  }
+});
+
+test('getUserTaggedPosts returns the live author\'s tagged post and hides the deleted one', async () => {
+  const res = mockRes();
+  await userController.getUserTaggedPosts(mockReq({ params: { id: LIVE_USER } }), res);
+  assert.strictEqual(res.statusCode, 200);
+  assert.ok(Array.isArray(res.body), 'response body is not an array');
+  const ids = res.body.map(p => String(p.post_id));
+  assert.ok(ids.includes(String(liveHomePostId)),
+    `the live fixture's tagged post is missing from the tag feed (got ${ids.length} rows); ` +
+    'without this positive control the masking assertion above could pass on an empty feed');
+  assert.ok(!ids.includes(String(deletedHomePostId)),
+    'the deleted author\'s tagged post was not excluded');
+  for (const row of res.body) {
+    assert.ok(!leakedIdentity(row), `leaked anonymized author: ${JSON.stringify(row.username)}`);
+    assert.ok(row.author_deleted !== undefined, 'tag feed row is missing the author_deleted flag');
   }
 });
 

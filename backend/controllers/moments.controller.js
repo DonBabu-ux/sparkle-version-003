@@ -1672,9 +1672,12 @@ const getMomentSuggestions = async (req, res) => {
                 GROUP BY f2.following_id
             ) mf ON mf.creator_id = u.user_id
             LEFT JOIN (
-                -- Hashtags the viewer has actually engaged with.
-                SELECT mh2.user_id, COUNT(DISTINCT mh2.hashtag) AS hashtag_overlap
+                -- Hashtags the viewer has actually engaged with. moment_hashtags
+                -- has no user_id of its own, so the author has to come from the
+                -- moment the tag belongs to.
+                SELECT m.user_id, COUNT(DISTINCT mh2.hashtag) AS hashtag_overlap
                 FROM moment_hashtags mh2
+                JOIN moments m ON m.moment_id = mh2.moment_id
                 WHERE mh2.hashtag IN (
                     SELECT DISTINCT mh3.hashtag
                     FROM moment_hashtags mh3
@@ -1684,7 +1687,7 @@ const getMomentSuggestions = async (req, res) => {
                     FROM moment_hashtags mh4
                     JOIN moments wm ON wm.moment_id = mh4.moment_id AND wm.user_id = ?
                 )
-                GROUP BY mh2.user_id
+                GROUP BY m.user_id
             ) ht ON ht.user_id = u.user_id
             WHERE u.user_id != ?
               AND ${AUTHOR_VISIBLE_COND}
@@ -1694,8 +1697,8 @@ const getMomentSuggestions = async (req, res) => {
               )
               AND NOT EXISTS (
                   SELECT 1 FROM user_blocks b
-                  WHERE (b.user_id = ? AND b.blocked_user_id = u.user_id)
-                     OR (b.user_id = u.user_id AND b.blocked_user_id = ?)
+                  WHERE (b.blocker_id = ? AND b.blocked_id = u.user_id)
+                     OR (b.blocker_id = u.user_id AND b.blocked_id = ?)
               )
             GROUP BY u.user_id, u.username, u.name, u.avatar_url,
                      f.follower_count, following.following_count,

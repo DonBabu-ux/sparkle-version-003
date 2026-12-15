@@ -184,7 +184,10 @@ describe('moments.editComment — owner-only, window, minimal writes', () => {
             if (/UPDATE moment_comments SET content = \?, updated_at = NOW\(\) WHERE comment_id = \?/i.test(sql)) {
                 return [{ affectedRows: 1 }, undefined];
             }
-            if (/SELECT c\.\*, u\.username, u\.avatar_url FROM moment_comments c/i.test(sql)) {
+            // The comment-author columns are masked for deleted accounts, so this
+            // SELECT now emits CASE expressions rather than u.username /
+            // u.avatar_url. Match the masked shape.
+            if (/SELECT c\.\*.*FROM moment_comments c/i.test(sql)) {
                 return [[updatedRow], []];
             }
             return [[], []];

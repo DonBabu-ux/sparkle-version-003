@@ -901,8 +901,23 @@ const createStream = async (req, res) => {
             });
         }
 
-        // Mark any prior live stream by this user as ended
-        await pool.query('UPDATE live_streams SET status = "ended", ended_at = NOW() WHERE streamer_id = ? AND status = "live"', [streamerId]);
+        // Mark any prior live stream by this user as ended & notify connected sockets
+        const [priorStreams] = await pool.query(
+            'SELECT stream_id FROM live_streams WHERE streamer_id = ? AND status = "live"',
+            [streamerId]
+        );
+        if (priorStreams.length > 0) {
+            await pool.query('UPDATE live_streams SET status = "ended", ended_at = NOW() WHERE streamer_id = ? AND status = "live"', [streamerId]);
+            try {
+                const io = getIO();
+                if (io) {
+                    priorStreams.forEach(ps => {
+                        io.to(`stream:${ps.stream_id}`).emit('stream:ended', { streamId: ps.stream_id });
+                        io.emit('global:stream-ended', { streamId: ps.stream_id, streamerId });
+                    });
+                }
+            } catch (_) {}
+        }
 
         const stream_id = require('crypto').randomUUID();
         const resolvedStreamUrl = (stream_url && String(stream_url).trim())
@@ -1287,7 +1302,19 @@ const getStreamComments = async (req, res) => {
             ORDER BY c.created_at DESC
             LIMIT 50
         `, [id]);
-        res.json({ comments: comments.reverse() });
+        const formatted = comments.reverse().map(c => ({
+            id: String(c.id),
+            streamId: id,
+            userId: String(c.user_id),
+            username: c.username,
+            name: c.name || c.username,
+            avatar_url: getSafeAvatarUrl(c.avatar_url),
+            content: c.content,
+            isHost: Boolean(c.is_host),
+            isModerator: Boolean(c.is_moderator),
+            timestamp: new Date(c.created_at).getTime()
+        }));
+        res.json({ comments: formatted });
     } catch (err) {
         serverError(res, err, 'getStreamComments');
     }

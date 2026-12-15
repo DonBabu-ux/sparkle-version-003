@@ -4,68 +4,29 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Eye, Video, ArrowLeft, Radio, Award, AlertCircle,
   Mic, MicOff, VideoOff, Users, Clock, WifiOff, X, PhoneOff,
-  Heart, Send, Gift, Settings, Pin, Trash2, VolumeX,
-  Search, Share2, Camera, Check, Sparkles, RefreshCw
+  Settings, Pin, Trash2, VolumeX,
+  Search, Camera, Check, Sparkles, RefreshCw
 } from 'lucide-react';
 import { useUserStore } from '../store/userStore';
 import api from '../api/api';
 
 import Spinner from '../components/ui/Spinner';
 import { useSocket } from '../hooks/useSocket';
+import { useIceServers } from '../hooks/useIceServers';
 import { TikTokHearts } from '../components/TikTokHearts';
-
-interface LiveStream {
-  id?: string;
-  stream_id: string;
-  title: string;
-  username: string;
-  avatar_url?: string;
-  thumbnail_url?: string;
-  viewer_count: number;
-  category?: string;
-  started_at: string;
-  streamer_id: string;
-}
-
-interface StreamComment {
-  id: string;
-  streamId: string;
-  userId: string;
-  username: string;
-  name?: string;
-  avatar_url?: string;
-  content: string;
-  isHost?: boolean;
-  isGuest?: boolean;
-  isModerator?: boolean;
-  timestamp: number;
-}
-
-interface LiveGift {
-  id: string;
-  name: string;
-  coins: number;
-  icon: string;
-}
-
-interface GuestRequest {
-  guestSocketId: string;
-  guestUserId: string;
-  user: {
-    username: string;
-    name?: string;
-    avatar_url?: string;
-  };
-}
-
-interface StreamSummaryStats {
-  duration: string;
-  peakViewers: number;
-  totalLikes: number;
-  totalComments: number;
-  totalGifts: number;
-  totalCoins: number;
-}
+import { LiveTopBar } from '../components/live/LiveTopBar';
+import { LiveCommentFeed } from '../components/live/LiveCommentFeed';
+import { LiveBottomComposer } from '../components/live/LiveBottomComposer';
+import { HostPreviewSheet } from '../components/live/HostPreviewSheet';
+import type {
+  LiveStream,
+  StreamComment,
+  LiveGift,
+  GuestRequest,
+  StreamSummaryStats,
+  ConnectionState,
+  HostBroadcastState,
+} from '../components/live/types';
 
 const GIFT_CATALOG: LiveGift[] = [
   { id: 'heart', name: 'Heart', coins: 10, icon: '💖' },
@@ -87,10 +48,6 @@ const CATEGORIES = [
   { id: 'art', label: 'Art' },
   { id: 'talk', label: 'Campus Talk' },
 ];
-
-const QUICK_EMOJIS = ['🔥', '❤️', '👏', '😂', '💎', '🎉'];
-
-type ConnectionState = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'failed' | 'ended';
 
 function formatDuration(startedAt: string | number): string {
   const startMs = typeof startedAt === 'string' ? new Date(startedAt).getTime() : startedAt;
@@ -121,11 +78,14 @@ export default function Streams() {
   const [showLockedModal, setShowLockedModal] = useState(false);
 
   // Broadcaster State
-  const [goLiveOpen, setGoLiveOpen] = useState(false);
+  const [hostState, setHostState] = useState<HostBroadcastState>('IDLE');
+  const [previewStream, setPreviewStream] = useState<MediaStream | null>(null);
+  const previewStreamRef = useRef<MediaStream | null>(null);
+  const [videoDevices, setVideoDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
   const [liveTitle, setLiveTitle] = useState('');
   const [liveCategory, setLiveCategory] = useState('general');
   const [isBroadcasting, setIsBroadcasting] = useState(false);
-  const [broadcastState, setBroadcastState] = useState<ConnectionState>('idle');
   const [currentStreamId, setCurrentStreamId] = useState<string | null>(null);
   const [broadcastViewerCount, setBroadcastViewerCount] = useState(0);
   const [peakViewerCount, setPeakViewerCount] = useState(0);
@@ -187,17 +147,29 @@ export default function Streams() {
   const viewerPeerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const guestPeerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const durationIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const commentsEndRef = useRef<HTMLDivElement>(null);
   const autoJoinedRef = useRef(false);
 
-  // Standard STUN servers configuration
-  const iceConfig: RTCConfiguration = {
-    iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' },
-      { urls: 'stun:stun.cloudflare.com:3478' },
-    ]
-  };
+  // Follow state for current watched host
+  const [isFollowingHost, setIsFollowingHost] = useState(false);
+  const [followPending, setFollowPending] = useState(false);
+
+  // Batched like counter ref
+  const pendingLikesRef = useRef(0);
+  const likeFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Stable refs for socket handlers (avoids tearing down listeners on state changes)
+  const currentStreamIdRef = useRef<string | null>(null);
+  const watchingStreamRef = useRef<LiveStream | null>(null);
+  const isBroadcastingRef = useRef(false);
+  const pinnedCommentRef = useRef<StreamComment | null>(null);
+
+  useEffect(() => { currentStreamIdRef.current = currentStreamId; }, [currentStreamId]);
+  useEffect(() => { watchingStreamRef.current = watchingStream; }, [watchingStream]);
+  useEffect(() => { isBroadcastingRef.current = isBroadcasting; }, [isBroadcasting]);
+  useEffect(() => { pinnedCommentRef.current = pinnedComment; }, [pinnedComment]);
+
+  // Dynamic ICE/TURN config
+  const { iceConfigRef } = useIceServers();
 
   // ── 1. Check Live Eligibility & Wallet Balance ───────────────────────────────
   useEffect(() => {
@@ -284,20 +256,16 @@ export default function Streams() {
     }
   }, [broadcastViewerCount, peakViewerCount]);
 
-  // ── 5. Auto Scroll Comments ─────────────────────────────────────────────────
-  useEffect(() => {
-    commentsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [comments]);
-
-  // ── 6. Socket.IO Real-Time WebRTC & Engagement Listeners ────────────────────
+  // ── 5. Socket.IO Real-Time WebRTC & Engagement Listeners ────────────────────
   useEffect(() => {
     if (!socket) return;
 
     // --- Broadcaster WebRTC Handlers ---
     const handleViewerJoined = async (data: { viewerSocketId: string; streamId: string; viewerCount?: number }) => {
-      if (data.streamId !== currentStreamId) return;
+      const streamId = currentStreamIdRef.current;
+      if (!streamId || data.streamId !== streamId) return;
 
-      const pc = new RTCPeerConnection(iceConfig);
+      const pc = new RTCPeerConnection(iceConfigRef.current);
       peerConnectionsRef.current.set(data.viewerSocketId, pc);
 
       if (localStreamRef.current) {
@@ -319,7 +287,7 @@ export default function Streams() {
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         socket.emit('stream:offer', {
-          streamId: currentStreamId,
+          streamId,
           viewerSocketId: data.viewerSocketId,
           sdp: offer,
         });
@@ -359,9 +327,14 @@ export default function Streams() {
 
     // --- Viewer WebRTC Handlers ---
     const handleOfferFromBroadcaster = async (data: { broadcasterSocketId: string; streamId: string; sdp: RTCSessionDescriptionInit }) => {
-      if (!watchingStream) return;
+      if (!watchingStreamRef.current) return;
 
-      const pc = new RTCPeerConnection(iceConfig);
+      if (viewerPeerConnectionRef.current) {
+        viewerPeerConnectionRef.current.close();
+        viewerPeerConnectionRef.current = null;
+      }
+
+      const pc = new RTCPeerConnection(iceConfigRef.current);
       viewerPeerConnectionRef.current = pc;
 
       pc.ontrack = (event) => {
@@ -416,8 +389,43 @@ export default function Streams() {
       }
     };
 
+    const handleInitialState = (data: {
+      streamId: string;
+      viewerCount?: number;
+      likesCount?: number;
+      pinnedComment?: StreamComment | null;
+    }) => {
+      const activeId = watchingStreamRef.current?.stream_id || watchingStreamRef.current?.id;
+      if (data.streamId !== activeId) return;
+      if (data.viewerCount !== undefined) setViewerCount(data.viewerCount);
+      if (data.likesCount !== undefined) setLikesCount(data.likesCount);
+      if (data.pinnedComment !== undefined) setPinnedComment(data.pinnedComment);
+    };
+
+    const handleSystemEvent = (data: {
+      type: 'user_joined' | 'liked' | 'gift' | 'info';
+      username: string;
+      name?: string;
+      userId: string;
+      timestamp?: number;
+    }) => {
+      const activeId = currentStreamIdRef.current || watchingStreamRef.current?.stream_id || watchingStreamRef.current?.id;
+      if (!activeId) return;
+      const sysComment: StreamComment = {
+        id: `sys_${data.timestamp || Date.now()}_${data.userId}`,
+        streamId: activeId,
+        userId: data.userId,
+        username: data.username || 'Viewer',
+        content: data.type === 'user_joined' ? 'joined the LIVE' : 'liked the LIVE',
+        isSystem: true,
+        systemType: data.type,
+        timestamp: data.timestamp || Date.now(),
+      };
+      setComments(prev => [...prev.slice(-100), sysComment]);
+    };
+
     const handleStreamEnded = (data: { streamId: string }) => {
-      const activeId = watchingStream?.stream_id || watchingStream?.id;
+      const activeId = watchingStreamRef.current?.stream_id || watchingStreamRef.current?.id;
       if (activeId === data.streamId) {
         setViewerState('ended');
         cleanupViewer();
@@ -425,10 +433,10 @@ export default function Streams() {
     };
 
     const handleViewerCountUpdate = (data: { streamId: string; viewerCount: number }) => {
-      if (data.streamId === currentStreamId) {
+      if (data.streamId === currentStreamIdRef.current) {
         setBroadcastViewerCount(data.viewerCount);
       }
-      const activeId = watchingStream?.stream_id || watchingStream?.id;
+      const activeId = watchingStreamRef.current?.stream_id || watchingStreamRef.current?.id;
       if (data.streamId === activeId) {
         setViewerCount(data.viewerCount);
       }
@@ -436,7 +444,7 @@ export default function Streams() {
 
     // --- Interactive Comments ---
     const handleComment = (comment: StreamComment) => {
-      const activeId = currentStreamId || watchingStream?.stream_id || watchingStream?.id;
+      const activeId = currentStreamIdRef.current || watchingStreamRef.current?.stream_id || watchingStreamRef.current?.id;
       if (comment.streamId === activeId) {
         setComments(prev => [...prev.slice(-100), comment]);
       }
@@ -444,7 +452,7 @@ export default function Streams() {
 
     const handleCommentDeleted = ({ commentId }: { commentId: string }) => {
       setComments(prev => prev.filter(c => c.id !== commentId));
-      if (pinnedComment?.id === commentId) {
+      if (pinnedCommentRef.current?.id === commentId) {
         setPinnedComment(null);
       }
     };
@@ -455,6 +463,14 @@ export default function Streams() {
 
     const handleCommentUnpinned = () => {
       setPinnedComment(null);
+    };
+
+    const handleCommentsToggled = ({ allowComments: allowed }: { allowComments: boolean }) => {
+      setAllowComments(Boolean(allowed));
+    };
+
+    const handleStreamError = ({ message }: { message: string }) => {
+      if (message) showError(message);
     };
 
     // --- Likes & Floating Hearts ---
@@ -478,7 +494,7 @@ export default function Streams() {
       icon: string;
       sender: { userId: string; username: string; name?: string };
     }) => {
-      const activeId = currentStreamId || watchingStream?.stream_id || watchingStream?.id;
+      const activeId = currentStreamIdRef.current || watchingStreamRef.current?.stream_id || watchingStreamRef.current?.id;
       if (data.streamId === activeId) {
         setTotalCoinsEarned(c => c + data.coins);
         setRecentGiftAnnouncement({
@@ -505,7 +521,7 @@ export default function Streams() {
 
     // --- Multi-Guest Signalling ---
     const handleGuestRequest = (data: GuestRequest) => {
-      if (isBroadcasting) {
+      if (isBroadcastingRef.current) {
         setGuestRequests(prev => {
           if (prev.some(r => r.guestSocketId === data.guestSocketId)) return prev;
           return [...prev, data];
@@ -529,7 +545,7 @@ export default function Streams() {
           guestVideoRef.current.srcObject = stream;
         }
 
-        const activeId = watchingStream?.stream_id || watchingStream?.id;
+        const activeId = watchingStreamRef.current?.stream_id || watchingStreamRef.current?.id;
         socket.emit('stream:guest-status-change', { streamId: activeId, status: 'active' });
       } catch (err: any) {
         showError('Could not access camera/mic: ' + err.message);
@@ -556,12 +572,16 @@ export default function Streams() {
     socket.on('stream:viewer-left', handleViewerLeft);
     socket.on('stream:offer', handleOfferFromBroadcaster);
     socket.on('stream:ice-candidate', handleIceCandidate);
+    socket.on('stream:initial-state', handleInitialState);
+    socket.on('stream:system-event', handleSystemEvent);
     socket.on('stream:ended', handleStreamEnded);
     socket.on('stream:viewer-count', handleViewerCountUpdate);
     socket.on('stream:comment', handleComment);
     socket.on('stream:comment-deleted', handleCommentDeleted);
     socket.on('stream:comment-pinned', handleCommentPinned);
     socket.on('stream:comment-unpinned', handleCommentUnpinned);
+    socket.on('stream:comments-toggled', handleCommentsToggled);
+    socket.on('stream:error', handleStreamError);
     socket.on('stream:like', handleLike);
     socket.on('stream:gift-received', handleGiftReceived);
     socket.on('stream:guest-request', handleGuestRequest);
@@ -575,12 +595,16 @@ export default function Streams() {
       socket.off('stream:viewer-left', handleViewerLeft);
       socket.off('stream:offer', handleOfferFromBroadcaster);
       socket.off('stream:ice-candidate', handleIceCandidate);
+      socket.off('stream:initial-state', handleInitialState);
+      socket.off('stream:system-event', handleSystemEvent);
       socket.off('stream:ended', handleStreamEnded);
       socket.off('stream:viewer-count', handleViewerCountUpdate);
       socket.off('stream:comment', handleComment);
       socket.off('stream:comment-deleted', handleCommentDeleted);
       socket.off('stream:comment-pinned', handleCommentPinned);
       socket.off('stream:comment-unpinned', handleCommentUnpinned);
+      socket.off('stream:comments-toggled', handleCommentsToggled);
+      socket.off('stream:error', handleStreamError);
       socket.off('stream:like', handleLike);
       socket.off('stream:gift-received', handleGiftReceived);
       socket.off('stream:guest-request', handleGuestRequest);
@@ -588,15 +612,34 @@ export default function Streams() {
       socket.off('stream:guest-declined', handleGuestDeclined);
       socket.off('stream:guest-removed', handleGuestRemoved);
     };
-  }, [socket, currentStreamId, watchingStream, isBroadcasting, pinnedComment]);
+  }, [socket, iceConfigRef]);
 
   // ── 7. Camera & Microphone Helpers ──────────────────────────────────────────
-  const requestMediaPermissions = async (facing: 'user' | 'environment'): Promise<MediaStream | null> => {
+  const requestMediaPermissions = async (
+    facing: 'user' | 'environment',
+    deviceId?: string
+  ): Promise<MediaStream | null> => {
     try {
+      const videoConstraint: MediaTrackConstraints = deviceId
+        ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        : { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: facing };
+
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: facing },
+        video: videoConstraint,
         audio: true
       });
+
+      if (navigator.mediaDevices?.enumerateDevices) {
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const cams = devices.filter(d => d.kind === 'videoinput');
+          setVideoDevices(cams);
+          const activeTrack = stream.getVideoTracks()[0];
+          const activeId = activeTrack?.getSettings()?.deviceId || '';
+          if (activeId) setSelectedDeviceId(activeId);
+        } catch {}
+      }
+
       return stream;
     } catch (err: any) {
       if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
@@ -610,8 +653,60 @@ export default function Streams() {
     }
   };
 
+  const openGoLivePreview = async () => {
+    if (hostState !== 'IDLE' && hostState !== 'ENDED' && hostState !== 'FAILED') return;
+    setHostState('PREVIEW');
+    setMicOn(true);
+    setCamOn(true);
+    const stream = await requestMediaPermissions(facingMode);
+    if (stream) {
+      previewStreamRef.current = stream;
+      setPreviewStream(stream);
+    }
+  };
+
+  const closeGoLivePreview = () => {
+    if (previewStreamRef.current) {
+      previewStreamRef.current.getTracks().forEach(t => t.stop());
+      previewStreamRef.current = null;
+    }
+    setPreviewStream(null);
+    setHostState('IDLE');
+  };
+
+  const selectCameraDevice = async (deviceId: string) => {
+    const activeMedia = localStreamRef.current || previewStreamRef.current;
+    if (!activeMedia) return;
+    try {
+      const newStream = await navigator.mediaDevices.getUserMedia({
+        video: { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+      const newVideoTrack = newStream.getVideoTracks()[0];
+      const oldVideoTrack = activeMedia.getVideoTracks()[0];
+      if (oldVideoTrack) {
+        activeMedia.removeTrack(oldVideoTrack);
+        oldVideoTrack.stop();
+      }
+      activeMedia.addTrack(newVideoTrack);
+      newVideoTrack.enabled = camOn;
+      setSelectedDeviceId(deviceId);
+
+      peerConnectionsRef.current.forEach(pc => {
+        const sender = pc.getSenders().find(s => s.track?.kind === 'video');
+        if (sender) sender.replaceTrack(newVideoTrack);
+      });
+      if (localVideoRef.current && localStreamRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current;
+      }
+    } catch {
+      showError('Could not switch camera device.');
+    }
+  };
+
   const flipCamera = async () => {
-    if (!localStreamRef.current) return;
+    const activeMedia = localStreamRef.current || previewStreamRef.current;
+    if (!activeMedia) return;
     const nextFacing = facingMode === 'user' ? 'environment' : 'user';
 
     try {
@@ -621,14 +716,15 @@ export default function Streams() {
       });
 
       const newVideoTrack = newStream.getVideoTracks()[0];
-      const oldVideoTrack = localStreamRef.current.getVideoTracks()[0];
+      const oldVideoTrack = activeMedia.getVideoTracks()[0];
 
       if (oldVideoTrack) {
-        localStreamRef.current.removeTrack(oldVideoTrack);
+        activeMedia.removeTrack(oldVideoTrack);
         oldVideoTrack.stop();
       }
 
-      localStreamRef.current.addTrack(newVideoTrack);
+      activeMedia.addTrack(newVideoTrack);
+      newVideoTrack.enabled = camOn;
       setFacingMode(nextFacing);
 
       // Replace track on all viewer peer connections
@@ -639,7 +735,7 @@ export default function Streams() {
         }
       });
 
-      if (localVideoRef.current) {
+      if (localVideoRef.current && localStreamRef.current) {
         localVideoRef.current.srcObject = localStreamRef.current;
       }
       showInfo(`Flipped to ${nextFacing === 'user' ? 'front' : 'back'} camera`);
@@ -650,19 +746,26 @@ export default function Streams() {
 
   // ── 8. Broadcast Lifecycle ──────────────────────────────────────────────────
   const startBroadcast = async () => {
+    if (hostState === 'STARTING' || hostState === 'LIVE') return;
     if (!liveTitle.trim()) {
       showError('Please enter a title for your stream.');
       return;
     }
 
-    setBroadcastState('connecting');
-    const stream = await requestMediaPermissions(facingMode);
+    setHostState('STARTING');
+    const stream = previewStreamRef.current || await requestMediaPermissions(facingMode, selectedDeviceId || undefined);
     if (!stream) {
-      setBroadcastState('idle');
+      setHostState('FAILED');
       return;
     }
 
+    // Apply pre-live mic/cam toggles
+    stream.getAudioTracks().forEach(t => { t.enabled = micOn; });
+    stream.getVideoTracks().forEach(t => { t.enabled = camOn; });
+
     localStreamRef.current = stream;
+    previewStreamRef.current = null;
+    setPreviewStream(null);
 
     try {
       const { data } = await api.post('/streams', {
@@ -676,8 +779,7 @@ export default function Streams() {
       setCurrentStreamId(streamId);
       setBroadcastStartTime(Date.now());
       setIsBroadcasting(true);
-      setBroadcastState('connected');
-      setGoLiveOpen(false);
+      setHostState('LIVE');
       setComments([]);
       setLikesCount(0);
       setTotalCoinsEarned(0);
@@ -686,19 +788,27 @@ export default function Streams() {
         localVideoRef.current.srcObject = stream;
       }
 
-      socket?.emit('stream:broadcaster-join', { streamId });
+      socket?.emit('stream:broadcaster-join', {
+        streamId,
+        streamerInfo: {
+          title: liveTitle.trim(),
+          username: user?.username,
+          avatar_url: user?.avatar_url || user?.avatar || null,
+        }
+      });
       loadStreams();
       showSuccess('You are now live!');
     } catch (err: any) {
       showError(err?.response?.data?.error || err.message || 'Could not start live stream.');
       stream.getTracks().forEach(t => t.stop());
       localStreamRef.current = null;
-      setBroadcastState('idle');
+      setHostState('FAILED');
     }
   };
 
   const endBroadcast = async () => {
-    if (!currentStreamId) return;
+    if (!currentStreamId || hostState === 'ENDING') return;
+    setHostState('ENDING');
 
     // Fetch stats for summary modal
     try {
@@ -737,12 +847,20 @@ export default function Streams() {
       localStreamRef.current.getTracks().forEach(t => t.stop());
       localStreamRef.current = null;
     }
+    if (previewStreamRef.current) {
+      previewStreamRef.current.getTracks().forEach(t => t.stop());
+      previewStreamRef.current = null;
+    }
     if (localVideoRef.current) {
       localVideoRef.current.srcObject = null;
     }
+    if (durationIntervalRef.current) {
+      clearInterval(durationIntervalRef.current);
+      durationIntervalRef.current = null;
+    }
 
     setIsBroadcasting(false);
-    setBroadcastState('idle');
+    setHostState('ENDED');
     setCurrentStreamId(null);
     setBroadcastViewerCount(0);
     setBroadcastStartTime(null);
@@ -750,6 +868,36 @@ export default function Streams() {
     setShowSummaryModal(true);
     loadStreams();
   };
+
+  // Unmount safety cleanup: release camera, mic, peer connections & timers
+  useEffect(() => {
+    return () => {
+      if (likeFlushTimerRef.current) clearTimeout(likeFlushTimerRef.current);
+      if (durationIntervalRef.current) clearInterval(durationIntervalRef.current);
+      peerConnectionsRef.current.forEach(pc => pc.close());
+      peerConnectionsRef.current.clear();
+      if (viewerPeerConnectionRef.current) {
+        viewerPeerConnectionRef.current.close();
+        viewerPeerConnectionRef.current = null;
+      }
+      if (guestPeerConnectionRef.current) {
+        guestPeerConnectionRef.current.close();
+        guestPeerConnectionRef.current = null;
+      }
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach(t => t.stop());
+        localStreamRef.current = null;
+      }
+      if (previewStreamRef.current) {
+        previewStreamRef.current.getTracks().forEach(t => t.stop());
+        previewStreamRef.current = null;
+      }
+      if (guestStreamRef.current) {
+        guestStreamRef.current.getTracks().forEach(t => t.stop());
+        guestStreamRef.current = null;
+      }
+    };
+  }, []);
 
   // ── 9. Viewer Lifecycle ─────────────────────────────────────────────────────
   const joinStream = async (stream: LiveStream) => {
@@ -763,24 +911,50 @@ export default function Streams() {
     setPinnedComment(null);
     setIsGuest(false);
     setGuestRequestPending(false);
+    setIsFollowingHost(Boolean(stream.is_following));
 
     // Load recent comments
     try {
       const { data } = await api.get(`/streams/${streamId}/comments`);
-      if (Array.isArray(data)) {
-        setComments(data);
-      }
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.comments) ? data.comments : []);
+      setComments(list);
     } catch {}
 
     try {
       await api.post(`/streams/${streamId}/join`);
-      socket?.emit('stream:viewer-join', { streamId });
+      socket?.emit('stream:viewer-join', {
+        streamId,
+        userInfo: {
+          username: user?.username || 'Viewer',
+          name: user?.name || user?.username || 'Viewer',
+        },
+      });
     } catch (err: any) {
       showError(err?.response?.data?.error || 'Could not join stream.');
       setWatchingStream(null);
       setViewerState('idle');
     }
   };
+
+  const toggleFollowHost = useCallback(async () => {
+    const hostId = watchingStreamRef.current?.streamer_id;
+    if (!hostId || followPending) return;
+    setFollowPending(true);
+    const next = !isFollowingHost;
+    setIsFollowingHost(next);
+    try {
+      if (next) {
+        await api.post(`/users/${hostId}/follow`);
+      } else {
+        await api.delete(`/users/${hostId}/follow`);
+      }
+    } catch {
+      setIsFollowingHost(!next);
+      showError('Could not update follow status.');
+    } finally {
+      setFollowPending(false);
+    }
+  }, [followPending, isFollowingHost]);
 
   const cleanupViewer = () => {
     if (viewerPeerConnectionRef.current) {
@@ -833,11 +1007,11 @@ export default function Streams() {
     setNewCommentText('');
   };
 
-  const sendLike = () => {
-    const streamId = currentStreamId || watchingStream?.stream_id || watchingStream?.id;
+  const sendLike = useCallback(() => {
+    const streamId = currentStreamIdRef.current || watchingStreamRef.current?.stream_id || watchingStreamRef.current?.id;
     if (!streamId) return;
 
-    socket?.emit('stream:like', { streamId, count: 1 });
+    // Immediate local heart animation for responsiveness
     window.dispatchEvent(new CustomEvent('spawn-tiktok-heart', {
       detail: {
         x: window.innerWidth - 70,
@@ -845,7 +1019,20 @@ export default function Streams() {
         pattern: 'burst'
       }
     }));
-  };
+
+    // Batch socket emissions in a 400ms window to avoid flooding
+    pendingLikesRef.current += 1;
+    if (!likeFlushTimerRef.current) {
+      likeFlushTimerRef.current = setTimeout(() => {
+        const count = pendingLikesRef.current;
+        pendingLikesRef.current = 0;
+        likeFlushTimerRef.current = null;
+        if (count > 0) {
+          socket?.emit('stream:like', { streamId, count });
+        }
+      }, 400);
+    }
+  }, [socket]);
 
   const handleSendGift = async () => {
     const streamId = currentStreamId || watchingStream?.stream_id || watchingStream?.id;
@@ -966,17 +1153,21 @@ export default function Streams() {
   };
 
   const toggleMic = () => {
-    if (!localStreamRef.current) return;
-    const audioTracks = localStreamRef.current.getAudioTracks();
-    audioTracks.forEach(t => { t.enabled = !t.enabled; });
-    setMicOn(prev => !prev);
+    const next = !micOn;
+    const activeMedia = localStreamRef.current || previewStreamRef.current;
+    if (activeMedia) {
+      activeMedia.getAudioTracks().forEach(t => { t.enabled = next; });
+    }
+    setMicOn(next);
   };
 
   const toggleCam = () => {
-    if (!localStreamRef.current) return;
-    const videoTracks = localStreamRef.current.getVideoTracks();
-    videoTracks.forEach(t => { t.enabled = !t.enabled; });
-    setCamOn(prev => !prev);
+    const next = !camOn;
+    const activeMedia = localStreamRef.current || previewStreamRef.current;
+    if (activeMedia) {
+      activeMedia.getVideoTracks().forEach(t => { t.enabled = next; });
+    }
+    setCamOn(next);
   };
 
   // Share Stream
@@ -1120,153 +1311,38 @@ export default function Streams() {
             </div>
           )}
 
-          {/* TOP BAR: Host Info, Live Badge, Viewer Count, Likes, Close */}
-          <div className="absolute top-4 left-4 right-4 flex items-center justify-between z-30 pt-[var(--safe-area-inset-top,0px)]">
-            {/* Host pill */}
-            <div className="flex items-center gap-2 bg-black/50 backdrop-blur-md border border-white/10 rounded-full pl-1 pr-3 py-1">
-              <img
-                src={watchingStream.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(watchingStream.username)}&background=ff1493&color=fff`}
-                className="w-8 h-8 rounded-full object-cover border border-[#ff1493]"
-                alt=""
-              />
-              <div className="min-w-0 pr-1">
-                <p className="text-xs font-bold text-white truncate max-w-[110px]">@{watchingStream.username}</p>
-                <p className="text-[9px] text-[#ff1493] font-black uppercase tracking-wider">Host</p>
-              </div>
-            </div>
+          {/* TOP BAR: Host Info, Live Badge, Viewer Count, Likes, Follow, Share, Close */}
+          <LiveTopBar
+            stream={watchingStream}
+            viewerCount={viewerCount}
+            likesCount={likesCount}
+            isFollowing={isFollowingHost}
+            followPending={followPending}
+            isOwnStream={String(watchingStream.streamer_id) === String(user?.user_id || '')}
+            onToggleFollow={toggleFollowHost}
+            onShare={shareStream}
+            onLeave={leaveStream}
+          />
 
-            {/* Right badges & controls */}
-            <div className="flex items-center gap-2">
-              <span className="bg-[#ff1493] text-white px-2.5 py-1 rounded-full text-[10px] font-black tracking-widest uppercase flex items-center gap-1 shadow-md">
-                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-                LIVE
-              </span>
-              <span className="bg-black/50 backdrop-blur-md border border-white/10 text-white px-2.5 py-1 rounded-full text-[10px] font-bold flex items-center gap-1">
-                <Eye size={12} className="text-[#ff1493]" />
-                {viewerCount}
-              </span>
-              <button
-                onClick={shareStream}
-                className="w-8 h-8 rounded-full bg-black/50 backdrop-blur-md border border-white/10 flex items-center justify-center text-white hover:text-[#ff1493] transition-colors"
-                title="Share"
-              >
-                <Share2 size={14} />
-              </button>
-              <button
-                onClick={leaveStream}
-                className="w-8 h-8 rounded-full bg-black/50 backdrop-blur-md border border-white/10 flex items-center justify-center text-white hover:text-red-400 transition-colors"
-                title="Leave"
-              >
-                <X size={16} />
-              </button>
-            </div>
-          </div>
+          {/* OVERLAID CHAT COMMENTS (Smart Auto-Scroll, Pinned, System Events) */}
+          <LiveCommentFeed
+            comments={comments}
+            pinnedComment={pinnedComment}
+            onSelectComment={setSelectedCommentForMod}
+          />
 
-          {/* OVERLAID CHAT COMMENTS (TikTok Style Bottom-Left) */}
-          <div className="absolute bottom-20 left-4 right-16 max-h-[260px] overflow-y-auto no-scrollbar flex flex-col gap-1.5 z-20 pointer-events-auto">
-            {/* Pinned Comment Banner */}
-            {pinnedComment && (
-              <div className="bg-[#141420]/90 border border-[#ff1493]/60 rounded-xl px-3 py-2 backdrop-blur-md flex items-start gap-2 max-w-sm mb-1 shadow-lg">
-                <Pin size={14} className="text-[#ff1493] shrink-0 mt-0.5" />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1">
-                    <span className="text-[10px] font-black text-[#ff1493] uppercase tracking-wider">Pinned Comment</span>
-                    <span className="text-[10px] font-bold text-white/50">@{pinnedComment.username}</span>
-                  </div>
-                  <p className="text-xs text-white font-medium break-words mt-0.5">{pinnedComment.content}</p>
-                </div>
-              </div>
-            )}
-
-            {/* Comment Items */}
-            {comments.slice(-40).map(c => (
-              <div
-                key={c.id}
-                onClick={() => setSelectedCommentForMod(c)}
-                className="bg-black/45 backdrop-blur-md rounded-2xl px-3 py-1.5 self-start max-w-[85%] text-left border border-white/5 hover:border-white/20 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[11px] font-bold text-white/70">@{c.username}</span>
-                  {c.isHost && (
-                    <span className="bg-[#ff1493] text-white px-1.5 py-0.2 rounded text-[8px] font-black uppercase">Host</span>
-                  )}
-                  {c.isGuest && (
-                    <span className="bg-cyan-500 text-black px-1.5 py-0.2 rounded text-[8px] font-black uppercase">Guest</span>
-                  )}
-                  {c.isModerator && (
-                    <span className="bg-emerald-500 text-black px-1.5 py-0.2 rounded text-[8px] font-black uppercase">Mod</span>
-                  )}
-                  <span className="text-xs text-white font-normal break-words">{c.content}</span>
-                </div>
-              </div>
-            ))}
-            <div ref={commentsEndRef} />
-          </div>
-
-          {/* Quick Emoji Bar (Above Bottom Bar) */}
-          <div className="absolute bottom-14 left-4 flex items-center gap-2 z-20">
-            {QUICK_EMOJIS.map(emoji => (
-              <button
-                key={emoji}
-                onClick={() => sendComment(emoji)}
-                className="w-7 h-7 rounded-full bg-black/40 backdrop-blur-md border border-white/10 flex items-center justify-center text-sm hover:scale-125 active:scale-95 transition-transform"
-              >
-                {emoji}
-              </button>
-            ))}
-          </div>
-
-          {/* BOTTOM BAR: Input Field, Gift Drawer Button, Like Button, Guest Button */}
-          <div className="absolute bottom-2 left-3 right-3 flex items-center gap-2 z-30 pb-[var(--safe-area-inset-bottom,0px)]">
-            <div className="flex-1 bg-black/60 backdrop-blur-md border border-white/15 rounded-full flex items-center px-3 py-1.5">
-              <input
-                value={newCommentText}
-                onChange={e => setNewCommentText(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter') sendComment(); }}
-                placeholder="Add a comment..."
-                className="flex-1 bg-transparent text-xs text-white placeholder-white/40 outline-none"
-              />
-              {newCommentText.trim() && (
-                <button onClick={() => sendComment()} className="text-[#ff1493] p-1 active:scale-90">
-                  <Send size={14} />
-                </button>
-              )}
-            </div>
-
-            {/* Request Guest Button */}
-            {!isGuest && (
-              <button
-                onClick={requestToJoinAsGuest}
-                disabled={guestRequestPending}
-                className={`w-10 h-10 rounded-full flex items-center justify-center border transition-all ${
-                  guestRequestPending
-                    ? 'bg-white/10 border-white/20 text-white/50'
-                    : 'bg-black/60 backdrop-blur-md border-white/15 text-white hover:text-[#ff1493]'
-                }`}
-                title={guestRequestPending ? 'Guest Request Pending' : 'Request to join as Guest'}
-              >
-                <Users size={16} />
-              </button>
-            )}
-
-            {/* Gift Button */}
-            <button
-              onClick={() => setShowGiftsDrawer(true)}
-              className="w-10 h-10 rounded-full bg-[#ff1493] text-white flex items-center justify-center shadow-lg shadow-[#ff1493]/30 active:scale-95 transition-transform"
-              title="Send Gift"
-            >
-              <Gift size={18} />
-            </button>
-
-            {/* Floating Like Button */}
-            <button
-              onClick={sendLike}
-              className="w-10 h-10 rounded-full bg-black/60 backdrop-blur-md border border-white/15 text-[#ff1493] flex items-center justify-center active:scale-125 transition-transform"
-              title="Like"
-            >
-              <Heart size={20} fill="#ff1493" />
-            </button>
-          </div>
+          {/* BOTTOM COMPOSER: Keyboard-safe Input, Emoji Tray, Guest, Gift, Like */}
+          <LiveBottomComposer
+            value={newCommentText}
+            onChange={setNewCommentText}
+            onSend={sendComment}
+            onLike={sendLike}
+            onOpenGifts={() => setShowGiftsDrawer(true)}
+            onRequestGuest={requestToJoinAsGuest}
+            showGuestButton={!isGuest && allowGuestRequests}
+            guestRequestPending={guestRequestPending}
+            allowComments={allowComments}
+          />
         </div>
 
         {/* ── GIFTS DRAWER SHEET ── */}
@@ -1477,42 +1553,12 @@ export default function Streams() {
           </div>
 
           {/* OVERLAID CHAT COMMENTS (TikTok Style Bottom-Left) */}
-          <div className="absolute bottom-24 left-4 right-20 max-h-[260px] overflow-y-auto no-scrollbar flex flex-col gap-1.5 z-20 pointer-events-auto">
-            {/* Pinned Comment Banner */}
-            {pinnedComment && (
-              <div className="bg-[#141420]/90 border border-[#ff1493]/60 rounded-xl px-3 py-2 backdrop-blur-md flex items-start gap-2 max-w-sm mb-1 shadow-lg">
-                <Pin size={14} className="text-[#ff1493] shrink-0 mt-0.5" />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1">
-                    <span className="text-[10px] font-black text-[#ff1493] uppercase tracking-wider">Pinned Comment</span>
-                    <span className="text-[10px] font-bold text-white/50">@{pinnedComment.username}</span>
-                  </div>
-                  <p className="text-xs text-white font-medium break-words mt-0.5">{pinnedComment.content}</p>
-                </div>
-              </div>
-            )}
-
-            {/* Comment Items */}
-            {comments.slice(-40).map(c => (
-              <div
-                key={c.id}
-                onClick={() => setSelectedCommentForMod(c)}
-                className="bg-black/45 backdrop-blur-md rounded-2xl px-3 py-1.5 self-start max-w-[85%] text-left border border-white/5 hover:border-white/20 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[11px] font-bold text-white/70">@{c.username}</span>
-                  {c.isHost && (
-                    <span className="bg-[#ff1493] text-white px-1.5 py-0.2 rounded text-[8px] font-black uppercase">Host</span>
-                  )}
-                  {c.isGuest && (
-                    <span className="bg-cyan-500 text-black px-1.5 py-0.2 rounded text-[8px] font-black uppercase">Guest</span>
-                  )}
-                  <span className="text-xs text-white font-normal break-words">{c.content}</span>
-                </div>
-              </div>
-            ))}
-            <div ref={commentsEndRef} />
-          </div>
+          <LiveCommentFeed
+            comments={comments}
+            pinnedComment={pinnedComment}
+            onSelectComment={setSelectedCommentForMod}
+            bottomOffsetClass="bottom-24"
+          />
 
           {/* BOTTOM CONTROLS BAR: Flip Cam, Mic, End Live, Guests, Cam Off */}
           <div className="absolute bottom-4 left-4 right-4 z-30 pb-[var(--safe-area-inset-bottom,0px)]">
@@ -1675,7 +1721,13 @@ export default function Streams() {
                   <input
                     type="checkbox"
                     checked={allowComments}
-                    onChange={e => setAllowComments(e.target.checked)}
+                    onChange={e => {
+                      const next = e.target.checked;
+                      setAllowComments(next);
+                      if (currentStreamId) {
+                        socket?.emit('stream:toggle-comments', { streamId: currentStreamId, allowComments: next });
+                      }
+                    }}
                     className="w-5 h-5 accent-[#ff1493]"
                   />
                 </label>
@@ -1806,7 +1858,7 @@ export default function Streams() {
           </div>
 
           <button
-            onClick={() => { setShowSummaryModal(false); setSummaryStats(null); }}
+            onClick={() => { setShowSummaryModal(false); setSummaryStats(null); setHostState('IDLE'); }}
             className="w-full py-3.5 rounded-2xl bg-[#ff1493] hover:bg-[#ff2d87] text-white font-bold text-sm shadow-lg shadow-[#ff1493]/30 active:scale-95 transition-all"
           >
             Back to Streams
@@ -1859,7 +1911,7 @@ export default function Streams() {
           <button
             onClick={() => {
               if (isEligibleToGoLive) {
-                setGoLiveOpen(true);
+                openGoLivePreview();
               } else {
                 setShowLockedModal(true);
               }
@@ -1995,67 +2047,26 @@ export default function Streams() {
         )}
       </div>
 
-      {/* ── GO LIVE COMPOSER MODAL ── */}
-      {goLiveOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
-          <div className="bg-[#141420] border border-white/10 rounded-3xl w-full max-w-md p-6 space-y-4">
-            <div className="flex items-center justify-between mb-1">
-              <h3 className="text-lg font-black text-white flex items-center gap-2">
-                Start Live Broadcast <Sparkles size={16} className="text-[#ff1493]" />
-              </h3>
-              <button
-                onClick={() => setGoLiveOpen(false)}
-                className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-white/60 hover:text-white"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <p className="text-xs text-white/50">
-              Your camera and microphone will start broadcasting real-time video to your followers.
-            </p>
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-white/60 mb-1.5">Stream Title</label>
-              <input
-                autoFocus
-                value={liveTitle}
-                onChange={e => setLiveTitle(e.target.value)}
-                placeholder="What are you live about?"
-                className="w-full bg-white/5 border border-white/10 rounded-xl py-3 px-4 text-sm font-medium text-white placeholder-white/40 outline-none focus:border-[#ff1493] transition-colors"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-white/60 mb-1.5">Category</label>
-              <select
-                value={liveCategory}
-                onChange={e => setLiveCategory(e.target.value)}
-                className="w-full bg-[#181824] border border-white/10 rounded-xl py-3 px-4 text-sm text-white outline-none focus:border-[#ff1493]"
-              >
-                <option value="general">General</option>
-                <option value="study">Study / Academic</option>
-                <option value="music">Music</option>
-                <option value="gaming">Gaming</option>
-                <option value="fitness">Fitness</option>
-                <option value="art">Art & Creativity</option>
-                <option value="talk">Campus Talk</option>
-              </select>
-            </div>
-            <div className="flex gap-3 pt-2">
-              <button
-                onClick={() => setGoLiveOpen(false)}
-                className="flex-1 py-3 rounded-xl text-sm font-bold text-white/60 hover:text-white bg-white/5 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={startBroadcast}
-                disabled={broadcastState === 'connecting' || !liveTitle.trim()}
-                className="flex-1 py-3 rounded-xl bg-[#ff1493] hover:bg-[#ff2d87] text-white text-sm font-bold disabled:opacity-50 flex items-center justify-center gap-2 active:scale-95 transition-all"
-              >
-                {broadcastState === 'connecting' ? <Spinner size="small" /> : <><Video size={16} /> Go Live</>}
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* ── GO LIVE PREVIEW & SETUP SHEET ── */}
+      {(hostState === 'PREVIEW' || hostState === 'STARTING') && (
+        <HostPreviewSheet
+          hostState={hostState}
+          previewStream={previewStream}
+          liveTitle={liveTitle}
+          liveCategory={liveCategory}
+          micOn={micOn}
+          camOn={camOn}
+          videoDevices={videoDevices}
+          selectedDeviceId={selectedDeviceId}
+          onChangeTitle={setLiveTitle}
+          onChangeCategory={setLiveCategory}
+          onToggleMic={toggleMic}
+          onToggleCam={toggleCam}
+          onFlipCamera={flipCamera}
+          onSelectDevice={selectCameraDevice}
+          onStartBroadcast={startBroadcast}
+          onClose={closeGoLivePreview}
+        />
       )}
 
       {/* ── LOCKED LIVE MODAL (FOR USERS < 1,000 FOLLOWERS) ── */}

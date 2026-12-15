@@ -13,13 +13,45 @@ const streamState = new Map();
 const getOrCreateStreamState = (streamId) => {
     if (!streamState.has(streamId)) {
         streamState.set(streamId, {
+            hostUserId: null,
             likesCount: 0,
             pinnedComment: null,
+            allowComments: true,
             guestSockets: new Set(),
             moderatorUserIds: new Set()
         });
     }
     return streamState.get(streamId);
+};
+
+// Per-socket comment rate limiter (min 800ms between comments)
+const lastCommentAt = new Map();
+const MAX_COMMENT_LENGTH = 300;
+
+const isHostOrModerator = async (streamId, userId) => {
+    if (!streamId || !userId) return false;
+    const state = getOrCreateStreamState(streamId);
+    if (state.hostUserId && String(state.hostUserId) === String(userId)) return true;
+    if (state.moderatorUserIds.has(String(userId))) return true;
+    try {
+        const [rows] = await pool.query(
+            'SELECT streamer_id FROM live_streams WHERE stream_id = ? LIMIT 1',
+            [streamId]
+        );
+        if (rows.length > 0 && String(rows[0].streamer_id) === String(userId)) {
+            state.hostUserId = String(rows[0].streamer_id);
+            return true;
+        }
+        const [mods] = await pool.query(
+            'SELECT 1 FROM live_stream_moderators WHERE stream_id = ? AND user_id = ? LIMIT 1',
+            [streamId, userId]
+        );
+        if (mods.length > 0) {
+            state.moderatorUserIds.add(String(userId));
+            return true;
+        }
+    } catch (_) {}
+    return false;
 };
 
 const handleStreamEvents = (io, socket) => {
@@ -31,7 +63,8 @@ const handleStreamEvents = (io, socket) => {
         socket.join(`stream:${streamId}`);
         socket.join(`stream:${streamId}:broadcaster`);
         socketStream.set(socket.id, streamId);
-        getOrCreateStreamState(streamId);
+        const state = getOrCreateStreamState(streamId);
+        state.hostUserId = userId;
 
         logger.info(`[LiveStream] Broadcaster joined room stream:${streamId} (user: ${userId})`);
 
@@ -134,7 +167,23 @@ const handleStreamEvents = (io, socket) => {
     socket.on('stream:comment', async (data) => {
         try {
             const { streamId, content, user } = data || {};
-            if (!streamId || !content || !content.trim()) return;
+            if (!streamId || typeof content !== 'string' || !content.trim()) return;
+
+            const state = getOrCreateStreamState(streamId);
+            if (state.allowComments === false && String(state.hostUserId) !== userId) {
+                socket.emit('stream:error', { message: 'Comments are disabled by the host.' });
+                return;
+            }
+
+            const now = Date.now();
+            const prevAt = lastCommentAt.get(socket.id) || 0;
+            if (now - prevAt < 800) {
+                socket.emit('stream:error', { message: 'You are commenting too fast. Please wait a moment.' });
+                return;
+            }
+            lastCommentAt.set(socket.id, now);
+
+            const cleanContent = content.trim().slice(0, MAX_COMMENT_LENGTH);
 
             // Check if user is muted in this stream
             try {
@@ -150,7 +199,9 @@ const handleStreamEvents = (io, socket) => {
                 logger.warn(`Mute check failed: ${err.message}`);
             }
 
-            const commentId = 'cmt_' + Date.now() + '_' + crypto.randomBytes(4).toString('hex');
+            const commentId = 'cmt_' + now + '_' + crypto.randomBytes(4).toString('hex');
+            const isHost = Boolean(state.hostUserId && String(state.hostUserId) === userId);
+            const isModerator = state.moderatorUserIds.has(userId);
             const commentPayload = {
                 id: commentId,
                 streamId,
@@ -158,11 +209,11 @@ const handleStreamEvents = (io, socket) => {
                 username: user?.username || 'User',
                 name: user?.name || user?.username || 'User',
                 avatar_url: user?.avatar_url || null,
-                content: content.trim(),
-                isHost: user?.isHost || false,
-                isGuest: user?.isGuest || false,
-                isModerator: user?.isModerator || false,
-                timestamp: Date.now()
+                content: cleanContent,
+                isHost,
+                isGuest: Boolean(user?.isGuest && state.guestSockets.has(socket.id)),
+                isModerator,
+                timestamp: now
             };
 
             // Broadcast comment to everyone in stream
@@ -172,7 +223,7 @@ const handleStreamEvents = (io, socket) => {
             try {
                 await pool.query(
                     'INSERT INTO live_stream_comments (stream_id, user_id, content) VALUES (?, ?, ?)',
-                    [streamId, userId, content.trim()]
+                    [streamId, userId, cleanContent]
                 );
             } catch (dbErr) {
                 logger.warn(`Failed to persist live stream comment: ${dbErr.message}`);
@@ -182,23 +233,45 @@ const handleStreamEvents = (io, socket) => {
         }
     });
 
-    socket.on('stream:delete-comment', ({ streamId, commentId }) => {
+    socket.on('stream:delete-comment', async ({ streamId, commentId }) => {
         if (!streamId || !commentId) return;
+        if (!(await isHostOrModerator(streamId, userId))) {
+            socket.emit('stream:error', { message: 'Only the host or moderators can delete comments.' });
+            return;
+        }
+        const state = getOrCreateStreamState(streamId);
+        if (state.pinnedComment && state.pinnedComment.id === commentId) {
+            state.pinnedComment = null;
+            io.to(`stream:${streamId}`).emit('stream:comment-unpinned', {});
+        }
         io.to(`stream:${streamId}`).emit('stream:comment-deleted', { commentId });
     });
 
-    socket.on('stream:pin-comment', ({ streamId, comment }) => {
+    socket.on('stream:pin-comment', async ({ streamId, comment }) => {
         if (!streamId || !comment) return;
+        if (!(await isHostOrModerator(streamId, userId))) {
+            socket.emit('stream:error', { message: 'Only the host or moderators can pin comments.' });
+            return;
+        }
         const state = getOrCreateStreamState(streamId);
         state.pinnedComment = comment;
         io.to(`stream:${streamId}`).emit('stream:comment-pinned', { comment });
     });
 
-    socket.on('stream:unpin-comment', ({ streamId }) => {
+    socket.on('stream:unpin-comment', async ({ streamId }) => {
         if (!streamId) return;
+        if (!(await isHostOrModerator(streamId, userId))) return;
         const state = getOrCreateStreamState(streamId);
         state.pinnedComment = null;
         io.to(`stream:${streamId}`).emit('stream:comment-unpinned', {});
+    });
+
+    socket.on('stream:toggle-comments', async ({ streamId, allowComments }) => {
+        if (!streamId) return;
+        if (!(await isHostOrModerator(streamId, userId))) return;
+        const state = getOrCreateStreamState(streamId);
+        state.allowComments = Boolean(allowComments);
+        io.to(`stream:${streamId}`).emit('stream:comments-toggled', { allowComments: state.allowComments });
     });
 
     // ── LIKES & FLOATING HEARTS ────────────────────────────────────────────────
@@ -390,6 +463,7 @@ const handleStreamEvents = (io, socket) => {
 
     // Cleanup on disconnect
     socket.on('disconnect', async () => {
+        lastCommentAt.delete(socket.id);
         const streamId = socketStream.get(socket.id);
         if (streamId) {
             await handleViewerLeave(streamId, socket.id);

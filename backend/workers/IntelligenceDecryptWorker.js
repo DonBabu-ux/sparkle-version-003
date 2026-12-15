@@ -39,6 +39,11 @@ function start() {
             if (out.generated > 0) {
                 logger.info(`[SIC:InsightWorker] Generated ${out.generated} pending actionable insights.`);
             }
+            const notificationTelemetry = require('../services/sic/NotificationTelemetryService');
+            const purged = await notificationTelemetry.purgeExpiredTelemetry();
+            if (purged.deletedRawEvents > 0) {
+                logger.info(`[SIC:Retention] Purged ${purged.deletedRawEvents} expired raw notification telemetry events.`);
+            }
         } catch (err) {
             logger.warn('[SIC:InsightWorker] Sweep error:', err.message);
         }

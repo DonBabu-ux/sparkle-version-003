@@ -6,6 +6,7 @@ import {
   Sparkles, Users, Heart, Play, ShoppingBag, ShieldCheck,
 } from 'lucide-react';
 import Spinner from '../components/ui/Spinner';
+import { OtpInput } from '../components/ui/OtpInput';
 import api from '../api/api';
 import { useUniversities } from '../hooks/useUniversities';
 import { useUserStore } from '../store/userStore';
@@ -295,6 +296,24 @@ export default function Signup() {
     } finally {
       setVerifying(false);
     }
+  };
+
+  const handleSkipVerification = () => {
+    const signupToken = localStorage.getItem('sparkle_signup_token');
+    const signupRefresh = localStorage.getItem('sparkle_signup_refresh') || '';
+    const rawUser = localStorage.getItem('sparkle_signup_user');
+    if (signupToken && rawUser) {
+      try {
+        const parsedUser = JSON.parse(rawUser);
+        login(signupToken, signupRefresh, { ...parsedUser, email_verified: false });
+        localStorage.removeItem('sparkle_signup_token');
+        localStorage.removeItem('sparkle_signup_refresh');
+        localStorage.removeItem('sparkle_signup_user');
+      } catch {
+        // ignore parse errors
+      }
+    }
+    navigate('/onboarding', { replace: true });
   };
 
   const handleResendOtp = async () => {
@@ -907,24 +926,35 @@ export default function Signup() {
                   Code sent to <strong className="font-semibold text-[#ff1493]">{form.email}</strong>
                 </p>
 
-                <input
-                  type="text" name="otp" inputMode="numeric" autoComplete="one-time-code" value={otpCode} maxLength={6}
-                  onChange={(e) => setOtpCode(e.target.value.replace(/[^0-9]/g, ''))}
-                  className="h-14 w-44 rounded-2xl border border-[#e6d8e1] bg-[#f6eef3] text-center text-2xl font-bold tracking-[0.2em] text-[#ff1493] outline-none transition-colors focus:border-[#ff1493] dark:border-zinc-700 dark:bg-zinc-900"
-                  placeholder="000000"
+                <OtpInput
+                  value={otpCode}
+                  onChange={setOtpCode}
+                  onSubmit={handleVerifyOTP}
+                  disabled={verifying}
+                  autoFocus
                 />
 
                 <button onClick={handleVerifyOTP} disabled={verifying} className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#ff1493] text-sm font-bold text-white transition-colors hover:bg-[#ff2d87] disabled:opacity-60" type="button">
-                  {verifying ? <Spinner size="small" color="#fff" /> : 'Complete signup'}
+                  {verifying ? <Spinner size="small" color="#fff" /> : 'Verify email & continue'}
                 </button>
-                <button
-                  className="text-xs font-semibold text-slate-600 transition-colors hover:text-[#18181b] disabled:opacity-50 dark:text-zinc-300 dark:hover:text-zinc-100"
-                  type="button"
-                  onClick={handleResendOtp}
-                  disabled={resendingOtp || otpCooldown > 0}
-                >
-                  {resendingOtp ? 'Sending…' : otpCooldown > 0 ? `Resend code (${otpCooldown}s)` : 'Resend code'}
-                </button>
+                <div className="flex items-center justify-center gap-4">
+                  <button
+                    className="text-xs font-semibold text-slate-600 transition-colors hover:text-[#18181b] disabled:opacity-50 dark:text-zinc-300 dark:hover:text-zinc-100"
+                    type="button"
+                    onClick={handleResendOtp}
+                    disabled={resendingOtp || otpCooldown > 0}
+                  >
+                    {resendingOtp ? 'Sending…' : otpCooldown > 0 ? `Resend code (${otpCooldown}s)` : 'Resend code'}
+                  </button>
+                  <span className="text-slate-300 dark:text-zinc-600">•</span>
+                  <button
+                    className="text-xs font-bold text-[#ff1493] transition-colors hover:underline"
+                    type="button"
+                    onClick={handleSkipVerification}
+                  >
+                    Skip for now
+                  </button>
+                </div>
               </div>
             ) : null}
           </div>

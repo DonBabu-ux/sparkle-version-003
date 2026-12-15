@@ -5,6 +5,7 @@ import { EnvironmentService } from '../services/EnvironmentService';
 import { ServerFailoverManager } from '../services/ServerFailoverManager';
 import { refreshTokenOnce } from '../services/tokenRefresh';
 import { adoptServerToken } from '../utils/tokenHeaderSync';
+import { getOrCreateInstallationId, getDeviceDisplayName } from '../utils/deviceIdentity';
 import { pageLoad } from '../components/ui/PageLoadBar';
 
 const api = axios.create({
@@ -101,8 +102,9 @@ api.interceptors.request.use(
       }
     }
 
-    // Add Device ID for multi-device detection
-    config.headers['x-device-id'] = localStorage.getItem('sparkle_device_id') || 'unknown';
+    // Add Device ID & display name for multi-device session deduplication
+    config.headers['x-device-id'] = localStorage.getItem('sparkle_device_id') || getOrCreateInstallationId();
+    config.headers['x-device-name'] = getDeviceDisplayName();
 
     // If the body is FormData, remove any Content-Type override so the browser
     // can set the correct multipart/form-data boundary automatically.

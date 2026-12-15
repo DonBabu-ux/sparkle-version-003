@@ -85,7 +85,7 @@ const PUBLIC_BY_DESIGN2 = new Set([
     // their own handlers, not the session middleware.
     ...['signup', 'login', 'refresh', 'verify-2fa', 'resend-2fa', 'request-2fa-recovery',
         'check-username', 'check-email', 'verify-email', 'verify-sms', 'forgot-password',
-        'reset-password', 'resend-verification', 'reactivate', 'cancel-deletion',
+        'reset-password', 'reset-password-backup-code', 'resend-verification', 'reactivate', 'cancel-deletion',
         'otp/verify/sync', 'switch-account'].map((p) => `api/auth.routes.js::/${p}`),
     // Public campus content.
     'api/campus.routes.js::/polls', 'api/campus.routes.js::/polls/:id/results',

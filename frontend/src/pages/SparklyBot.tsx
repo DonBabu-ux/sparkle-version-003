@@ -630,7 +630,7 @@ export default function SparklyBot() {
         ${showSidebar ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
       `}>
         {/* Sidebar Header */}
-        <div className="p-4 border-b border-white/10 flex items-center justify-between">
+        <div className="px-4 pb-4 pt-[calc(1rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] border-b border-white/10 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <button 
               onClick={() => navigate(-1)} 
@@ -656,7 +656,7 @@ export default function SparklyBot() {
         <div className="p-3">
           <button
             onClick={handleStartNewChat}
-            className="w-full py-3 px-4 bg-purple-600 hover:bg-purple-500 text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 shadow-lg transition-all active:scale-95"
+            className="w-full py-3 px-4 bg-[#ff1493] hover:bg-[#ff2d87] text-white rounded-2xl font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-pink-500/20 transition-all active:scale-95"
           >
             <Plus size={16} />
             <span>New Chat</span>
@@ -695,12 +695,12 @@ export default function SparklyBot() {
                   }}
                   className={`group p-3 rounded-2xl cursor-pointer transition-all flex items-center justify-between gap-2 ${
                     isActive
-                      ? 'bg-purple-600/20 border border-purple-500/40 text-white'
+                      ? 'bg-[#ff1493]/15 border border-[#ff1493]/40 text-white'
                       : 'hover:bg-white/5 text-slate-300 hover:text-white'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                    <MessageSquare size={14} className={isActive ? 'text-purple-400' : 'text-slate-500'} />
+                    <MessageSquare size={14} className={isActive ? 'text-[#ff1493]' : 'text-slate-500'} />
                     <span className="text-xs font-bold truncate">{c.title || 'Marketplace Inquiry'}</span>
                   </div>
                   <button
@@ -740,10 +740,21 @@ export default function SparklyBot() {
         
         {/* Header Bar */}
         <header className="border-b border-white/10 bg-[#17171e] px-4 flex items-center justify-between shrink-0 z-10 pb-3 pt-[calc(0.75rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] min-h-[4rem]">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             <button
+              type="button"
+              onClick={() => navigate(-1)}
+              className="p-2 text-slate-300 hover:text-white rounded-xl hover:bg-white/10 transition-colors"
+              aria-label="Close Sparkly AI"
+              title="Back"
+            >
+              <ArrowLeft size={20} />
+            </button>
+            <button
+              type="button"
               onClick={() => setShowSidebar(true)}
               className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-white/10 md:hidden"
+              aria-label="Open chat history"
             >
               <PanelLeft size={20} />
             </button>
@@ -756,7 +767,7 @@ export default function SparklyBot() {
                     {currentPersonaObj.name}
                   </span>
                 </div>
-                <p className="text-[11px] text-purple-400 font-medium">Native Sparkle Assistant & Web Intelligence</p>
+                <p className="text-[11px] text-[#ff69b4] font-medium">Native Sparkle Assistant & Web Intelligence</p>
               </div>
             </div>
           </div>
@@ -978,9 +989,9 @@ export default function SparklyBot() {
         </div>
 
         {/* Fixed Composer Bottom Floating Bar */}
-        <div className="absolute bottom-0 inset-x-0 p-4 bg-gradient-to-t from-[#111116] via-[#111116]/95 to-transparent z-20">
+        <div className="absolute bottom-0 inset-x-0 px-4 pt-4 pb-[calc(1rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] bg-gradient-to-t from-[#111116] via-[#111116]/95 to-transparent z-20">
           <div className="max-w-3xl mx-auto relative">
-            <div className="bg-[#17171e] border border-white/15 focus-within:border-purple-500/60 rounded-3xl shadow-2xl p-2 transition-all flex items-end gap-2">
+            <div className="bg-[#17171e] border border-white/15 focus-within:border-[#ff1493]/60 rounded-3xl shadow-2xl p-2 transition-all flex items-end gap-2">
               <textarea
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
@@ -1025,7 +1036,7 @@ export default function SparklyBot() {
                     disabled={!inputText.trim()}
                     className={`p-2.5 rounded-2xl transition-all shadow-md ${
                       inputText.trim()
-                        ? 'bg-purple-600 hover:bg-purple-500 text-white active:scale-95'
+                        ? 'bg-[#ff1493] hover:bg-[#ff2d87] text-white active:scale-95'
                         : 'bg-white/10 text-slate-500 cursor-not-allowed'
                     }`}
                     title="Send message"

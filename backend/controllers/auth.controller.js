@@ -780,12 +780,24 @@ const getVerificationStatus = async (req, res) => {
             [userId]
         );
 
+        const expired = !user.email_verified && !pending
+            ? await queryOne('SELECT verification_id FROM email_verifications WHERE user_id = ? AND verified_at IS NULL AND expires_at <= NOW() LIMIT 1', [userId])
+            : null;
+        const verificationStatus = user.email_verified
+            ? 'VERIFIED'
+            : pending
+                ? 'VERIFICATION_PENDING'
+                : expired
+                    ? 'VERIFICATION_EXPIRED'
+                    : 'NOT_VERIFIED';
+
         res.json({
             status: 'success',
             data: {
                 email: user.email,
                 is_verified: Boolean(user.email_verified),
                 email_verified: Boolean(user.email_verified),
+                verification_status: verificationStatus,
                 email_verified_at: user.email_verified_at,
                 is_pending: !user.email_verified && Boolean(pending),
                 expires_at: pending?.expires_at || null,
@@ -871,8 +883,9 @@ const changePendingEmail = async (req, res) => {
 
 const forgotPassword = async (req, res) => {
     try {
-        const { email } = req.body;
-        if (!email) return res.status(400).json({ status: 'error', message: 'Email is required' });
+        const rawEmail = req.body?.email;
+        if (!rawEmail) return res.status(400).json({ status: 'error', message: 'Email is required' });
+        const email = String(rawEmail).trim().toLowerCase();
 
         const user = await queryOne(
             'SELECT user_id, name, account_status, email_verified FROM users WHERE email = ? LIMIT 1',
@@ -886,18 +899,8 @@ const forgotPassword = async (req, res) => {
         const userStatus = user.account_status ? String(user.account_status).trim().toLowerCase() : 'active';
         if (userStatus === 'terminated' || userStatus === 'deleted' || userStatus === 'pending_deletion') {
             // Security policy: Password reset cannot reactivate or reset terminated/deletion-pending accounts
-            logger.info(`Password reset blocked for ${email}: status is '${userStatus}'`);
+            logger.info(`Password reset blocked for user ${user.user_id}: status is '${userStatus}'`);
             return res.json({ status: 'success', message: "If an account exists for this email, we've sent password reset instructions." });
-        }
-
-        // Section 8 Security Enforcement:
-        // An unverified email cannot be used to independently authorize password resets
-        if (!user.email_verified) {
-            logger.info(`Password reset blocked for unverified email: ${email}`);
-            return res.json({
-                status: 'success',
-                message: "If a verified account exists for this email, we've sent password reset instructions."
-            });
         }
 
         // 1-minute countdown rate limit per reset request
@@ -927,18 +930,29 @@ const forgotPassword = async (req, res) => {
             [crypto.randomUUID(), user.user_id, email, tokenHash]
         );
 
-        logger.info(`Password reset requested for ${email} — code issued (not logged for security)`);
+        const appUrl = (process.env.APP_URL || 'https://sparklewebapp.vercel.app').replace(/[\r\n\s]+$/, '').trim();
+        logger.info(`Password reset requested for user ${user.user_id} — code issued (not logged for security)`);
 
-        await sendEmail({
+        const sendRes = await sendEmail({
             to: email,
             subject: 'Reset Your Password - SparkleApp',
             templateName: 'reset-password',
+            userId: user.user_id,
+            purpose: 'password_reset',
             templateData: {
                 name: user.name,
                 code: token,
-                resetUrl: `${process.env.APP_URL || 'https://sparklewebapp.vercel.app'}/reset-password#email=${encodeURIComponent(email)}&code=${token}`
+                resetUrl: `${appUrl}/reset-password#email=${encodeURIComponent(email)}&code=${token}`
             }
-        }).catch(e => logger.error('Reset email failed:', e));
+        });
+
+        if (sendRes?.allProvidersFailed || sendRes?.templateFailed) {
+            logger.error(`Password reset email failed for user ${user.user_id}: ${sendRes.failureCategory || sendRes.error}`);
+            return res.status(503).json({
+                status: 'error',
+                message: 'Email delivery is temporarily unavailable. Please try again shortly or use a backup recovery code.'
+            });
+        }
 
         res.json({ status: 'success', message: "If an account exists for this email, we've sent password reset instructions.", cooldown: 60 });
     } catch (error) {
@@ -1028,6 +1042,189 @@ const resetPassword = async (req, res) => {
     }
 };
 
+const backupCodeAttemptFallback = new Map();
+
+const resetPasswordWithBackupCode = async (req, res) => {
+    try {
+        const { identifier, backupCode, newPassword } = req.body || {};
+        if (!identifier || !backupCode || !newPassword) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'Account email or username, backup code, and new password are required.'
+            });
+        }
+
+        const { validatePassword } = require('../utils/validation/password');
+        const passwordCheck = validatePassword(String(newPassword));
+        if (!passwordCheck.valid) {
+            return res.status(400).json({
+                status: 'error',
+                message: passwordCheck.error?.message || 'Password does not meet security requirements.'
+            });
+        }
+
+        const cleanId = String(identifier).trim().toLowerCase();
+        const { normalizeUsername } = require('../utils/validation/username');
+        const normUsername = normalizeUsername(cleanId);
+
+        let redisConn = null;
+        const attemptKey = `pwbackup:attempts:${cleanId}`;
+        try {
+            const { connection } = require('../utils/queue');
+            redisConn = connection;
+            if (redisConn) {
+                const count = Number(await redisConn.get(attemptKey)) || 0;
+                if (count >= 5) {
+                    return res.status(429).json({
+                        status: 'error',
+                        message: 'Too many backup code attempts. Please try again in 15 minutes.'
+                    });
+                }
+            }
+        } catch {
+            // fallback below
+        }
+        const memEntry = backupCodeAttemptFallback.get(attemptKey);
+        if (memEntry && memEntry.expiresAt > Date.now() && memEntry.count >= 5) {
+            return res.status(429).json({
+                status: 'error',
+                message: 'Too many backup code attempts. Please try again in 15 minutes.'
+            });
+        }
+
+        const recordFailure = async () => {
+            try {
+                if (redisConn) {
+                    const n = await redisConn.incr(attemptKey);
+                    if (n === 1) await redisConn.expire(attemptKey, 900);
+                }
+            } catch {
+                // ignore
+            }
+            const cur = backupCodeAttemptFallback.get(attemptKey);
+            if (!cur || cur.expiresAt <= Date.now()) {
+                backupCodeAttemptFallback.set(attemptKey, { count: 1, expiresAt: Date.now() + 900_000 });
+            } else {
+                cur.count += 1;
+            }
+        };
+
+        const user = await queryOne(
+            `(SELECT user_id, name, email, account_status, two_factor_backup_codes FROM users WHERE email = ? LIMIT 1)
+             UNION ALL
+             (SELECT user_id, name, email, account_status, two_factor_backup_codes FROM users WHERE username_normalized = ? AND email != ? LIMIT 1)
+             LIMIT 1`,
+            [cleanId, normUsername, cleanId]
+        );
+
+        if (!user || !user.two_factor_backup_codes) {
+            await recordFailure();
+            return res.status(400).json({
+                status: 'error',
+                message: 'Invalid account identifier or backup code.'
+            });
+        }
+
+        const statusLower = user.account_status ? String(user.account_status).trim().toLowerCase() : 'active';
+        if (['terminated', 'deleted', 'pending_deletion'].includes(statusLower)) {
+            return res.status(403).json({
+                status: 'error',
+                message: 'Password reset is not permitted for this account.'
+            });
+        }
+
+        const rawStored = typeof user.two_factor_backup_codes === 'string'
+            ? user.two_factor_backup_codes
+            : JSON.stringify(user.two_factor_backup_codes);
+
+        let codes = [];
+        try {
+            codes = JSON.parse(rawStored);
+        } catch {
+            await recordFailure();
+            return res.status(400).json({ status: 'error', message: 'Invalid account identifier or backup code.' });
+        }
+
+        if (!Array.isArray(codes) || codes.length === 0) {
+            await recordFailure();
+            return res.status(400).json({ status: 'error', message: 'Invalid account identifier or backup code.' });
+        }
+
+        const normalizedInput = String(backupCode).trim().toUpperCase().replace(/[\s-]/g, '');
+        const formattedInput = normalizedInput.length === 10
+            ? `${normalizedInput.slice(0, 5)}-${normalizedInput.slice(5)}`
+            : normalizedInput;
+
+        let matchedIndex = -1;
+        for (let i = 0; i < codes.length; i++) {
+            const candidate = codes[i];
+            if (typeof candidate !== 'string') continue;
+            if (candidate.startsWith('$2a$') || candidate.startsWith('$2b$')) {
+                const ok = (await bcrypt.compare(normalizedInput, candidate)) ||
+                           (await bcrypt.compare(formattedInput, candidate));
+                if (ok) {
+                    matchedIndex = i;
+                    break;
+                }
+            } else if (candidate.replace(/[\s-]/g, '').toUpperCase() === normalizedInput) {
+                matchedIndex = i;
+                break;
+            }
+        }
+
+        if (matchedIndex === -1) {
+            await recordFailure();
+            return res.status(400).json({
+                status: 'error',
+                message: 'Invalid account identifier or backup code.'
+            });
+        }
+
+        const remainingCodes = [...codes];
+        remainingCodes.splice(matchedIndex, 1);
+        const nextCodesJson = JSON.stringify(remainingCodes);
+        const hashedPassword = await bcrypt.hash(String(newPassword), 12);
+
+        const updateRes = await query(
+            `UPDATE users
+             SET two_factor_backup_codes = ?, password_hash = ?, token_version = COALESCE(token_version, 0) + 1
+             WHERE user_id = ? AND two_factor_backup_codes = ?`,
+            [nextCodesJson, hashedPassword, user.user_id, rawStored]
+        );
+        const affected = updateRes?.affectedRows ?? updateRes?.[0]?.affectedRows ?? 0;
+        if (affected !== 1) {
+            return res.status(409).json({
+                status: 'error',
+                message: 'This backup code was already used or updated concurrently. Please try another code.'
+            });
+        }
+
+        await query('DELETE FROM password_resets WHERE user_id = ?', [user.user_id]);
+        await query(
+            'INSERT INTO notifications (notification_id, user_id, type, title, content, action_url, is_read) VALUES (?, ?, ?, ?, ?, ?, 0)',
+            [
+                crypto.randomUUID(),
+                user.user_id,
+                'security',
+                'Password reset via backup code',
+                `Your password was reset using a backup code (${remainingCodes.length} remaining).`,
+                '/settings/security'
+            ]
+        ).catch(() => {});
+
+        logger.info(`Password reset via backup code succeeded for user ${user.user_id} (${remainingCodes.length} codes remaining)`);
+
+        res.json({
+            status: 'success',
+            message: 'Password reset successfully using your backup code! You can now log in.',
+            backup_codes_remaining: remainingCodes.length
+        });
+    } catch (error) {
+        logger.error('Reset Password Backup Code Error:', error);
+        res.status(500).json({ status: 'error', message: 'Backup code recovery failed' });
+    }
+};
+
 const verifySMS = async (req, res) => {
     // Placeholder for now
     res.status(501).json({ status: 'error', message: 'SMS verification is currently a placeholder' });
@@ -1101,18 +1298,39 @@ const resendVerification = async (req, res) => {
             [crypto.randomUUID(), user.user_id, email, code, expiresAt, code, expiresAt]
         );
 
-        sendEmail({
+        const appUrl = (process.env.APP_URL || 'https://sparklewebapp.vercel.app').replace(/[\r\n\s]+$/, '').trim();
+        const sendRes = await sendEmail({
             to: email,
             subject: 'Verify Your Email - Sparkle ✨',
             templateName: 'verify-email',
+            userId: user.user_id,
+            purpose: 'email_verification',
             templateData: {
                 name: user.name,
                 code,
-                verifyUrl: `${process.env.APP_URL || 'https://sparklewebapp.vercel.app'}/verify-email#email=${encodeURIComponent(email)}&code=${code}`
+                verifyUrl: `${appUrl}/verify-email#email=${encodeURIComponent(email)}&code=${code}`
             }
-        }).catch(e => logger.error('Resend verification dispatch failed:', e));
+        });
 
-        res.json({ status: 'success', message: 'Verification email resent!', cooldown: 60 });
+        if (sendRes?.allProvidersFailed || sendRes?.templateFailed) {
+            logger.error(`Resend verification failed for user ${user.user_id}: ${sendRes.failureCategory || sendRes.error}`);
+            return res.status(502).json({
+                status: 'error',
+                message: 'Unable to send verification email right now. Please try again shortly.'
+            });
+        }
+
+        res.json({
+            status: 'success',
+            message: 'Verification email sent! Check your inbox or spam folder.',
+            verification_status: 'VERIFICATION_PENDING',
+            delivery: {
+                accepted: Boolean(sendRes?.accepted),
+                provider: sendRes?.provider || null,
+                requestId: sendRes?.requestId || null
+            },
+            cooldown: 60
+        });
     } catch (error) {
         logger.error('Resend Verification Error:', error);
         res.status(500).json({ status: 'error', message: 'Resend failed' });
@@ -1523,6 +1741,7 @@ module.exports = {
     verifyEmail, 
     forgotPassword, 
     resetPassword, 
+    resetPasswordWithBackupCode,
     verifySMS, 
     resendVerification, 
     validateToken, 

@@ -298,6 +298,10 @@ class AdminAnalyticsIngestionService {
             updates.push('consent_usage_awareness = ?');
             params.push(patch.usageAwarenessOptIn ? 1 : 0);
         }
+        if (patch.deviceContextEnabled !== undefined) {
+            updates.push('consent_device_context = ?');
+            params.push(patch.deviceContextEnabled ? 1 : 0);
+        }
         if (patch.retentionDays !== undefined) {
             const clamped = Math.max(7, Math.min(365, Number(patch.retentionDays) || 90));
             updates.push('retention_days = ?');
@@ -322,11 +326,17 @@ class AdminAnalyticsIngestionService {
         if (uii) {
             await pool.query('DELETE FROM analytics_encrypted_batches WHERE user_intelligence_id = ?', [uii]);
             await pool.query('DELETE FROM analytics_user_profiles_summary WHERE user_intelligence_id = ?', [uii]);
+            await pool.query('DELETE FROM sic_notification_interaction_events WHERE pseudonymous_user_id = ?', [uii]).catch(() => {});
             await pool.query('UPDATE device_intelligence_registrations SET revoked_at = NOW() WHERE user_id = ?', [userId]);
             await pool.query(
-                'UPDATE user_intelligence_identities SET consent_analytics = 0, consent_personalization = 0, consent_cross_device_sync = 0, consent_usage_awareness = 0, deleted_at = NOW() WHERE user_id = ?',
+                'UPDATE user_intelligence_identities SET consent_analytics = 0, consent_personalization = 0, consent_cross_device_sync = 0, consent_usage_awareness = 0, consent_device_context = 0, deleted_at = NOW() WHERE user_id = ?',
                 [userId]
-            );
+            ).catch(async () => {
+                await pool.query(
+                    'UPDATE user_intelligence_identities SET consent_analytics = 0, consent_personalization = 0, consent_cross_device_sync = 0, consent_usage_awareness = 0, deleted_at = NOW() WHERE user_id = ?',
+                    [userId]
+                );
+            });
             await pool.query(
                 `INSERT INTO analytics_decryption_audit_log (audit_id, actor_id, actor_role, operation, target_id, purpose, status, reason)
                  VALUES (?, ?, 'user_self_or_lifecycle', 'consent_erasure', ?, 'User requested intelligence erasure', 'allowed', 'All queued batches & profile summary purged')`,

@@ -534,9 +534,9 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       />
 
       {/* Main Container / Mobile Fullscreen Sheet */}
-      <div className="relative w-full h-full md:h-auto md:max-h-[92vh] md:max-w-2xl bg-white dark:bg-neutral-950 md:rounded-3xl border border-neutral-200/80 dark:border-neutral-800 shadow-2xl flex flex-col overflow-hidden">
+      <div className="relative w-full h-full md:h-auto md:max-h-[92vh] md:max-w-2xl bg-white dark:bg-neutral-950 md:rounded-3xl border border-neutral-200/80 dark:border-neutral-800 shadow-2xl flex flex-col overflow-hidden pb-[var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px))] md:pb-0">
         {/* Header Bar */}
-        <header className="shrink-0 px-4 md:px-6 py-3.5 border-b border-neutral-200/80 dark:border-neutral-800 flex items-center justify-between bg-white/90 dark:bg-neutral-950/90 backdrop-blur-md z-10">
+        <header className="shrink-0 px-4 md:px-6 pt-[calc(0.875rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] md:pt-3.5 pb-3.5 border-b border-neutral-200/80 dark:border-neutral-800 flex items-center justify-between bg-white/90 dark:bg-neutral-950/90 backdrop-blur-md z-10">
           <button
             type="button"
             onClick={handleAttemptClose}

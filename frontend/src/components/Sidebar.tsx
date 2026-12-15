@@ -126,7 +126,7 @@ export default function Sidebar() {
       </div>
 
       {/* Main Nav Items */}
-      <nav className="flex flex-col flex-1 px-3 gap-1">
+      <nav className="flex flex-col flex-1 min-h-0 overflow-y-auto px-3 gap-1">
         {NAV_ITEMS.map((item) => (
           <div key={item.name} className="flex flex-col">
             <Link 

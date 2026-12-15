@@ -1,7 +1,9 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useLocation, Link, useNavigate } from 'react-router-dom';
-import { MailCheck, XCircle, ArrowRight, RefreshCw, Mail } from 'lucide-react';
+import { MailCheck, XCircle, ArrowRight, ArrowLeft, RefreshCw, Mail } from 'lucide-react';
 import Spinner from '../components/ui/Spinner';
+import { OtpInput } from '../components/ui/OtpInput';
+import { useUserStore } from '../store/userStore';
 import api from '../api/api';
 import { parseResetLinkParams } from '../utils/resetLink';
 import { showError, showSuccess } from '../utils/toast';
@@ -41,10 +43,12 @@ function getStoredEmail(): string | null {
 export default function VerifyEmail() {
     const location = useLocation();
     const navigate = useNavigate();
+    const { user, setUser } = useUserStore();
     const { email: urlEmail, code: urlCode } = parseResetLinkParams(location.hash, location.search);
 
-    const isLoggedIn = Boolean(getStoredToken());
-    const storedEmail = getStoredEmail();
+    const isLoggedIn = Boolean(getStoredToken() || user);
+    const storedEmail = user?.email || getStoredEmail();
+    const isSettingsRoute = location.pathname.startsWith('/settings');
 
     // If logged in and no URL code → OTP input mode
     const otpMode = isLoggedIn && !urlCode;
@@ -54,8 +58,7 @@ export default function VerifyEmail() {
     const [reward, setReward] = useState<{ awarded: boolean; points?: number } | null>(null);
 
     // OTP mode state
-    const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
-    const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
+    const [otpCode, setOtpCode] = useState('');
     const [resendCooldown, setResendCooldown] = useState(0);
     const [resendLoading, setResendLoading] = useState(false);
     const [showChangeEmail, setShowChangeEmail] = useState(false);
@@ -80,6 +83,9 @@ export default function VerifyEmail() {
         try {
             const res = await api.post('/auth/verify-email', { email: urlEmail, code: urlCode });
             setStatus('done');
+            if (user) {
+                setUser({ ...user, email_verified: true });
+            }
             const r = res.data?.reward;
             if (r?.awarded) setReward(r);
             showSuccess('Email verified — you can log in now.');
@@ -93,40 +99,15 @@ export default function VerifyEmail() {
         }
     };
 
-    // ── OTP mode: digit input ────────────────────────────────────────────────
-    const handleOtpChange = (index: number, value: string) => {
-        const digit = value.replace(/\D/g, '').slice(-1);
-        const newDigits = [...otpDigits];
-        newDigits[index] = digit;
-        setOtpDigits(newDigits);
-        if (digit && index < 5) {
-            otpRefs.current[index + 1]?.focus();
-        }
-    };
-
-    const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-        if (e.key === 'Backspace' && !otpDigits[index] && index > 0) {
-            otpRefs.current[index - 1]?.focus();
-        }
-        if (e.key === 'Enter') handleOtpVerify();
-    };
-
-    const handleOtpPaste = (e: React.ClipboardEvent) => {
-        const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
-        if (pasted.length === 6) {
-            setOtpDigits(pasted.split(''));
-            otpRefs.current[5]?.focus();
-        }
-    };
-
-    const otpCode = otpDigits.join('');
-
     const handleOtpVerify = async () => {
         if (otpCode.length !== 6 || status === 'checking') return;
         setStatus('checking');
         try {
             const res = await api.post('/auth/verify-email', { email: currentEmail, code: otpCode });
             setStatus('done');
+            if (user) {
+                setUser({ ...user, email: currentEmail || user.email, email_verified: true });
+            }
             const r = res.data?.reward;
             if (r?.awarded) setReward(r);
             showSuccess('Email verified!');
@@ -147,6 +128,8 @@ export default function VerifyEmail() {
             showSuccess('Verification code resent!');
             setResendCooldown(60);
         } catch (err: any) {
+            const retryAfter = err?.response?.data?.retryAfter;
+            if (retryAfter) setResendCooldown(retryAfter);
             showError(err?.response?.data?.message || 'Failed to resend code.');
         } finally {
             setResendLoading(false);
@@ -169,7 +152,7 @@ export default function VerifyEmail() {
             setChangeEmailStatus('done');
             setChangeEmailMsg(`Code sent to ${newEmail}. Enter it below.`);
             setShowChangeEmail(false);
-            setOtpDigits(['', '', '', '', '', '']);
+            setOtpCode('');
             setResendCooldown(60);
         } catch (err: any) {
             setChangeEmailStatus('error');
@@ -200,17 +183,27 @@ export default function VerifyEmail() {
                 ) : 'Your email is verified. You can continue to your account.'}
             </p>
             <button
-                onClick={() => navigate('/dashboard')}
+                onClick={() => (isSettingsRoute ? navigate(-1) : navigate('/dashboard'))}
                 className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-primary text-white font-bold text-sm hover:opacity-90 transition-opacity"
             >
-                Continue to Sparkle <ArrowRight size={16} />
+                {isSettingsRoute ? 'Done — Return' : 'Continue to Sparkle'} <ArrowRight size={16} />
             </button>
         </>
     );
 
     return (
-        <div className="min-h-dvh bg-[#f8e7ed] dark:bg-zinc-800 flex items-center justify-center px-4">
-            <div className="w-full max-w-md bg-white/80 dark:bg-zinc-800/80 backdrop-blur-3xl rounded-[36px] shadow-2xl border border-black/5 dark:border-white/10 p-8 text-center">
+        <div className="min-h-dvh bg-[#f8e7ed] dark:bg-zinc-900 flex items-center justify-center px-4 pt-[calc(1rem+var(--safe-area-inset-top))] pb-[calc(5rem+var(--safe-area-inset-bottom))]">
+            <div className="w-full max-w-md bg-white/85 dark:bg-zinc-800/90 backdrop-blur-3xl rounded-[36px] shadow-2xl border border-black/5 dark:border-white/10 p-8 text-center relative">
+                {isSettingsRoute && (
+                    <button
+                        type="button"
+                        onClick={() => navigate(-1)}
+                        className="absolute top-6 left-6 w-9 h-9 rounded-full bg-black/5 dark:bg-white/10 flex items-center justify-center text-[#18181b] dark:text-white hover:opacity-80"
+                        aria-label="Go back"
+                    >
+                        <ArrowLeft size={18} />
+                    </button>
+                )}
                 <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-6">
                     <MailCheck className="text-primary" size={30} strokeWidth={2.5} />
                 </div>
@@ -229,20 +222,14 @@ export default function VerifyEmail() {
                             </p>
 
                             {/* OTP digit inputs */}
-                            <div className="flex justify-center gap-2 mb-5" onPaste={handleOtpPaste}>
-                                {otpDigits.map((digit, i) => (
-                                    <input
-                                        key={i}
-                                        ref={el => { otpRefs.current[i] = el; }}
-                                        type="text"
-                                        inputMode="numeric"
-                                        maxLength={1}
-                                        value={digit}
-                                        onChange={e => handleOtpChange(i, e.target.value)}
-                                        onKeyDown={e => handleOtpKeyDown(i, e)}
-                                        className="w-11 h-14 text-center text-xl font-bold border-2 border-black/10 dark:border-white/20 rounded-xl bg-white dark:bg-zinc-700 text-[#18181b] dark:text-white focus:border-primary outline-none transition-colors"
-                                    />
-                                ))}
+                            <div className="mb-5">
+                                <OtpInput
+                                    value={otpCode}
+                                    onChange={setOtpCode}
+                                    onSubmit={handleOtpVerify}
+                                    disabled={status === 'checking'}
+                                    autoFocus
+                                />
                             </div>
 
                             {status === 'error' && message && (

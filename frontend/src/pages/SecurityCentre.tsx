@@ -517,6 +517,18 @@ const AppPinManageModal: React.FC<AppPinManageModalProps> = ({ onUpdate, onOpenT
                 </button>
                 <button
                   type="button"
+                  onClick={() => {
+                    onClose();
+                    appLockService.lockNow();
+                    window.dispatchEvent(new CustomEvent('sparkle:open_applock_reset'));
+                  }}
+                  className="w-full h-10 rounded-xl bg-pink-500/10 hover:bg-pink-500/20 text-[#ff1493] text-xs font-semibold transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Forgot PIN? Reset App Lock
+                </button>
+                <button
+                  type="button"
                   onClick={() => { setAction('disable'); setError(null); }}
                   className="w-full h-10 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 text-xs font-semibold transition-colors flex items-center justify-center gap-1.5"
                 >
@@ -1617,9 +1629,9 @@ export default function SecurityCentre() {
   const is2FAActive = status?.two_fa_active ?? false;
 
   return (
-    <div className="min-h-dvh bg-slate-50 dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 pb-24 transition-colors">
+    <div className="min-h-dvh bg-slate-50 dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 pb-[calc(6rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] transition-colors">
 
-      <main className="max-w-2xl mx-auto px-4 pt-4 sm:pt-6">
+      <main className="max-w-2xl mx-auto px-4 pt-[calc(1rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] sm:pt-[calc(1.5rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))]">
         {/* Navigation Header */}
         <div className="flex items-center gap-3 mb-6">
           <button

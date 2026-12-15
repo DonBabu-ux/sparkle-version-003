@@ -1,7 +1,8 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Eye, EyeOff, CheckCircle2, Shield, Check, X, ChevronLeft } from 'lucide-react';
 import Spinner from '../components/ui/Spinner';
+import { OtpInput } from '../components/ui/OtpInput';
 import api from '../api/api';
 import { parseResetLinkParams } from '../utils/resetLink';
 
@@ -11,15 +12,7 @@ export default function ResetPassword() {
 
   const { email: emailParam, code: tokenParam } = parseResetLinkParams(location.hash, location.search);
 
-  // OTP inputs state: 6 separate fields
-  const [otpValues, setOtpValues] = useState<string[]>(() => {
-    if (tokenParam && tokenParam.length === 6) {
-      return tokenParam.split('');
-    }
-    return Array(6).fill('');
-  });
-
-  const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const [otpCode, setOtpCode] = useState<string>(() => (tokenParam && tokenParam.length === 6 ? tokenParam : ''));
 
   const [newProtocolCode, setNewProtocolCode] = useState('');
   const [repeatCode, setRepeatCode] = useState('');
@@ -76,45 +69,6 @@ export default function ResetPassword() {
 
   const strengthInfo = getStrengthInfo(strengthScore);
 
-  // OTP handlers
-  const handleOtpChange = (index: number, val: string) => {
-    const digit = val.replace(/\D/g, '').slice(-1);
-    const nextOtp = [...otpValues];
-    nextOtp[index] = digit;
-    setOtpValues(nextOtp);
-
-    if (digit && index < 5) {
-      otpRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Backspace') {
-      if (!otpValues[index] && index > 0) {
-        const nextOtp = [...otpValues];
-        nextOtp[index - 1] = '';
-        setOtpValues(nextOtp);
-        otpRefs.current[index - 1]?.focus();
-        e.preventDefault();
-      } else if (otpValues[index]) {
-        const nextOtp = [...otpValues];
-        nextOtp[index] = '';
-        setOtpValues(nextOtp);
-        e.preventDefault();
-      }
-    }
-  };
-
-  const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    e.preventDefault();
-    const pasteData = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
-    if (pasteData.length === 6) {
-      const nextOtp = pasteData.split('');
-      setOtpValues(nextOtp);
-      otpRefs.current[5]?.focus();
-    }
-  };
-
   const handleResend = async () => {
     if (timer > 0 || resending) return;
     setResending(true);
@@ -137,7 +91,6 @@ export default function ResetPassword() {
     setError('');
     setResendSuccess(false);
 
-    const otpCode = otpValues.join('');
     if (otpCode.length < 6) return setError('Please enter the 6-digit verification code.');
     if (newProtocolCode.length < 8) return setError('Password must be at least 8 characters.');
     if (newProtocolCode !== repeatCode) return setError('Passwords do not match.');
@@ -228,21 +181,13 @@ export default function ResetPassword() {
               We've sent a verification code to <span className="font-semibold text-[#18181b] dark:text-zinc-100">{maskEmail(emailParam)}</span>. Enter the code below to continue.
             </p>
 
-            <div className="mt-4 flex justify-between gap-2">
-              {otpValues.map((val, i) => (
-                <input
-                  key={i}
-                  ref={(el) => { otpRefs.current[i] = el; }}
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={1}
-                  value={val}
-                  onChange={(e) => handleOtpChange(i, e.target.value)}
-                  onKeyDown={(e) => handleOtpKeyDown(i, e)}
-                  onPaste={handleOtpPaste}
-                  className="h-14 w-12 rounded-2xl border border-[#e6d8e1] bg-[#fdf8fa] text-center text-xl font-bold text-[#18181b] outline-none transition-colors focus:border-[#ff1493] dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
-                />
-              ))}
+            <div className="mt-4">
+              <OtpInput
+                value={otpCode}
+                onChange={setOtpCode}
+                disabled={loading}
+                autoFocus
+              />
             </div>
 
             <div className="mt-4 flex items-center justify-between gap-3 border-t border-[#ede3e9] pt-3 text-xs text-slate-600 dark:border-zinc-900 dark:text-zinc-300">

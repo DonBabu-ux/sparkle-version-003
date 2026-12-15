@@ -1,5 +1,10 @@
 import { Capacitor } from '@capacitor/core';
-import { SparkleIntelligenceNative, type NativeDeviceContextPayload } from './SparkleIntelligenceBridge';
+import {
+  SparkleIntelligenceNative,
+  type NativeDeviceContextPayload,
+  type NotificationVolumeCategory,
+  type AudioRouteCategory,
+} from './SparkleIntelligenceBridge';
 import { useNetworkStore } from '../../store/networkStore';
 import type {
   DeviceContextSnapshot,
@@ -230,6 +235,53 @@ class DeviceContextManager {
       suspendNonEssentialAnalytics: s.batterySaver && s.isLowBattery,
       throttleBackgroundSync: conservePower || isCellular || isOffline,
       preferredMediaQuality: conserveData || s.perfClass === 'low' ? 'low' : isWifi && !conservePower ? 'high' : 'standard',
+    };
+  }
+
+  /**
+   * Snapshot-only coarse device context at notification interaction time.
+   * Unavailable or restricted signals safely resolve to 'UNKNOWN'.
+   */
+  public async getNotificationContextSnapshot(): Promise<{
+    notificationVolumeCategory: NotificationVolumeCategory;
+    audioRouteCategory: AudioRouteCategory;
+    networkCategory: 'WIFI' | 'MOBILE_DATA' | 'OFFLINE' | 'LOW_CONNECTIVITY' | 'UNKNOWN';
+    androidVersion: string | null;
+    contextConfidence: 'high' | 'partial' | 'low';
+  }> {
+    const snap = this.getSnapshot();
+    let networkCategory: 'WIFI' | 'MOBILE_DATA' | 'OFFLINE' | 'LOW_CONNECTIVITY' | 'UNKNOWN' = 'UNKNOWN';
+    if (snap.networkQuality === 'offline' || snap.networkTransport === 'offline') {
+      networkCategory = 'OFFLINE';
+    } else if (snap.networkQuality === 'poor') {
+      networkCategory = 'LOW_CONNECTIVITY';
+    } else if (snap.networkTransport === 'wifi') {
+      networkCategory = 'WIFI';
+    } else if (snap.networkTransport === 'cellular') {
+      networkCategory = 'MOBILE_DATA';
+    }
+
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const nativeCtx = await SparkleIntelligenceNative.getNotificationContextSnapshot();
+        return {
+          notificationVolumeCategory: nativeCtx.notificationVolumeCategory || 'UNKNOWN',
+          audioRouteCategory: nativeCtx.audioRouteCategory || 'UNKNOWN',
+          networkCategory,
+          androidVersion: nativeCtx.androidVersion || null,
+          contextConfidence: nativeCtx.contextConfidence || 'low',
+        };
+      } catch {
+        // Fallback to UNKNOWN if native call is unavailable
+      }
+    }
+
+    return {
+      notificationVolumeCategory: 'UNKNOWN',
+      audioRouteCategory: 'UNKNOWN',
+      networkCategory,
+      androidVersion: null,
+      contextConfidence: networkCategory === 'UNKNOWN' ? 'low' : 'partial',
     };
   }
 

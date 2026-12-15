@@ -400,11 +400,20 @@ const unreadAlerts = marketAlerts.filter((x) => !x.is_read).length;
 
 
           {alertsOpen && (
-            <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-sm p-4" onClick={() => setAlertsOpen(false)}>
-              <div className="w-full max-w-md max-h-[70vh] overflow-y-auto bg-white dark:bg-zinc-900 rounded-3xl p-6" onClick={(e) => e.stopPropagation()}>
-                <div className="flex items-center gap-2 mb-1">
-                  <Bell className="text-primary" size={20} />
-                  <h3 className="text-lg font-black">Alerts</h3>
+            <div className="fixed inset-0 z-(--z-modal) flex items-end justify-center bg-black/50 backdrop-blur-sm p-4 pb-[calc(1rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))]" onClick={() => setAlertsOpen(false)}>
+              <div className="w-full max-w-md max-h-[75vh] overflow-y-auto bg-white dark:bg-zinc-900 rounded-3xl p-6" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-2">
+                    <Bell size={18} className="text-[#ff1493]" />
+                    <h3 className="font-bold text-base">Marketplace Notifications</h3>
+                  </div>
+                  <Link
+                    to="/notifications"
+                    onClick={() => setAlertsOpen(false)}
+                    className="text-xs font-bold text-[#ff1493] hover:underline"
+                  >
+                    All Notifications
+                  </Link>
                 </div>
                 <p className="text-sm text-marketplace-muted mb-4">Price drops on listings you saved.</p>
                 {marketAlerts.length === 0 ? (

@@ -12,19 +12,73 @@ const STALE_SESSION_THRESHOLD_SEC = 110;
 class SessionService {
     /**
      * Register or update an active user session (Web, Android, Desktop, etc.)
+     * Deduplicates by (user_id, device_id) so socket reconnects and FCM token
+     * refreshes never create duplicate session rows for the same installation.
      */
-    static async registerSession({ userId, sessionId = null, socketId = null, platform = 'web', pushToken = null }) {
-        const id = sessionId || crypto.randomUUID();
+    static async registerSession({
+        userId,
+        sessionId = null,
+        deviceId = null,
+        deviceName = null,
+        socketId = null,
+        platform = 'web',
+        pushToken = null,
+        ipAddress = null
+    }) {
+        const cleanDeviceId =
+            deviceId && deviceId !== 'unknown' && deviceId !== 'signup-device'
+                ? String(deviceId).slice(0, 255)
+                : null;
+
+        let resolvedSessionId = sessionId;
+
+        if (cleanDeviceId) {
+            const [existing] = await db.query(
+                `SELECT session_id FROM user_sessions
+                 WHERE user_id = ? AND device_id = ?
+                 ORDER BY last_active_at DESC LIMIT 1`,
+                [userId, cleanDeviceId]
+            );
+            if (existing && existing.length > 0) {
+                resolvedSessionId = existing[0].session_id;
+                await db.query(
+                    `UPDATE user_sessions
+                     SET socket_id = COALESCE(?, socket_id),
+                         platform = COALESCE(?, platform),
+                         device_name = COALESCE(?, device_name),
+                         push_token = COALESCE(?, push_token),
+                         ip_address = COALESCE(?, ip_address),
+                         last_active = NOW(),
+                         last_active_at = NOW(),
+                         is_online = 1
+                     WHERE session_id = ? AND user_id = ?`,
+                    [socketId, platform, deviceName, pushToken, ipAddress, resolvedSessionId, userId]
+                );
+                // Clean up any older duplicate rows for the same device installation
+                await db.query(
+                    `DELETE FROM user_sessions
+                     WHERE user_id = ? AND device_id = ? AND session_id != ?`,
+                    [userId, cleanDeviceId, resolvedSessionId]
+                ).catch(() => {});
+                return resolvedSessionId;
+            }
+        }
+
+        const id = resolvedSessionId || crypto.randomUUID();
         await db.query(`
-            INSERT INTO user_sessions (session_id, user_id, socket_id, platform, push_token, last_active_at, is_online)
-            VALUES (?, ?, ?, ?, ?, NOW(), 1)
+            INSERT INTO user_sessions (session_id, user_id, device_id, device_name, ip_address, socket_id, platform, push_token, last_active, last_active_at, is_online)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW(), 1)
             ON DUPLICATE KEY UPDATE 
+                device_id = COALESCE(VALUES(device_id), device_id),
+                device_name = COALESCE(VALUES(device_name), device_name),
+                ip_address = COALESCE(VALUES(ip_address), ip_address),
                 socket_id = VALUES(socket_id),
                 platform = VALUES(platform),
                 push_token = COALESCE(VALUES(push_token), push_token),
+                last_active = NOW(),
                 last_active_at = NOW(),
                 is_online = 1
-        `, [id, userId, socketId, platform, pushToken]);
+        `, [id, userId, cleanDeviceId, deviceName, ipAddress, socketId, platform, pushToken]);
         return id;
     }
 

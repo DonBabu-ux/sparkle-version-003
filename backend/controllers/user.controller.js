@@ -739,11 +739,54 @@ const setHideFromUsers = async (req, res) => {
 const getActiveSessions = async (req, res) => {
     try {
         const userId = req.user.userId || req.user.user_id;
-        const [sessions] = await User.pool.query(
-            'SELECT session_id, device_name, ip_address, last_active, created_at FROM user_sessions WHERE user_id = ? ORDER BY last_active DESC LIMIT 30',
+        const currentDeviceId = req.headers['x-device-id'] ? String(req.headers['x-device-id']) : null;
+        const currentSessionId = req.headers['x-session-id'] ? String(req.headers['x-session-id']) : null;
+
+        const [rawSessions] = await User.pool.query(
+            `SELECT session_id, device_id, device_name, platform, ip_address, is_online,
+                    COALESCE(last_active_at, last_active, created_at) AS last_active,
+                    created_at
+             FROM user_sessions
+             WHERE user_id = ?
+             ORDER BY COALESCE(last_active_at, last_active, created_at) DESC
+             LIMIT 60`,
             [userId]
         );
-        res.json(sessions);
+
+        // Deduplicate by installation device_id (falling back to session_id)
+        const dedupedMap = new Map();
+        for (const s of rawSessions) {
+            const key = s.device_id && s.device_id !== 'unknown' && s.device_id !== 'signup-device'
+                ? `dev:${s.device_id}`
+                : `sess:${s.session_id}`;
+            if (!dedupedMap.has(key)) {
+                const isCurrent = Boolean(
+                    (currentDeviceId && currentDeviceId !== 'unknown' && s.device_id === currentDeviceId) ||
+                    (currentSessionId && s.session_id === currentSessionId)
+                );
+                dedupedMap.set(key, {
+                    ...s,
+                    is_current: isCurrent,
+                });
+            }
+        }
+        const sessions = Array.from(dedupedMap.values());
+
+        let history = [];
+        try {
+            const [events] = await User.pool.query(
+                `SELECT event_id, event_type, ip_address, created_at
+                 FROM security_events
+                 WHERE user_id = ? AND event_type IN ('login_success', 'session_revoked', 'logout_all_devices', 'recovery_code_consumed')
+                 ORDER BY created_at DESC LIMIT 15`,
+                [userId]
+            );
+            history = events || [];
+        } catch {
+            // security_events optional
+        }
+
+        res.json({ sessions, history });
     } catch (error) {
         const errorMsg = error?.message || String(error).slice(0, 200);
         logger.error('Get active sessions error: ' + errorMsg);
@@ -755,10 +798,36 @@ const revokeSession = async (req, res) => {
     try {
         const userId = req.user.userId || req.user.user_id;
         const { sessionId } = req.params;
+
+        const [rows] = await User.pool.query(
+            'SELECT session_id, device_id, socket_id FROM user_sessions WHERE session_id = ? AND user_id = ? LIMIT 1',
+            [sessionId, userId]
+        );
+        if (!rows || rows.length === 0) {
+            return res.status(404).json({ error: 'Session not found' });
+        }
+        const target = rows[0];
+
         await User.pool.query(
             'DELETE FROM user_sessions WHERE session_id = ? AND user_id = ?',
             [sessionId, userId]
         );
+
+        // Revoke refresh tokens associated with this installation device_id so it cannot silently reconnect
+        if (target.device_id && target.device_id !== 'unknown') {
+            await User.pool.query(
+                'DELETE FROM refresh_tokens WHERE user_id = ? AND device_id = ?',
+                [userId, target.device_id]
+            ).catch(() => {});
+        }
+
+        // Disconnect any live socket for that session
+        const io = req.app?.get('io');
+        if (io) {
+            io.to(`session:${sessionId}`).emit('force_logout', { reason: 'session_revoked' });
+            io.in(`session:${sessionId}`).disconnectSockets(true);
+        }
+
         res.json({ success: true, message: 'Session revoked' });
     } catch (error) {
         const errorMsg = error?.message || String(error).slice(0, 200);
@@ -770,7 +839,21 @@ const revokeSession = async (req, res) => {
 const logoutAllDevices = async (req, res) => {
     try {
         const userId = req.user.userId || req.user.user_id;
-        
+        const preserveCurrent = Boolean(req.body?.preserveCurrent);
+        const currentDeviceId = req.headers['x-device-id'] ? String(req.headers['x-device-id']) : null;
+
+        if (preserveCurrent && currentDeviceId && currentDeviceId !== 'unknown') {
+            await User.pool.query(
+                'DELETE FROM user_sessions WHERE user_id = ? AND (device_id IS NULL OR device_id != ?)',
+                [userId, currentDeviceId]
+            );
+            await User.pool.query(
+                'DELETE FROM refresh_tokens WHERE user_id = ? AND (device_id IS NULL OR device_id != ?)',
+                [userId, currentDeviceId]
+            );
+            return res.json({ success: true, preservedCurrent: true, message: 'Logged out from all other devices' });
+        }
+
         // 1. Invalidate current JWTs by incrementing version
         await User.pool.query('UPDATE users SET token_version = token_version + 1 WHERE user_id = ?', [userId]);
         
@@ -778,8 +861,6 @@ const logoutAllDevices = async (req, res) => {
         await User.pool.query('DELETE FROM user_sessions WHERE user_id = ?', [userId]);
 
         // 3. Kill refresh tokens so old devices cannot mint new access tokens.
-        //    (token_version only guards access tokens; without this a stolen
-        //     refresh token survives logout-all.)
         await User.pool.query('DELETE FROM refresh_tokens WHERE user_id = ?', [userId]);
         
         res.clearCookie('sparkleToken');

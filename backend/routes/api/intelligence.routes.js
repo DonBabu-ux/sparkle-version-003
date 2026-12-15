@@ -55,6 +55,19 @@ router.post('/ingest', ingestRateLimiter, async (req, res) => {
     }
 });
 
+// Privacy-aware SIC Notification Interaction Telemetry
+router.post('/notification-events', ingestRateLimiter, async (req, res) => {
+    try {
+        const userId = req.user.userId || req.user.user_id;
+        const telemetryService = require('../../services/sic/NotificationTelemetryService');
+        const events = Array.isArray(req.body?.events) ? req.body.events : [];
+        const result = await telemetryService.ingestBatch(userId, events);
+        res.status(202).json(result);
+    } catch (err) {
+        res.status(500).json({ error: 'Failed to ingest notification telemetry' });
+    }
+});
+
 // User Privacy & Consent Controls
 router.get('/privacy', async (req, res) => {
     try {

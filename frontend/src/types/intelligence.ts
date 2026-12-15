@@ -234,6 +234,7 @@ export interface IntelligencePrivacySettings {
   personalizationEnabled: boolean;
   crossDeviceSyncEnabled: boolean;
   usageAwarenessOptIn: boolean;
+  deviceContextEnabled?: boolean;
   allowMobileDataSync: boolean;
   retentionDays: number;
 }

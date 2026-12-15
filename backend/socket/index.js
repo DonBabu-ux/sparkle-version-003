@@ -224,18 +224,27 @@ const initializeSocket = (server) => {
 
         // --- CHAT EVENTS ---
 
-        // ── Register Session in DB ──
-        const sessionId = socket.handshake.auth.sessionId || socket.handshake.auth.session_id || crypto.randomUUID();
-        socket.sessionId = sessionId;
+        // ── Register Session in DB (deduplicated by installation deviceId) ──
+        const authSessionId = socket.handshake.auth.sessionId || socket.handshake.auth.session_id || null;
+        const authDeviceId = socket.handshake.auth.deviceId || socket.handshake.headers['x-device-id'] || null;
+        const authDeviceName = socket.handshake.auth.deviceName || socket.handshake.headers['x-device-name'] || null;
+        const forwardedFor = socket.handshake.headers['x-forwarded-for'];
+        const socketIp = (typeof forwardedFor === 'string' ? forwardedFor.split(',')[0].trim() : null) || socket.handshake.address || null;
         try {
-            await SessionService.registerSession({
+            const resolvedSessionId = await SessionService.registerSession({
                 userId: socket.userId,
-                sessionId,
+                sessionId: authSessionId,
+                deviceId: authDeviceId,
+                deviceName: authDeviceName,
                 socketId: socket.id,
                 platform: socket.handshake.auth.platform || 'web',
-                pushToken: socket.handshake.auth.pushToken || null
+                pushToken: socket.handshake.auth.pushToken || null,
+                ipAddress: socketIp
             });
+            socket.sessionId = resolvedSessionId;
+            socket.join(`session:${resolvedSessionId}`);
         } catch (sErr) {
+            socket.sessionId = authSessionId || crypto.randomUUID();
             logger.error(`⚠️ Session registration error for ${socket.userId}:`, sErr.message);
         }
 

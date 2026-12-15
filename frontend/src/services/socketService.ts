@@ -7,6 +7,7 @@ import { refreshTokenOnce, ensureFreshAccessToken } from './tokenRefresh';
 import { decodeTokenPayload } from '../utils/tokenUtils';
 import { EnvironmentService } from './EnvironmentService';
 import { ServerFailoverManager } from './ServerFailoverManager';
+import { getOrCreateInstallationId, getDeviceDisplayName } from '../utils/deviceIdentity';
 import { logger } from '../utils/logger';
 
 let _socket: Socket | null = null;
@@ -65,7 +66,14 @@ export const createSocket = (userId: string, _token: string, namespace = ''): So
         try {
           fcmToken = localStorage.getItem('sparkle_fcm_token');
         } catch { /* storage unavailable */ }
-        cb({ token: currentToken, userId: currentUserId, pushToken: fcmToken, platform: Capacitor.getPlatform() });
+        cb({
+          token: currentToken,
+          userId: currentUserId,
+          pushToken: fcmToken,
+          platform: Capacitor.getPlatform(),
+          deviceId: getOrCreateInstallationId(),
+          deviceName: getDeviceDisplayName(),
+        });
       },
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,

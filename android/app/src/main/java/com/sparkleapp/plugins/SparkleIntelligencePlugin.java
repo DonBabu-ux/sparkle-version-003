@@ -3,12 +3,15 @@ package com.sparkleapp.plugins;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AppOpsManager;
+import android.app.NotificationManager;
 import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -241,6 +244,105 @@ public class SparkleIntelligencePlugin extends Plugin {
     @PluginMethod
     public void getDeviceContext(PluginCall call) {
         call.resolve(buildDeviceContextPayload());
+    }
+
+    /**
+     * Snapshot-only notification-time device context (never continuously polled).
+     * Returns coarse volume and audio route categories without collecting
+     * Bluetooth MACs, device names, serials, mic audio, or media volume.
+     */
+    @PluginMethod
+    public void getNotificationContextSnapshot(PluginCall call) {
+        Context ctx = getContext();
+        JSObject out = new JSObject();
+        out.put("timestamp", System.currentTimeMillis());
+        out.put("androidVersion", Build.VERSION.RELEASE != null ? Build.VERSION.RELEASE : "unknown");
+
+        String volumeCategory = "UNKNOWN";
+        String audioRouteCategory = "UNKNOWN";
+
+        try {
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+
+            if (am != null) {
+                int ringerMode = am.getRingerMode();
+                boolean dndMuted = false;
+                if (nm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    int filter = nm.getCurrentInterruptionFilter();
+                    if (filter == NotificationManager.INTERRUPTION_FILTER_NONE) {
+                        dndMuted = true;
+                    }
+                }
+
+                if (dndMuted || ringerMode == AudioManager.RINGER_MODE_SILENT || ringerMode == AudioManager.RINGER_MODE_VIBRATE) {
+                    volumeCategory = "MUTED";
+                } else {
+                    int vol = am.getStreamVolume(AudioManager.STREAM_NOTIFICATION);
+                    int maxVol = am.getStreamMaxVolume(AudioManager.STREAM_NOTIFICATION);
+                    if (maxVol > 0) {
+                        if (vol <= 0) {
+                            volumeCategory = "MUTED";
+                        } else {
+                            float ratio = (float) vol / (float) maxVol;
+                            if (ratio <= 0.33f) volumeCategory = "LOW";
+                            else if (ratio <= 0.66f) volumeCategory = "MEDIUM";
+                            else volumeCategory = "HIGH";
+                        }
+                    }
+                }
+
+                // Audio output route category via AudioManager.getDevices(GET_DEVICES_OUTPUTS)
+                // Does not require BLUETOOTH_CONNECT and does not inspect device names/MACs.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    AudioDeviceInfo[] outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+                    boolean hasBluetooth = false;
+                    boolean hasWired = false;
+                    boolean hasSpeaker = false;
+                    boolean hasOther = false;
+                    if (outputs != null) {
+                        for (AudioDeviceInfo dev : outputs) {
+                            int type = dev.getType();
+                            if (type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                                    || type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                                    || type == 26 /* TYPE_BLE_HEADSET */
+                                    || type == 27 /* TYPE_BLE_SPEAKER */
+                                    || type == AudioDeviceInfo.TYPE_HEARING_AID) {
+                                hasBluetooth = true;
+                            } else if (type == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                                    || type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                                    || type == AudioDeviceInfo.TYPE_USB_HEADSET
+                                    || type == AudioDeviceInfo.TYPE_USB_DEVICE) {
+                                hasWired = true;
+                            } else if (type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                                    || type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) {
+                                hasSpeaker = true;
+                            } else {
+                                hasOther = true;
+                            }
+                        }
+                    }
+                    if (hasBluetooth) audioRouteCategory = "BLUETOOTH_AUDIO";
+                    else if (hasWired) audioRouteCategory = "WIRED_HEADPHONES";
+                    else if (hasSpeaker) audioRouteCategory = "BUILT_IN_SPEAKER";
+                    else if (hasOther) audioRouteCategory = "OTHER_AUDIO_ROUTE";
+                }
+            }
+        } catch (Exception ignored) {
+            // Unavailable or restricted signals safely remain UNKNOWN
+        }
+
+        String confidence = "low";
+        if (!"UNKNOWN".equals(volumeCategory) && !"UNKNOWN".equals(audioRouteCategory)) {
+            confidence = "high";
+        } else if (!"UNKNOWN".equals(volumeCategory) || !"UNKNOWN".equals(audioRouteCategory)) {
+            confidence = "partial";
+        }
+
+        out.put("notificationVolumeCategory", volumeCategory);
+        out.put("audioRouteCategory", audioRouteCategory);
+        out.put("contextConfidence", confidence);
+        call.resolve(out);
     }
 
     // ── Layer-1 Encrypted Private Storage ────────────────────────────────────

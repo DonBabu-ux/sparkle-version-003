@@ -46,6 +46,7 @@ router.post('/verify-email', optionalAuthMiddleware, authRateLimiter, authContro
 router.post('/verify-sms', authRateLimiter, authController.verifySMS);
 router.post('/forgot-password', authRateLimiter, authController.forgotPassword);
 router.post('/reset-password', authRateLimiter, authController.resetPassword);
+router.post('/reset-password-backup-code', authRateLimiter, authController.resetPasswordWithBackupCode);
 router.post('/resend-verification', optionalAuthMiddleware, authRateLimiter, authController.resendVerification);
 router.post('/change-pending-email', authMiddleware, authRateLimiter, authController.changePendingEmail);
 router.post('/reactivate', authRateLimiter, authController.reactivateAccount);

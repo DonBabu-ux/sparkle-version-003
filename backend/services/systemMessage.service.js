@@ -151,6 +151,58 @@ class SystemMessageService {
                     actions[0]?.route || null,
                 ]
             );
+
+            const actionUrl = actions[0]?.route || (category === 'security' ? '/settings/security' : '/notifications');
+
+            // Best-effort Socket.IO delivery for in-app notification center
+            try {
+                const { emitNotification } = require('../socket');
+                if (typeof emitNotification === 'function') {
+                    emitNotification(userId, {
+                        notification_id: notifId,
+                        id: notifId,
+                        type: type || category || 'system',
+                        category,
+                        priority,
+                        title,
+                        content: body,
+                        action_url: actionUrl,
+                        is_official: isOfficial ? 1 : 0,
+                        is_read: false,
+                        created_at: new Date().toISOString(),
+                    });
+                }
+            } catch (_) { /* socket may not be initialized in worker/test context */ }
+
+            // Best-effort FCM delivery so security/system/announcement notifications reach Android
+            try {
+                const pool = require('../config/database');
+                const { CRITICAL_SECURITY_TYPES, fetchUserNotificationPrefs, isPushEnabled } = require('../utils/notificationPreferences');
+                const isCritical = priority === 'critical' || category === 'security' || CRITICAL_SECURITY_TYPES.has(String(type || '').toLowerCase());
+                const prefs = isCritical ? null : await fetchUserNotificationPrefs(pool, userId);
+
+                if (isCritical || isPushEnabled(prefs)) {
+                    const [fcmRows] = await safeQuery('SELECT token FROM fcm_tokens WHERE user_id = ?', [userId]);
+                    if (fcmRows && fcmRows.length > 0) {
+                        const { sendFcmNotification } = require('../utils/fcm');
+                        const fcmType = category === 'security' ? 'security' : (type || category || 'system');
+                        await sendFcmNotification(
+                            fcmRows.map(r => r.token),
+                            title || 'Sparkle',
+                            body || '',
+                            {
+                                type: fcmType,
+                                category: category || 'system',
+                                url: actionUrl,
+                                eventId: notifId,
+                            }
+                        );
+                    }
+                }
+            } catch (fcmErr) {
+                logger.warn('[SystemMessage] FCM delivery skipped/failed:', fcmErr.message);
+            }
+
             return notifId;
         } catch (error) {
             logger.error('[SystemMessage] _saveNotification error:', error.message);

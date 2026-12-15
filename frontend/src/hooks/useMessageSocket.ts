@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { useSocket } from './useSocket';
 import { useChatStore } from '../store/chatStore';
 import { useUserStore } from '../store/userStore';
@@ -8,6 +9,8 @@ import api from '../api/api';
 import PersistentOfflineQueue from '../services/PersistentOfflineQueue';
 import { reconcilePrivacySettings } from '../services/privacyReconcile';
 import { transmitMessage } from '../services/chatSendTransport';
+import { showForegroundMessageNotification } from '../services/PushService';
+import { isActivelyViewingChat } from '../utils/activeChatContext';
 import { logger } from '../utils/logger';
 
 let isSyncInProgress = false;
@@ -159,19 +162,18 @@ export const useMessageSocket = () => {
 
     const handleNewMessage = (msg: any) => {
       const chatStore = getChatStore();
-      const chatId = msg.conversation_id || msg.chat_id || chatStore.activeConversationId;
+      const chatId = msg.conversation_id || msg.chat_id || null;
       const myId = useUserStore.getState().user?.user_id || useUserStore.getState().user?.id;
+      const activelyViewing = Boolean(chatId && isActivelyViewingChat(chatId));
 
       if (chatId) {
         chatStore.addMessage(chatId, msg);
       }
 
       // Live unread badge: standby counters rise only from real incoming
-      // messages, and never for the chat the user is currently reading.
-      if (msg.sender_id && msg.sender_id !== myId && chatId) {
-        if (chatStore.activeConversationId !== chatId) {
-          chatStore.incrementUnreadCount(chatId);
-        }
+      // messages, and never for the chat the user is actively reading.
+      if (msg.sender_id && msg.sender_id !== myId && chatId && !activelyViewing) {
+        chatStore.incrementUnreadCount(chatId);
       }
 
       // If message is from someone else, immediately send Enterprise Session Delivery ACK
@@ -185,20 +187,31 @@ export const useMessageSocket = () => {
         }
       }
 
-      // ── Sparkle Audio: play receive / outchat sound ──
-      if (msg.sender_id !== myId) {
-        const conv = chatStore.conversations.find((c) => c.chat_id === chatId);
-        if (!conv?.is_muted) {
-          const activeChatId = chatStore.activeConversationId;
-          const customSound = useThemeStore.getState().getNotificationSound(chatId);
-          if (customSound && customSound !== 'default' && customSound !== 'system') {
-            AudioSessionManager.playSound(customSound as any);
-          } else {
-            if (activeChatId && chatId === activeChatId) {
-              AudioSessionManager.playSound('receive');
+      // ── Sparkle Audio & Foreground Android Notification ──
+      // Never play a sound or notify for the user's own outgoing message.
+      if (msg.sender_id && msg.sender_id !== myId) {
+        const conv = chatId ? chatStore.conversations.find((c) => c.chat_id === chatId) : undefined;
+        const userPrefs = useUserStore.getState().user;
+        const messagesNotifEnabled = userPrefs?.notifications_messages !== 0;
+
+        if (!conv?.is_muted && messagesNotifEnabled) {
+          if (activelyViewing) {
+            // Batch 2A: User is actively inside this exact chat.
+            // Play dedicated in-chat sound only; do NOT create an Android notification.
+            const customSound = chatId ? useThemeStore.getState().getNotificationSound(chatId) : 'default';
+            if (customSound && customSound !== 'default' && customSound !== 'system') {
+              AudioSessionManager.playSound(customSound as any);
             } else {
-              AudioSessionManager.playSound('outchat');
+              AudioSessionManager.playSound('receive');
             }
+          } else if (Capacitor.isNativePlatform() && chatId) {
+            // Batch 2B & 2C: User is on Messages list or any other Sparkle screen on Android.
+            // Create a normal Android notification (which plays the `messages_v2` channel's
+            // normal notification sound natively) and do NOT double-play JS `outchat`.
+            void showForegroundMessageNotification(msg, chatId);
+          } else {
+            // Web / non-native fallback: play normal out-of-chat sound in JS.
+            AudioSessionManager.playSound('outchat');
           }
         }
       }

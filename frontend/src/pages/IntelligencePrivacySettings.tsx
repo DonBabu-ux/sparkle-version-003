@@ -228,6 +228,15 @@ export default function IntelligencePrivacySettingsPage() {
         <SettingCardGroup title="Optional Cross-App Usage Awareness (Strict Opt-In)">
           <SettingRow
             icon={Smartphone}
+            title="Notification & Device-Context Analytics (Opt-In)"
+            description="Records coarse notification volume tier (Muted/Low/Med/High), audio output category (Bluetooth/Wired/Speaker), and network type only when a notification is posted or tapped. Never reads message contents, Bluetooth MACs, Wi-Fi SSIDs, GPS, or microphone audio. Declining never restricts messaging or account access."
+            rightElement="toggle"
+            toggleValue={Boolean(settings.deviceContextEnabled)}
+            disabled={!settings.analyticsEnabled}
+            onToggleChange={(val) => void updateSetting({ deviceContextEnabled: val })}
+          />
+          <SettingRow
+            icon={Smartphone}
             title="Enable Usage Awareness"
             description="Reads only aggregate screen duration outside Sparkle via Android Usage Access. Kept strictly on this device; never accesses other apps' messages, contents, or app lists."
             rightElement="toggle"

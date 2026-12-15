@@ -27,7 +27,8 @@ import { SoundProvider, handleNotificationSound } from './context/SoundProvider'
 import { CallOverlay } from './components/CallOverlay';
 import { AppLockOverlay } from './components/security/AppLockOverlay';
 import { UploadManager } from './services/UploadManager';
-import { initPushNotifications, startPushAuthSync } from './services/PushService';
+import { initPushNotifications, startPushAuthSync, showForegroundHeadsUp } from './services/PushService';
+import { registerActiveChatLifecycleGuard } from './utils/activeChatContext';
 import { ensureWebPushSubscription, startWebPushAuthSync } from './services/WebPushService';
 import { smartReminderService } from './services/smartReminders/SmartReminderService';
 import {
@@ -475,9 +476,11 @@ function App() {
   useEffect(() => {
     const unsubscribe = startPushAuthSync();
     const unsubscribeWeb = startWebPushAuthSync();
+    const unsubscribeChatGuard = registerActiveChatLifecycleGuard();
     return () => {
       unsubscribe();
       unsubscribeWeb();
+      unsubscribeChatGuard();
     };
   }, []);
 
@@ -521,11 +524,18 @@ function App() {
     };
   }, [socket, setStories]);
 
-  // ── Socket: Route incoming notifications to the audio engine ──
+  // ── Socket: Route incoming notifications to the audio engine / native shade ──
   useEffect(() => {
     if (!socket) return;
     const onNotification = (data: any) => {
       handleNotificationSound(data);
+      if (Capacitor.isNativePlatform() && data) {
+        void showForegroundHeadsUp(
+          data.title || 'Sparkle',
+          data.content || data.body || '',
+          { ...data, eventId: data.notification_id || data.id || data.eventId }
+        );
+      }
     };
     socket.on('new-notification', onNotification);
     return () => {
@@ -723,6 +733,14 @@ function App() {
                     <Route path="/legal" element={<LegalViewer />} />
                     <Route path="/legal/:documentId" element={<LegalViewer />} />
                     <Route path="/ai" element={<SparkleAIScreen />} />
+                    <Route path="/sparkly-bot" element={isAuthenticated ? <SparklyBot /> : <Navigate to="/login" />} />
+                    <Route path="/sparkly-bot/*" element={isAuthenticated ? <SparklyBot /> : <Navigate to="/login" />} />
+                    <Route path="/sparkly" element={isAuthenticated ? <SparklyBot /> : <Navigate to="/login" />} />
+                    <Route path="/sparkly/*" element={isAuthenticated ? <SparklyBot /> : <Navigate to="/login" />} />
+                    <Route path="/sparklybot" element={isAuthenticated ? <SparklyBot /> : <Navigate to="/login" />} />
+                    <Route path="/marketplace/sparkly" element={isAuthenticated ? <SparklyBot /> : <Navigate to="/login" />} />
+                    <Route path="/ai/sparkly" element={isAuthenticated ? <SparklyBot /> : <Navigate to="/login" />} />
+                    <Route path="/ai/sparkly-bot" element={isAuthenticated ? <SparklyBot /> : <Navigate to="/login" />} />
                     {/* <Route path="/ai/study" element={<StudyAssistantScreen />} /> */}
                     {/* <Route path="/ai/caption" element={<CaptionGeneratorScreen />} /> */}
                     {/* <Route path="/ai/bio" element={<BioGeneratorScreen />} /> */}
@@ -742,6 +760,7 @@ function App() {
                     <Route path="/settings/permissions" element={isAuthenticated ? <PermissionsPage /> : <Navigate to="/login" />} />
                     <Route path="/settings/data-centre" element={isAuthenticated ? <DataCentre /> : <Navigate to="/login" />} />
                     <Route path="/settings/security" element={isAuthenticated ? <SecurityCentre /> : <Navigate to="/login" />} />
+                    <Route path="/settings/account/verify-email" element={isAuthenticated ? <VerifyEmail /> : <Navigate to="/login" />} />
                     <Route path="/settings/change-password" element={isAuthenticated ? <ChangePassword /> : <Navigate to="/login" />} />
                     <Route path="/settings/advanced" element={isAuthenticated ? <AdvancedSettings /> : <Navigate to="/login" />} />
                     <Route path="/settings/advanced/:section" element={isAuthenticated ? <AdvancedSettingsDetail /> : <Navigate to="/login" />} />
@@ -778,14 +797,6 @@ function App() {
                     <Route path="/marketplace/seller/:id" element={isAuthenticated ? <SellerProfile /> : <Navigate to="/login" />} />
                     <Route path="/marketplace/messages/:conversationId" element={isAuthenticated ? <MarketplaceChat /> : <Navigate to="/login" />} />
                     <Route path="/marketplace/settings" element={isAuthenticated ? <MarketplaceSettings /> : <Navigate to="/login" />} />
-                    <Route path="/sparkly-bot" element={isAuthenticated ? <SparklyBot /> : <Navigate to="/login" />} />
-                    <Route path="/sparkly-bot/*" element={isAuthenticated ? <SparklyBot /> : <Navigate to="/login" />} />
-                    <Route path="/sparkly" element={isAuthenticated ? <SparklyBot /> : <Navigate to="/login" />} />
-                    <Route path="/sparkly/*" element={isAuthenticated ? <SparklyBot /> : <Navigate to="/login" />} />
-                    <Route path="/sparklybot" element={isAuthenticated ? <SparklyBot /> : <Navigate to="/login" />} />
-                    <Route path="/marketplace/sparkly" element={isAuthenticated ? <SparklyBot /> : <Navigate to="/login" />} />
-                    <Route path="/ai/sparkly" element={isAuthenticated ? <SparklyBot /> : <Navigate to="/login" />} />
-                    <Route path="/ai/sparkly-bot" element={isAuthenticated ? <SparklyBot /> : <Navigate to="/login" />} />
                     <Route path="/wishlist" element={isAuthenticated ? <Wishlist /> : <Navigate to="/login" />} />
                     <Route path="/skill-market" element={isAuthenticated ? <SkillMarket /> : <Navigate to="/login" />} />
                     <Route path="/skill-market/hub" element={isAuthenticated ? <SkillHub /> : <Navigate to="/login" />} />

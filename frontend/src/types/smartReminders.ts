@@ -38,12 +38,34 @@ export interface SeasonalCelebrationSettings {
   region: string;
 }
 
+export type PresenceState =
+  | 'ACTIVE'
+  | 'RECENTLY_ACTIVE'
+  | 'IDLE'
+  | 'RETURNING'
+  | 'QUIET'
+  | 'COOLDOWN'
+  | 'DISABLED';
+
+export type PresenceContentCategory =
+  | 'social_awareness'
+  | 'unfinished_activities'
+  | 'discovery'
+  | 'personalised_presence'
+  | 'milestones'
+  | 'seasonal_cultural';
+
 export interface SmartReminderSettings {
   enabled: boolean;
-  frequency: ReminderFrequency; // low = 1/day, balanced = 2/day, active = 3/day
+  frequency: ReminderFrequency; // low = conservative, balanced = adaptive 1-2/2h, active = higher daily cap
   quietHours: QuietHoursConfig;
   categories: Record<ReminderCategory, boolean>;
   seasonal?: SeasonalCelebrationSettings;
+  presenceEnabled?: boolean;
+  dailyMaxLimit?: number;
+  richMediaEnabled?: boolean;
+  lockScreenPreviews?: boolean;
+  mobileDataMediaEnabled?: boolean;
 }
 
 export interface ReminderTemplate {

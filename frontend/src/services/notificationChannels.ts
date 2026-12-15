@@ -3,12 +3,13 @@ import { PushNotifications } from '@capacitor/push-notifications';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Preferences } from '@capacitor/preferences';
 import { logger } from '../utils/logger';
+import { sparkleNotificationSoundManager } from './SparkleNotificationSoundManager';
 
 export interface SparkleChannel {
   id: string;
   name: string;
   importance: 1 | 2 | 3 | 4 | 5;
-  sound: string;
+  sound?: string;
 }
 
 // 8 distinct Android notification channels with per-category sounds
@@ -32,6 +33,11 @@ export const SPARKLE_CHANNELS: SparkleChannel[] = [
   { id: 'sparkle_ai', name: 'Sparkle AI Assistant', importance: 4, sound: 'comment' },
   { id: 'system', name: 'System updates', importance: 3, sound: 'notification' },
   { id: 'reminders', name: 'Smart Reminders', importance: 3, sound: 'notification' },
+  { id: 'reminders_default', name: 'Smart Reminders (Device Sound)', importance: 3 },
+  { id: 'reminders_silent', name: 'Smart Reminders (Silent)', importance: 2 },
+  { id: 'engagement', name: 'Sparkle Presence & Highlights', importance: 3, sound: 'notification' },
+  { id: 'engagement_default', name: 'Sparkle Presence (Device Sound)', importance: 3 },
+  { id: 'engagement_silent', name: 'Sparkle Presence (Silent)', importance: 2 },
 ];
 
 /**
@@ -41,7 +47,7 @@ export const SPARKLE_CHANNELS: SparkleChannel[] = [
  * changes above would reach only fresh installs and every existing device
  * would keep the old sounds forever.
  */
-const CHANNEL_SCHEMA_VERSION = 5;
+const CHANNEL_SCHEMA_VERSION = 6;
 const CHANNEL_VERSION_KEY = 'sparkle_channel_schema_version';
 
 // Maps backend notification `type` (createNotification / worker / FCM data
@@ -87,7 +93,8 @@ const CHANNEL_BY_TYPE: Record<string, string> = {
   reminder: 'reminders',
   smart_reminder: 'reminders',
   smart_reminders: 'reminders',
-  engagement: 'reminders',
+  engagement: 'engagement',
+  presence: 'engagement',
 };
 
 export function channelForType(type?: string): string {
@@ -95,15 +102,26 @@ export function channelForType(type?: string): string {
   return CHANNEL_BY_TYPE[type] || 'system';
 }
 
-const channelPayload = (c: SparkleChannel) => ({
-  id: c.id,
-  name: c.name,
-  description: `Sparkle ${c.name} channel`,
-  importance: c.importance,
-  sound: c.sound,
-  visibility: 1 as const,
-  vibration: true,
-});
+const channelPayload = async (c: SparkleChannel) => {
+  let resolvedSound: string | undefined;
+  if (c.sound) {
+    const check = await sparkleNotificationSoundManager.validateCustomSound(c.sound);
+    if (check.valid) {
+      resolvedSound = c.sound;
+    } else {
+      logger.warn(`[Channels] Sound "${c.sound}" unavailable for ${c.id} (${check.reason}); using device default.`);
+    }
+  }
+  return {
+    id: c.id,
+    name: c.name,
+    description: `Sparkle ${c.name} channel`,
+    importance: c.importance,
+    ...(resolvedSound ? { sound: resolvedSound } : {}),
+    visibility: 1 as const,
+    vibration: c.importance > 2,
+  };
+};
 
 /**
  * Create the Sparkle notification channels on both the local- and push-
@@ -133,7 +151,7 @@ export async function setupNativeNotificationChannels(): Promise<void> {
     }
 
     for (const c of SPARKLE_CHANNELS) {
-      const ch = channelPayload(c);
+      const ch = await channelPayload(c);
       await LocalNotifications.createChannel(ch).catch((err) => {
         logger.warn(`[Channels] local createChannel(${c.id}) failed:`, err);
       });

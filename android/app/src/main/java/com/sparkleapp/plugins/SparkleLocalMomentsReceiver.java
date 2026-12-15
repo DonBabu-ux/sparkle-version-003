@@ -13,6 +13,8 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 
@@ -121,7 +123,10 @@ public class SparkleLocalMomentsReceiver extends BroadcastReceiver {
             }
 
             String targetChannelId = pkg.optString("channelId", CHANNEL_ID);
-            ensureChannel(context, targetChannelId);
+            String soundName = pkg.optString("soundName", "notification");
+            boolean useDefaultSound = pkg.optBoolean("useDefaultSound", false);
+            boolean soundMuted = pkg.optBoolean("soundMuted", false);
+            ensureChannel(context, targetChannelId, soundName, useDefaultSound, soundMuted);
 
             NotificationManagerCompat nmCompat = NotificationManagerCompat.from(context);
             if (!nmCompat.areNotificationsEnabled()) {
@@ -155,6 +160,14 @@ public class SparkleLocalMomentsReceiver extends BroadcastReceiver {
                     .setDeleteIntent(deletePi)
                     .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                     .setCategory(NotificationCompat.CATEGORY_SOCIAL);
+
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                if (soundMuted) {
+                    builder.setSound(null);
+                } else {
+                    builder.setSound(resolveNotificationSoundUri(context, soundName, useDefaultSound));
+                }
+            }
 
             // Privacy-preserving public lock-screen version when requested
             if (lockScreenPrivate) {
@@ -238,17 +251,46 @@ public class SparkleLocalMomentsReceiver extends BroadcastReceiver {
         );
     }
 
-    private void ensureChannel(Context context, String channelId) {
+    private Uri resolveNotificationSoundUri(Context context, String soundName, boolean forceDefault) {
+        if (!forceDefault && soundName != null && soundName.matches("^[a-z0-9_]+$")) {
+            int resId = context.getResources().getIdentifier(soundName, "raw", context.getPackageName());
+            if (resId != 0) {
+                return Uri.parse("android.resource://" + context.getPackageName() + "/raw/" + soundName);
+            }
+        }
+        return RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+    }
+
+    private void ensureChannel(Context context, String channelId, String soundName, boolean useDefaultSound, boolean soundMuted) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null || nm.getNotificationChannel(channelId) != null) return;
+        String channelName = "Sparkle Moments & Check-Ins";
+        if ("engagement".equals(channelId) || "engagement_default".equals(channelId)) {
+            channelName = "Sparkle Presence & Highlights";
+        } else if ("reminders_silent".equals(channelId)) {
+            channelName = "Smart Reminders (Silent)";
+        }
+        int importance = soundMuted ? NotificationManager.IMPORTANCE_LOW : NotificationManager.IMPORTANCE_DEFAULT;
         NotificationChannel ch = new NotificationChannel(
                 channelId,
-                "Sparkle Moments & Check-Ins",
-                NotificationManager.IMPORTANCE_DEFAULT
+                channelName,
+                importance
         );
         ch.setDescription("Thoughtful offline-ready local Sparkle notifications");
         ch.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        if (soundMuted) {
+            ch.setSound(null, null);
+        } else {
+            Uri soundUri = resolveNotificationSoundUri(context, soundName, useDefaultSound);
+            if (soundUri != null) {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build();
+                ch.setSound(soundUri, attrs);
+            }
+        }
         nm.createNotificationChannel(ch);
     }
 

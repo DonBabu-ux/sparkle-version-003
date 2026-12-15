@@ -7,6 +7,9 @@ import android.app.NotificationManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.media.AudioManager;
+import android.media.RingtoneManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import android.util.Base64;
@@ -111,6 +114,9 @@ public class SparkleLocalMomentsPlugin extends Plugin {
             pkg.put("deepLink", call.getString("deepLink", "/dashboard"));
             pkg.put("category", call.getString("category", "moments"));
             pkg.put("channelId", call.getString("channelId", "reminders"));
+            pkg.put("soundName", call.getString("soundName", "notification"));
+            pkg.put("useDefaultSound", call.getBoolean("useDefaultSound", false));
+            pkg.put("soundMuted", call.getBoolean("soundMuted", false));
             pkg.put("lockScreenPrivate", call.getBoolean("lockScreenPrivate", true));
 
             JSArray actions = call.getArray("actions");
@@ -189,6 +195,51 @@ public class SparkleLocalMomentsPlugin extends Plugin {
             call.resolve(ret);
         } catch (Exception e) {
             call.reject("Failed to read delivery diagnostics: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void validateSoundResource(PluginCall call) {
+        String soundName = call.getString("soundName", "notification");
+        Context ctx = getContext();
+        JSObject ret = new JSObject();
+        try {
+            boolean validName = soundName != null && soundName.matches("^[a-z0-9_]+$");
+            int resId = validName
+                    ? ctx.getResources().getIdentifier(soundName, "raw", ctx.getPackageName())
+                    : 0;
+            boolean customAvailable = resId != 0;
+
+            Uri defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            boolean defaultAvailable = defaultUri != null;
+
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            int ringerMode = am != null ? am.getRingerMode() : AudioManager.RINGER_MODE_NORMAL;
+            boolean deviceMuted = ringerMode != AudioManager.RINGER_MODE_NORMAL;
+
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            boolean dndActive = false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && nm != null) {
+                int filter = nm.getCurrentInterruptionFilter();
+                dndActive = filter != NotificationManager.INTERRUPTION_FILTER_ALL
+                        && filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN;
+            }
+
+            ret.put("soundName", soundName);
+            ret.put("customAvailable", customAvailable);
+            ret.put("defaultAvailable", defaultAvailable);
+            ret.put("deviceMuted", deviceMuted);
+            ret.put("dndActive", dndActive);
+            ret.put("resolvedMode", customAvailable ? "custom" : (defaultAvailable ? "device_default" : "silent"));
+            call.resolve(ret);
+        } catch (Exception e) {
+            ret.put("soundName", soundName);
+            ret.put("customAvailable", false);
+            ret.put("defaultAvailable", true);
+            ret.put("deviceMuted", false);
+            ret.put("dndActive", false);
+            ret.put("resolvedMode", "device_default");
+            call.resolve(ret);
         }
     }
 

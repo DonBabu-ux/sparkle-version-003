@@ -16,6 +16,9 @@ export interface LocalMomentSchedulePayload {
   deepLink: string;
   category: string;
   channelId?: string;
+  soundName?: string;
+  useDefaultSound?: boolean;
+  soundMuted?: boolean;
   lockScreenPrivate?: boolean;
   actions?: LocalMomentAction[];
 }
@@ -49,6 +52,15 @@ export interface LocalMomentsDeliveryDiagnostics {
   pendingScheduleCount: number;
 }
 
+export interface SoundResourceValidationResult {
+  soundName: string;
+  customAvailable: boolean;
+  defaultAvailable: boolean;
+  deviceMuted: boolean;
+  dndActive: boolean;
+  resolvedMode: 'custom' | 'device_default' | 'silent';
+}
+
 interface SparkleLocalMomentsNative {
   saveMediaAsset(opts: { id: string; base64Data: string; mimeType: string }): Promise<{
     path: string;
@@ -58,6 +70,7 @@ interface SparkleLocalMomentsNative {
   scheduleMoment(opts: LocalMomentSchedulePayload): Promise<{ scheduled: boolean; id: number }>;
   cancelMoment(opts: { id: number }): Promise<{ cancelled: boolean }>;
   getDeliveryDiagnostics(opts?: { channelId?: string }): Promise<LocalMomentsDeliveryDiagnostics>;
+  validateSoundResource(opts: { soundName: string }): Promise<SoundResourceValidationResult>;
   consumeFeedbackEvents(): Promise<{ events: LocalMomentFeedbackEvent[] }>;
 }
 
@@ -104,6 +117,15 @@ export const localMomentsBridge = {
     if (!this.isNativeAndroid()) return null;
     try {
       return await nativePlugin.getDeliveryDiagnostics({ channelId });
+    } catch {
+      return null;
+    }
+  },
+
+  async validateSoundResource(soundName = 'notification'): Promise<SoundResourceValidationResult | null> {
+    if (!this.isNativeAndroid()) return null;
+    try {
+      return await nativePlugin.validateSoundResource({ soundName });
     } catch {
       return null;
     }

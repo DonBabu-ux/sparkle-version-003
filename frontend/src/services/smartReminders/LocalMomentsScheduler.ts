@@ -5,6 +5,7 @@ import { wakePredictionService } from './WakePredictionService';
 import { localMomentsBridge } from './LocalMomentsBridge';
 import { interactionTracker } from '../intelligence/InteractionTracker';
 import { sicClient } from '../intelligence/SicClient';
+import { sparkleNotificationSoundManager } from '../SparkleNotificationSoundManager';
 import { logger } from '../../utils/logger';
 import type { SmartReminderSettings } from '../../types/smartReminders';
 
@@ -159,12 +160,15 @@ class LocalMomentsSchedulerService {
       return false; // Duplicate schedule prevention
     }
 
-    const cachedMedia = await localMediaPool.prepareTypographyCard({
-      id: `moment_card_${targetItem.category}_${targetItem.idOffset}`,
-      category: targetItem.category,
-      headline: targetItem.title,
-      subline: targetItem.subline,
-    });
+    const useRichMedia = settings.richMediaEnabled !== false;
+    const cachedMedia = useRichMedia
+      ? await localMediaPool.prepareTypographyCard({
+          id: `moment_card_${targetItem.category}_${targetItem.idOffset}`,
+          category: targetItem.category,
+          headline: targetItem.title,
+          subline: targetItem.subline,
+        }).catch(() => null)
+      : null;
 
     const composed = smartMediaComposer.compose({
       id,
@@ -173,10 +177,14 @@ class LocalMomentsSchedulerService {
       body: targetItem.body,
       deepLink: targetItem.deepLink,
       cachedMedia,
-      lockScreenPrivate: true,
+      lockScreenPrivate: settings.lockScreenPreviews === false ? true : false,
     });
 
     const expiresAtMs = triggerDate.getTime() + 18 * 3600 * 1000;
+    const soundCfg = await sparkleNotificationSoundManager.resolveNotificationSound({
+      baseChannelId: 'reminders',
+      preferredCustomSound: 'notification',
+    });
 
     if (localMomentsBridge.isNativeAndroid()) {
       const ok = await localMomentsBridge.scheduleMoment({
@@ -188,7 +196,10 @@ class LocalMomentsSchedulerService {
         imagePath: composed.imagePath,
         deepLink: composed.deepLink,
         category: composed.category,
-        channelId: 'reminders',
+        channelId: soundCfg.channelId,
+        soundName: soundCfg.soundName,
+        useDefaultSound: soundCfg.useDefaultSound,
+        soundMuted: soundCfg.soundMuted,
         lockScreenPrivate: composed.lockScreenPrivate,
         actions: composed.actions,
       });
@@ -206,12 +217,14 @@ class LocalMomentsSchedulerService {
             id: composed.id,
             title: composed.title,
             body: composed.body,
-            channelId: 'reminders',
+            channelId: soundCfg.channelId,
+            ...(soundCfg.soundName ? { sound: soundCfg.soundName } : {}),
             schedule: { at: triggerDate },
             extra: {
               category: composed.category,
               deepLink: composed.deepLink,
               format: composed.format,
+              soundMode: soundCfg.mode,
               expiresAtMs,
             },
           },

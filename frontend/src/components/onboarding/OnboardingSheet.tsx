@@ -149,20 +149,27 @@ export default function OnboardingSheet({
   ];
 
   return (
-    <div className="sparkle-onboarding-sheet-root text-[#fdf4f8] min-h-dvh bg-[#0e0a0d] relative overflow-x-hidden selection:bg-[#ff1493] selection:text-white pt-safe pb-safe pl-safe pr-safe">
+    <div className="sparkle-onboarding-sheet-root text-[#18181b] dark:text-[#fdf4f8] min-h-dvh bg-[#fdf8fa] dark:bg-[#0e0a0d] relative overflow-x-hidden selection:bg-[#ff1493] selection:text-white pt-safe pb-safe pl-safe pr-safe">
       <style>{`
 
         .sparkle-onboarding-sheet-root {
-          --bg: #0e0a0d;
-          --ink: #fdf4f8;
-          --mut: #b9a4b0;
+          --bg: #fdf8fa;
+          --ink: #18181b;
+          --mut: #52525b;
           --pink: #ff1493;
           --pur: #c80e72;
           --ind: #ff5ca8;
-          --edge: rgba(255,255,255,.12);
-          --ok: #22c55e;
+          --edge: rgba(255,20,147,.16);
+          --ok: #16a34a;
           font-family: "DM Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
           line-height: 1.6;
+        }
+        .dark .sparkle-onboarding-sheet-root {
+          --bg: #0e0a0d;
+          --ink: #fdf4f8;
+          --mut: #b9a4b0;
+          --edge: rgba(255,255,255,.12);
+          --ok: #22c55e;
         }
 
         .sparkle-heading {
@@ -175,21 +182,27 @@ export default function OnboardingSheet({
           position: fixed;
           border-radius: 50%;
           filter: blur(110px);
-          opacity: .22;
+          opacity: .14;
           z-index: 0;
           pointer-events: none;
           animation: driftOrb 24s ease-in-out infinite alternate;
         }
+        .dark .orb { opacity: .22; }
         .o1 { width: 460px; height: 460px; background: #ff1493; top: -160px; left: -120px; }
-        .o2 { width: 420px; height: 420px; background: #c80e72; right: -160px; top: 35vh; animation-delay: -8s; }
-        .o3 { width: 360px; height: 360px; background: #ff5ca8; left: 25vw; bottom: -200px; animation-delay: -14s; }
+        .o2 { width: 420px; height: 420px; background: #ff85c8; right: -160px; top: 35vh; animation-delay: -8s; }
+        .o3 { width: 360px; height: 360px; background: #ffc2e2; left: 25vw; bottom: -200px; animation-delay: -14s; }
 
         .glass-sheet {
-          background: rgba(24, 18, 23, 0.82);
+          background: rgba(255, 255, 255, 0.88);
           backdrop-filter: blur(20px) saturate(140%);
           -webkit-backdrop-filter: blur(20px) saturate(140%);
           border: 1px solid rgba(255, 20, 147, 0.16);
           border-radius: 24px;
+          box-shadow: 0 18px 40px -22px rgba(255, 20, 147, 0.18), 0 8px 24px -12px rgba(15, 23, 42, 0.08);
+        }
+        .dark .glass-sheet {
+          background: rgba(24, 18, 23, 0.84);
+          border: 1px solid rgba(255, 20, 147, 0.2);
           box-shadow: 0 20px 45px -20px rgba(0,0,0,0.8);
         }
 
@@ -360,36 +373,36 @@ export default function OnboardingSheet({
         aria-label="Onboarding sheet navigation"
       >
         <div className="flex items-center gap-2 min-w-0">
-          <b className="sparkle-heading text-base sm:text-lg font-black tracking-tight text-white flex items-center gap-1.5 shrink-0">
-            <span className="text-[#ff2d87]">✦</span> Sparkle
+          <b className="sparkle-heading text-base sm:text-lg font-black tracking-tight text-[#18181b] dark:text-white flex items-center gap-1.5 shrink-0">
+            <span className="text-[#ff1493]">✦</span> Sparkle
           </b>
-          <span className="text-[11px] font-bold uppercase tracking-wider bg-white/10 text-[#b9a8cc] px-2 py-0.5 rounded-full ml-1 border border-white/10 hidden sm:inline-block">
-            Onboarding Sheet
+          <span className="text-[11px] font-bold uppercase tracking-wider bg-[#ff1493]/10 text-[#c80e72] dark:bg-white/10 dark:text-[#b9a4b0] px-2 py-0.5 rounded-full ml-1 border border-[#ff1493]/20 dark:border-white/10 hidden sm:inline-block">
+            Get Started
           </span>
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <a
             href="#universe"
-            className="text-[#b9a8cc] hover:text-white text-sm font-medium transition-colors hidden md:inline-block"
+            className="text-zinc-600 dark:text-[#b9a4b0] hover:text-[#18181b] dark:hover:text-white text-sm font-medium transition-colors hidden md:inline-block"
           >
             Universe
           </a>
           <a
             href="#connect"
-            className="text-[#b9a8cc] hover:text-white text-sm font-medium transition-colors hidden md:inline-block"
+            className="text-zinc-600 dark:text-[#b9a4b0] hover:text-[#18181b] dark:hover:text-white text-sm font-medium transition-colors hidden md:inline-block"
           >
             Connect
           </a>
           <a
             href="#safety"
-            className="text-[#b9a8cc] hover:text-white text-sm font-medium transition-colors hidden md:inline-block"
+            className="text-zinc-600 dark:text-[#b9a4b0] hover:text-[#18181b] dark:hover:text-white text-sm font-medium transition-colors hidden md:inline-block"
           >
             Safety
           </a>
           <a
             href="#roadmap"
-            className="text-[#b9a8cc] hover:text-white text-sm font-medium transition-colors hidden md:inline-block"
+            className="text-zinc-600 dark:text-[#b9a4b0] hover:text-[#18181b] dark:hover:text-white text-sm font-medium transition-colors hidden md:inline-block"
           >
             Roadmap
           </a>
@@ -397,7 +410,7 @@ export default function OnboardingSheet({
           {!isAuthenticated && !onGetStarted && (
             <button
               onClick={handleLogin}
-              className="h-8 px-3.5 rounded-full border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 text-xs font-semibold transition-all active:scale-95 whitespace-nowrap"
+              className="h-8 px-3.5 rounded-full border border-[#ff1493]/30 bg-white hover:bg-[#fdf2f7] dark:border-white/15 dark:bg-white/[0.06] dark:hover:bg-white/[0.12] text-[#c80e72] dark:text-zinc-200 text-xs font-semibold transition-all active:scale-95 whitespace-nowrap"
             >
               Log in
             </button>
@@ -412,7 +425,7 @@ export default function OnboardingSheet({
           {showDismiss && onDismiss && (
             <button
               onClick={onDismiss}
-              className="text-[#b9a8cc] hover:text-white p-2 rounded-full hover:bg-white/10 transition-colors ml-1"
+              className="text-zinc-500 dark:text-[#b9a4b0] hover:text-[#18181b] dark:hover:text-white p-2 rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-colors ml-1"
               title="Close sheet"
               aria-label="Close"
             >
@@ -424,40 +437,40 @@ export default function OnboardingSheet({
       </div>
 
       {/* Main Container */}
-      <main className="max-w-[1140px] mx-auto px-5 sm:px-6 relative z-10 pb-24">
+      <main className="max-w-[1140px] mx-auto px-5 sm:px-6 relative z-10 pb-24 pt-6 sm:pt-10">
         {/* HERO SECTION */}
-        <section className="grid grid-cols-1 lg:grid-cols-[1.1fr_.9fr] gap-8 lg:gap-12 items-center pt-8 md:pt-14 pb-12">
+        <section className="grid grid-cols-1 lg:grid-cols-[1.1fr_.9fr] gap-8 lg:gap-12 items-center pt-6 md:pt-12 pb-12">
           <div className="flex flex-col gap-6">
-            <h1 className="sparkle-heading text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-white leading-[1.04]">
+            <h1 className="sparkle-heading text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-[#18181b] dark:text-white leading-[1.04]">
               Presence over performance.
-              <span className="block text-[#ff2d87]">
+              <span className="block text-[#ff1493]">
                 Connection over clout.
               </span>
             </h1>
 
-            <p className="text-base sm:text-lg text-[#b9a8cc] max-w-[58ch] leading-relaxed">
+            <p className="text-base sm:text-lg text-zinc-600 dark:text-[#b9a4b0] max-w-[58ch] leading-relaxed">
               Sparkle is a social app built around your campus: the people near you, what's happening today, and what you want to share, without a follower count in sight.
             </p>
 
             <div className="flex flex-wrap gap-2.5">
-              <span className="text-xs font-bold py-1.5 px-3.5 rounded-full border border-white/15 bg-white/10 text-white backdrop-blur shadow-sm flex items-center gap-1.5">
-                <i className="not-italic text-[#ff2d87]">✦</i> Campus first
+              <span className="text-xs font-bold py-1.5 px-3.5 rounded-full border border-[#ff1493]/20 bg-[#f8e7ed] dark:border-white/15 dark:bg-white/10 text-[#18181b] dark:text-white shadow-sm flex items-center gap-1.5">
+                <i className="not-italic text-[#ff1493]">✦</i> Campus first
               </span>
-              <span className="text-xs font-bold py-1.5 px-3.5 rounded-full border border-white/15 bg-white/10 text-white backdrop-blur shadow-sm flex items-center gap-1.5">
-                <i className="not-italic text-[#ff2d87]">◉</i> Privacy first
+              <span className="text-xs font-bold py-1.5 px-3.5 rounded-full border border-[#ff1493]/20 bg-[#f8e7ed] dark:border-white/15 dark:bg-white/10 text-[#18181b] dark:text-white shadow-sm flex items-center gap-1.5">
+                <i className="not-italic text-[#ff1493]">◉</i> Privacy first
               </span>
-              <span className="text-xs font-bold py-1.5 px-3.5 rounded-full border border-white/15 bg-white/10 text-white backdrop-blur shadow-sm flex items-center gap-1.5">
-                <i className="not-italic text-[#ff2d87]">⚡</i> Real time
+              <span className="text-xs font-bold py-1.5 px-3.5 rounded-full border border-[#ff1493]/20 bg-[#f8e7ed] dark:border-white/15 dark:bg-white/10 text-[#18181b] dark:text-white shadow-sm flex items-center gap-1.5">
+                <i className="not-italic text-[#ff1493]">⚡</i> Real time
               </span>
-              <span className="text-xs font-bold py-1.5 px-3.5 rounded-full border border-white/15 bg-white/10 text-white backdrop-blur shadow-sm flex items-center gap-1.5">
-                <i className="not-italic text-[#ff2d87]">◈</i> Community
+              <span className="text-xs font-bold py-1.5 px-3.5 rounded-full border border-[#ff1493]/20 bg-[#f8e7ed] dark:border-white/15 dark:bg-white/10 text-[#18181b] dark:text-white shadow-sm flex items-center gap-1.5">
+                <i className="not-italic text-[#ff1493]">◈</i> Community
               </span>
             </div>
 
             <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 pt-2">
               <button
                 onClick={handleStart}
-                className="h-14 px-8 rounded-full bg-[#ff1493] hover:bg-[#e61284] text-white font-bold text-base shadow-xl shadow-[#ff1493]/35 flex items-center justify-center gap-2 transition-all active:scale-95"
+                className="h-14 px-8 rounded-full bg-[#ff1493] hover:bg-[#e61284] text-white font-bold text-base shadow-xl shadow-[#ff1493]/30 flex items-center justify-center gap-2 transition-all active:scale-95"
               >
                 <span>{isAuthenticated ? 'Start Campus Setup' : 'Get Started'}</span>
                 <span className="text-lg leading-none">→</span>
@@ -465,14 +478,14 @@ export default function OnboardingSheet({
               {!isAuthenticated && !onGetStarted && (
                 <button
                   onClick={handleLogin}
-                  className="h-10 px-6 rounded-full bg-[#ff1493]/10 hover:bg-[#ff1493]/20 border border-[#ff1493]/40 text-[#ff85c8] font-semibold text-sm flex items-center justify-center transition-all active:scale-95"
+                  className="h-10 px-6 rounded-full bg-white hover:bg-[#fdf2f7] dark:bg-[#ff1493]/10 dark:hover:bg-[#ff1493]/20 border border-[#ff1493]/35 text-[#c80e72] dark:text-[#ff85c8] font-semibold text-sm flex items-center justify-center transition-all active:scale-95"
                 >
                   Log in
                 </button>
               )}
               <a
                 href="#universe"
-                className="h-8 px-2 inline-flex items-center justify-center text-xs font-medium text-zinc-400 hover:text-white underline-offset-4 hover:underline transition-colors"
+                className="h-8 px-2 inline-flex items-center justify-center text-xs font-medium text-zinc-500 dark:text-zinc-400 hover:text-[#18181b] dark:hover:text-white underline-offset-4 hover:underline transition-colors"
               >
                 Explore Sparkle ↓
               </a>
@@ -546,10 +559,10 @@ export default function OnboardingSheet({
 
             {/* Floating Glass Pill 2 */}
             <div className="float-badge float-f2 glass-sheet">
-              <b className="sparkle-heading block text-sm font-extrabold text-white">
+              <b className="sparkle-heading block text-sm font-extrabold text-[#18181b] dark:text-white">
                 Afterglow ends in 08:42
               </b>
-              <span className="text-xs text-[#b9a8cc]">Share, glow, disappear</span>
+              <span className="text-xs text-zinc-600 dark:text-[#b9a4b0]">Share, glow, disappear</span>
             </div>
           </div>
         </section>
@@ -557,10 +570,10 @@ export default function OnboardingSheet({
         {/* SECTION 1: UNIVERSE */}
         <section id="universe" className="pt-20 pb-8">
           <div className="mb-9 flex flex-col gap-3">
-            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-white">
+            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-[#18181b] dark:text-white">
               Three places to spend an evening
             </h2>
-            <p className="text-base text-[#b9a8cc] max-w-[62ch]">
+            <p className="text-base text-zinc-600 dark:text-[#b9a4b0] max-w-[62ch]">
               Home shows your campus today. Afterglow is for stories that fade. Moments is short video without a scoreboard. Try the controls.
             </p>
           </div>
@@ -568,21 +581,21 @@ export default function OnboardingSheet({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {/* Card 1: Home */}
             <article className="glass-sheet p-7 flex flex-col gap-4">
-              <div className="w-14 h-14 rounded-2xl grid place-items-center text-2xl bg-gradient-to-br from-[#ff6aa9] to-[#8134af] shadow-lg shadow-[#ff2d87]/30 text-white">
+              <div className="w-14 h-14 rounded-2xl grid place-items-center text-2xl bg-[#ff1493] shadow-lg shadow-[#ff1493]/25 text-white">
                 🏠
               </div>
-              <h3 className="sparkle-heading text-xl font-bold text-white">Home</h3>
-              <p className="text-sm text-[#b9a8cc]">
+              <h3 className="sparkle-heading text-xl font-bold text-[#18181b] dark:text-white">Home</h3>
+              <p className="text-sm text-zinc-600 dark:text-[#b9a4b0]">
                 Your campus, your people, your pulse. Tap the button to send a spark.
               </p>
               <div className="flex items-center gap-3.5 mt-auto pt-4">
                 <button
                   onClick={() => setSparks((prev) => prev + 1)}
-                  className="sparkle-btn text-xs !py-2.5 !px-4"
+                  className="h-9 px-4 rounded-full bg-[#ff1493] hover:bg-[#e61284] text-white text-xs font-bold shadow-md shadow-[#ff1493]/25 transition-all active:scale-95"
                 >
                   ✦ Send a spark
                 </button>
-                <output className="sparkle-heading text-2xl font-extrabold text-white tabular-nums">
+                <output className="sparkle-heading text-2xl font-extrabold text-[#18181b] dark:text-white tabular-nums">
                   {sparks}
                 </output>
               </div>
@@ -590,11 +603,11 @@ export default function OnboardingSheet({
 
             {/* Card 2: Afterglow */}
             <article className="glass-sheet p-7 flex flex-col gap-4 text-center items-center">
-              <div className="w-14 h-14 rounded-2xl grid place-items-center text-2xl bg-gradient-to-br from-[#ff6aa9] to-[#8134af] shadow-lg shadow-[#ff2d87]/30 text-white">
+              <div className="w-14 h-14 rounded-2xl grid place-items-center text-2xl bg-[#ff1493] shadow-lg shadow-[#ff1493]/25 text-white">
                 🌤
               </div>
-              <h3 className="sparkle-heading text-xl font-bold text-white">Afterglow</h3>
-              <p className="text-sm text-[#b9a8cc]">
+              <h3 className="sparkle-heading text-xl font-bold text-[#18181b] dark:text-white">Afterglow</h3>
+              <p className="text-sm text-zinc-600 dark:text-[#b9a4b0]">
                 Stories without the pressure. Everything fades when the ring runs out.
               </p>
               <div className="relative w-[132px] height-[132px] mt-2 flex items-center justify-center">
@@ -604,7 +617,7 @@ export default function OnboardingSheet({
                     cy="66"
                     r="58"
                     fill="none"
-                    stroke="rgba(255,255,255,.1)"
+                    stroke="rgba(255,20,147,.16)"
                     strokeWidth="10"
                   />
                   <circle
@@ -620,12 +633,12 @@ export default function OnboardingSheet({
                   />
                   <defs>
                     <linearGradient id="gradientStroke">
-                      <stop offset="0%" stopColor="#ff2d87" />
-                      <stop offset="100%" stopColor="#6d5dfc" />
+                      <stop offset="0%" stopColor="#ff1493" />
+                      <stop offset="100%" stopColor="#ff6aa9" />
                     </linearGradient>
                   </defs>
                 </svg>
-                <div className="sparkle-heading absolute inset-0 grid place-items-center text-2xl font-black text-white tabular-nums">
+                <div className="sparkle-heading absolute inset-0 grid place-items-center text-2xl font-black text-[#18181b] dark:text-white tabular-nums">
                   {timeFormatted}
                 </div>
               </div>
@@ -633,14 +646,14 @@ export default function OnboardingSheet({
 
             {/* Card 3: Moments */}
             <article className="glass-sheet p-7 flex flex-col gap-4">
-              <div className="w-14 h-14 rounded-2xl grid place-items-center text-2xl bg-gradient-to-br from-[#ff6aa9] to-[#8134af] shadow-lg shadow-[#ff2d87]/30 text-white">
+              <div className="w-14 h-14 rounded-2xl grid place-items-center text-2xl bg-[#ff1493] shadow-lg shadow-[#ff1493]/25 text-white">
                 🎬
               </div>
-              <h3 className="sparkle-heading text-xl font-bold text-white">Moments</h3>
-              <p className="text-sm text-[#b9a8cc]">
+              <h3 className="sparkle-heading text-xl font-bold text-[#18181b] dark:text-white">Moments</h3>
+              <p className="text-sm text-zinc-600 dark:text-[#b9a4b0]">
                 Short video from campus life. Swipe to the next one; nobody sees a like count.
               </p>
-              <div className="flex-1 min-h-[130px] rounded-2xl bg-[#2a1040] border border-white/10 grid place-items-center text-3xl text-[#ff2d87] shadow-inner mt-2">
+              <div className="flex-1 min-h-[130px] rounded-2xl bg-[#f8e7ed] dark:bg-[#22121b] border border-[#ff1493]/20 dark:border-white/10 grid place-items-center text-3xl text-[#ff1493] shadow-inner mt-2">
                 ✦
               </div>
             </article>
@@ -650,16 +663,16 @@ export default function OnboardingSheet({
         {/* SECTION 2: CONNECT */}
         <section id="connect" className="pt-20 pb-8">
           <div className="mb-9 flex flex-col gap-3">
-            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-white">
+            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-[#18181b] dark:text-white">
               Discover people, not followers
             </h2>
-            <p className="text-base text-[#b9a8cc] max-w-[62ch]">
+            <p className="text-base text-zinc-600 dark:text-[#b9a4b0] max-w-[62ch]">
               Sparkle treats closeness as more meaningful than popularity. Filter the people near you.
             </p>
           </div>
 
           <div className="glass-sheet p-6 sm:p-8 flex flex-col gap-6">
-            <div className="py-3.5 px-5 rounded-2xl bg-black/35 shadow-inner border border-white/10 text-sm text-[#b9a8cc] flex items-center gap-2">
+            <div className="py-3.5 px-5 rounded-2xl bg-[#f8e7ed]/70 dark:bg-black/35 shadow-inner border border-[#e6d8e1] dark:border-white/10 text-sm text-zinc-600 dark:text-[#b9a4b0] flex items-center gap-2">
               <span>🔍</span> Search your campus
             </div>
 
@@ -678,8 +691,8 @@ export default function OnboardingSheet({
                     onClick={() => setActiveChip(chip.key)}
                     className={`font-medium text-sm px-4 py-2 rounded-full border transition-all ${
                       isSelected
-                        ? 'bg-gradient-to-r from-[#ff6aa9] to-[#d4106a] text-white border-transparent shadow-md shadow-[#ff2d87]/40'
-                        : 'bg-white/10 hover:bg-white/15 text-[#f6eefc] border-white/15'
+                        ? 'bg-[#ff1493] text-white border-transparent shadow-md shadow-[#ff1493]/30'
+                        : 'bg-[#f8e7ed] hover:bg-[#f2dbe4] dark:bg-white/10 dark:hover:bg-white/15 text-[#18181b] dark:text-[#f6eefc] border-[#e6d8e1] dark:border-white/15'
                     }`}
                   >
                     {chip.label}
@@ -700,13 +713,13 @@ export default function OnboardingSheet({
                     }`}
                   >
                     <div
-                      className="w-14 h-14 rounded-full mx-auto mb-2.5 shadow-md shadow-black/40"
+                      className="w-14 h-14 rounded-full mx-auto mb-2.5 shadow-md shadow-[#ff1493]/20"
                       style={{ background: person.grad }}
                     />
-                    <b className="sparkle-heading block text-base font-bold text-white">
+                    <b className="sparkle-heading block text-base font-bold text-[#18181b] dark:text-white">
                       {person.name}
                     </b>
-                    <small className="text-xs text-[#b9a8cc]">{person.sub}</small>
+                    <small className="text-xs text-zinc-600 dark:text-[#b9a4b0]">{person.sub}</small>
                   </div>
                 );
               })}
@@ -717,10 +730,10 @@ export default function OnboardingSheet({
         {/* SECTION 3: ANONYMOUS & CHAT */}
         <section id="anon" className="pt-20 pb-8">
           <div className="mb-9 flex flex-col gap-3">
-            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-white">
+            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-[#18181b] dark:text-white">
               Say it without your name on it
             </h2>
-            <p className="text-base text-[#b9a8cc] max-w-[62ch]">
+            <p className="text-base text-zinc-600 dark:text-[#b9a4b0] max-w-[62ch]">
               Anonymous does not mean unmoderated. Confessions stay inside your campus and every post can be reported and reviewed.
             </p>
           </div>
@@ -735,33 +748,33 @@ export default function OnboardingSheet({
                   aria-checked={isAnon}
                   onClick={() => setIsAnon(!isAnon)}
                   className={`w-[74px] h-[40px] rounded-full p-1 cursor-pointer relative transition-colors border-0 ${
-                    isAnon ? 'bg-gradient-to-r from-[#8134af] to-[#ff2d87]' : 'bg-[#1b1228]'
+                    isAnon ? 'bg-[#ff1493]' : 'bg-zinc-300 dark:bg-[#1b1228]'
                   }`}
                 >
                   <span
-                    className={`block w-8 h-8 rounded-full bg-gradient-to-b from-white to-[#cfc3dc] shadow-md transition-transform duration-300 ${
+                    className={`block w-8 h-8 rounded-full bg-white shadow-md transition-transform duration-300 ${
                       isAnon ? 'translate-x-[34px]' : 'translate-x-0'
                     }`}
                   />
                 </button>
-                <span className="text-white">
+                <span className="text-[#18181b] dark:text-white">
                   {isAnon ? 'Anonymous mode on' : 'Anonymous mode off'}
                 </span>
               </div>
 
-              <blockquote className="sparkle-heading text-xl sm:text-2xl font-medium leading-relaxed text-white/95 my-2">
+              <blockquote className="sparkle-heading text-xl sm:text-2xl font-medium leading-relaxed text-[#18181b] dark:text-white/95 my-2">
                 “I accidentally attended the wrong lecture for 40 minutes…”
               </blockquote>
 
-              <div className="flex items-center justify-between border-t border-white/10 pt-4">
+              <div className="flex items-center justify-between border-t border-[#e6d8e1] dark:border-white/10 pt-4">
                 <span
-                  className={`text-sm text-[#b9a8cc] transition-all duration-300 ${
+                  className={`text-sm text-zinc-600 dark:text-[#b9a4b0] transition-all duration-300 ${
                     isAnon ? 'blur-sm select-none opacity-40' : 'blur-0 opacity-100'
                   }`}
                 >
                   Posted by Brian
                 </span>
-                <b className="sparkle-heading font-extrabold text-white text-sm">✦ 842 sparks</b>
+                <b className="sparkle-heading font-extrabold text-[#18181b] dark:text-white text-sm">✦ 842 sparks</b>
               </div>
 
               <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#46e6a0] bg-[#46e6a0]/10 px-3 py-1.5 rounded-full border border-[#46e6a0]/20 w-fit">
@@ -771,13 +784,13 @@ export default function OnboardingSheet({
 
             {/* Simulated Live Chat */}
             <div className="glass-sheet p-5 sm:p-6 h-[390px] flex flex-col">
-              <header className="flex items-center gap-3 pb-3 border-b border-white/10">
+              <header className="flex items-center gap-3 pb-3 border-b border-[#e6d8e1] dark:border-white/10">
                 <div className="live-dot" />
                 <div>
-                  <b className="sparkle-heading block text-sm font-extrabold text-white leading-tight">
+                  <b className="sparkle-heading block text-sm font-extrabold text-[#18181b] dark:text-white leading-tight">
                     Amina
                   </b>
-                  <small className="text-xs text-[#b9a8cc]">online</small>
+                  <small className="text-xs text-zinc-500 dark:text-[#b9a4b0]">online</small>
                 </div>
               </header>
 
@@ -787,16 +800,16 @@ export default function OnboardingSheet({
                     key={i}
                     className={`chat-bubble ${
                       m.type === 'in'
-                        ? 'bg-white/10 text-white rounded-bl-md self-start border border-white/10 shadow-sm'
-                        : 'bg-gradient-to-r from-[#ff6aa9] to-[#d4106a] text-white rounded-br-md self-end shadow-md shadow-[#ff2d87]/30'
-                    } ${m.isTyping ? 'tracking-widest text-[#b9a8cc]' : ''}`}
+                        ? 'bg-[#f8e7ed] dark:bg-white/10 text-[#18181b] dark:text-white rounded-bl-md self-start border border-[#e6d8e1] dark:border-white/10 shadow-sm'
+                        : 'bg-[#ff1493] text-white rounded-br-md self-end shadow-md shadow-[#ff1493]/25'
+                    } ${m.isTyping ? 'tracking-widest text-zinc-500 dark:text-[#b9a4b0]' : ''}`}
                   >
                     {m.text}
                   </div>
                 ))}
               </div>
 
-              <div className="py-2.5 px-4 rounded-full bg-black/35 text-xs text-[#b9a8cc] border border-white/10">
+              <div className="py-2.5 px-4 rounded-full bg-[#f8e7ed]/70 dark:bg-black/35 text-xs text-zinc-500 dark:text-[#b9a4b0] border border-[#e6d8e1] dark:border-white/10">
                 ＋ Type a message…
               </div>
             </div>
@@ -806,36 +819,36 @@ export default function OnboardingSheet({
         {/* SECTION 4: SAFETY */}
         <section id="safety" className="pt-20 pb-8">
           <div className="mb-9 flex flex-col gap-3">
-            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-white">
+            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-[#18181b] dark:text-white">
               Built around trust
             </h2>
-            <p className="text-base text-[#b9a8cc] max-w-[62ch]">
+            <p className="text-base text-zinc-600 dark:text-[#b9a4b0] max-w-[62ch]">
               Moderation, privacy and security run through the whole app instead of sitting in a settings page.
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="glass-sheet p-6">
-              <h3 className="sparkle-heading text-lg font-bold text-white mb-2">🧹 Moderation</h3>
-              <p className="text-sm text-[#b9a8cc]">
+              <h3 className="sparkle-heading text-lg font-bold text-[#18181b] dark:text-white mb-2">🧹 Moderation</h3>
+              <p className="text-sm text-zinc-600 dark:text-[#b9a4b0]">
                 Content review, anonymous confession review, and community moderation for groups.
               </p>
             </div>
             <div className="glass-sheet p-6">
-              <h3 className="sparkle-heading text-lg font-bold text-white mb-2">🔒 Privacy</h3>
-              <p className="text-sm text-[#b9a8cc]">
+              <h3 className="sparkle-heading text-lg font-bold text-[#18181b] dark:text-white mb-2">🔒 Privacy</h3>
+              <p className="text-sm text-zinc-600 dark:text-[#b9a4b0]">
                 Blocking, visibility controls, and campus-scoped identity.
               </p>
             </div>
             <div className="glass-sheet p-6">
-              <h3 className="sparkle-heading text-lg font-bold text-white mb-2">🔐 Security</h3>
-              <p className="text-sm text-[#b9a8cc]">
+              <h3 className="sparkle-heading text-lg font-bold text-[#18181b] dark:text-white mb-2">🔐 Security</h3>
+              <p className="text-sm text-zinc-600 dark:text-[#b9a4b0]">
                 JWT sessions, hashed passwords, one-time codes and two-factor sign-in.
               </p>
             </div>
             <div className="glass-sheet p-6">
-              <h3 className="sparkle-heading text-lg font-bold text-white mb-2">🚫 Enforcement</h3>
-              <p className="text-sm text-[#b9a8cc]">
+              <h3 className="sparkle-heading text-lg font-bold text-[#18181b] dark:text-white mb-2">🚫 Enforcement</h3>
+              <p className="text-sm text-zinc-600 dark:text-[#b9a4b0]">
                 Ban, mute and reach control, plus verification and campus administration.
               </p>
             </div>
@@ -845,15 +858,15 @@ export default function OnboardingSheet({
         {/* SECTION 5: REAL-TIME ARCHITECTURE */}
         <section id="stack" className="pt-20 pb-8">
           <div className="mb-9 flex flex-col gap-3">
-            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-white">
+            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-[#18181b] dark:text-white">
               One interface, several real-time systems
             </h2>
-            <p className="text-base text-[#b9a8cc] max-w-[62ch]">
+            <p className="text-base text-zinc-600 dark:text-[#b9a4b0] max-w-[62ch]">
               React and Capacitor on the front; Node, MySQL, Redis and Cloudinary behind it.
             </p>
           </div>
 
-          <div className="glass-sheet p-6 overflow-x-auto">
+          <div className="glass-sheet p-6 overflow-x-auto text-[#18181b] dark:text-[#f6eefc]">
             <svg
               viewBox="0 0 760 400"
               className="min-w-[640px] w-full h-auto"
@@ -861,58 +874,58 @@ export default function OnboardingSheet({
               aria-label="Sparkle architecture diagram"
             >
               {/* Nodes */}
-              <g className="fill-white/10 stroke-white/25">
+              <g className="fill-[#f8e7ed] dark:fill-white/10 stroke-[#ff1493]/30 dark:stroke-white/25">
                 <rect x="290" y="10" width="180" height="46" rx="14" />
-                <text x="380" y="38" fill="#f6eefc" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
+                <text x="380" y="38" fill="currentColor" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
                   Sparkle client
                 </text>
               </g>
 
-              <g className="fill-white/10 stroke-white/25">
+              <g className="fill-[#f8e7ed] dark:fill-white/10 stroke-[#ff1493]/30 dark:stroke-white/25">
                 <rect x="150" y="100" width="150" height="42" rx="14" />
-                <text x="225" y="126" fill="#f6eefc" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
+                <text x="225" y="126" fill="currentColor" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
                   REST API
                 </text>
               </g>
 
-              <g className="fill-white/10 stroke-white/25">
+              <g className="fill-[#f8e7ed] dark:fill-white/10 stroke-[#ff1493]/30 dark:stroke-white/25">
                 <rect x="460" y="100" width="150" height="42" rx="14" />
-                <text x="535" y="126" fill="#f6eefc" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
+                <text x="535" y="126" fill="currentColor" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
                   Socket.IO
                 </text>
               </g>
 
-              <g className="fill-white/10 stroke-white/25">
+              <g className="fill-[#f8e7ed] dark:fill-white/10 stroke-[#ff1493]/30 dark:stroke-white/25">
                 <rect x="290" y="186" width="180" height="46" rx="14" />
-                <text x="380" y="215" fill="#f6eefc" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
+                <text x="380" y="215" fill="currentColor" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
                   Node + Express
                 </text>
               </g>
 
-              <g className="fill-white/10 stroke-white/25">
+              <g className="fill-[#f8e7ed] dark:fill-white/10 stroke-[#ff1493]/30 dark:stroke-white/25">
                 <rect x="90" y="272" width="140" height="42" rx="14" />
-                <text x="160" y="298" fill="#f6eefc" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
+                <text x="160" y="298" fill="currentColor" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
                   MySQL
                 </text>
               </g>
 
-              <g className="fill-white/10 stroke-white/25">
+              <g className="fill-[#f8e7ed] dark:fill-white/10 stroke-[#ff1493]/30 dark:stroke-white/25">
                 <rect x="310" y="272" width="140" height="42" rx="14" />
-                <text x="380" y="298" fill="#f6eefc" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
+                <text x="380" y="298" fill="currentColor" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
                   Redis
                 </text>
               </g>
 
-              <g className="fill-white/10 stroke-white/25">
+              <g className="fill-[#f8e7ed] dark:fill-white/10 stroke-[#ff1493]/30 dark:stroke-white/25">
                 <rect x="530" y="272" width="140" height="42" rx="14" />
-                <text x="600" y="298" fill="#f6eefc" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
+                <text x="600" y="298" fill="currentColor" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
                   Cloudinary
                 </text>
               </g>
 
               {/* Core Node */}
               <g>
-                <rect x="290" y="346" width="180" height="46" rx="14" fill="rgba(255,45,135,.25)" stroke="#ff2d87" strokeWidth="1.5" />
+                <rect x="290" y="346" width="180" height="46" rx="14" fill="#ff1493" stroke="#ff1493" strokeWidth="1.5" />
                 <text x="380" y="375" fill="#fff" fontWeight="800" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
                   ✦ Sparkle core
                 </text>
@@ -936,17 +949,17 @@ export default function OnboardingSheet({
         {/* SECTION 6: ROADMAP */}
         <section id="roadmap" className="pt-20 pb-8">
           <div className="mb-9 flex flex-col gap-3">
-            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-white">
+            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-[#18181b] dark:text-white">
               From one campus to many communities
             </h2>
-            <p className="text-base text-[#b9a8cc] max-w-[62ch]">
+            <p className="text-base text-zinc-600 dark:text-[#b9a4b0] max-w-[62ch]">
               The long-term idea is bigger than a feed: shared infrastructure for real-world communities.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="glass-sheet p-7">
-              <h3 className="sparkle-heading text-xl font-bold text-white mb-4">Live today</h3>
+              <h3 className="sparkle-heading text-xl font-bold text-[#18181b] dark:text-white mb-4">Live today</h3>
               <ul className="space-y-3">
                 {[
                   'Authentication and profiles',
@@ -956,8 +969,8 @@ export default function OnboardingSheet({
                   'Notifications and security',
                   'Mobile app',
                 ].map((item, i) => (
-                  <li key={i} className="flex items-center gap-3 text-sm text-[#f6eefc]">
-                    <span className="w-5 h-5 rounded-md flex-none bg-gradient-to-b from-[#5ff0b0] to-[#1fae75] shadow-sm shadow-[#46e6a0]/40 flex items-center justify-center text-[10px] text-[#18181b] dark:text-white font-bold">
+                  <li key={i} className="flex items-center gap-3 text-sm text-zinc-700 dark:text-[#f6eefc]">
+                    <span className="w-5 h-5 rounded-md flex-none bg-emerald-500 shadow-sm shadow-emerald-500/30 flex items-center justify-center text-[10px] text-white font-bold">
                       ✓
                     </span>
                     {item}
@@ -967,7 +980,7 @@ export default function OnboardingSheet({
             </div>
 
             <div className="glass-sheet p-7">
-              <h3 className="sparkle-heading text-xl font-bold text-white mb-4">Growing</h3>
+              <h3 className="sparkle-heading text-xl font-bold text-[#18181b] dark:text-white mb-4">Growing</h3>
               <ul className="space-y-3">
                 {[
                   'Advanced campus discovery',
@@ -976,8 +989,8 @@ export default function OnboardingSheet({
                   'Creator ecosystem',
                   'Sparkle connectivity',
                 ].map((item, i) => (
-                  <li key={i} className="flex items-center gap-3 text-sm text-[#f6eefc]">
-                    <span className="w-5 h-5 rounded-md flex-none bg-gradient-to-b from-[#ff6aa9] to-[#8134af] shadow-sm shadow-[#ff2d87]/40 flex items-center justify-center text-[10px] text-white font-bold">
+                  <li key={i} className="flex items-center gap-3 text-sm text-zinc-700 dark:text-[#f6eefc]">
+                    <span className="w-5 h-5 rounded-md flex-none bg-[#ff1493] shadow-sm shadow-[#ff1493]/30 flex items-center justify-center text-[10px] text-white font-bold">
                       ✦
                     </span>
                     {item}
@@ -990,35 +1003,35 @@ export default function OnboardingSheet({
 
         {/* FOOTER */}
         <footer className="pt-24 text-center flex flex-col items-center gap-6">
-          <h2 className="sparkle-heading text-3xl sm:text-4xl font-extrabold text-white">
+          <h2 className="sparkle-heading text-3xl sm:text-4xl font-extrabold text-[#18181b] dark:text-white">
             Who's around you?
           </h2>
-          <p className="text-base text-[#b9a8cc] max-w-[50ch]">
+          <p className="text-base text-zinc-600 dark:text-[#b9a4b0] max-w-[50ch]">
             A social network that doesn't ask how popular you are. Presence, privacy, connection, community.
           </p>
           <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3 w-full max-w-md sm:max-w-none">
             <button
               onClick={handleStart}
-              className="w-full sm:w-auto h-14 px-8 rounded-full bg-[#ff1493] hover:bg-[#e61284] text-white font-bold text-base shadow-xl shadow-[#ff1493]/35 transition-all active:scale-95"
+              className="w-full sm:w-auto h-14 px-8 rounded-full bg-[#ff1493] hover:bg-[#e61284] text-white font-bold text-base shadow-xl shadow-[#ff1493]/30 transition-all active:scale-95"
             >
               Get Started
             </button>
             {!isAuthenticated && !onGetStarted && (
               <button
                 onClick={handleLogin}
-                className="h-10 px-6 rounded-full bg-[#ff1493]/10 hover:bg-[#ff1493]/20 border border-[#ff1493]/40 text-[#ff85c8] font-semibold text-sm transition-all active:scale-95"
+                className="h-10 px-6 rounded-full bg-white hover:bg-[#fdf2f7] dark:bg-[#ff1493]/10 dark:hover:bg-[#ff1493]/20 border border-[#ff1493]/35 text-[#c80e72] dark:text-[#ff85c8] font-semibold text-sm transition-all active:scale-95"
               >
                 Log in
               </button>
             )}
             <a
               href="#universe"
-              className="h-8 px-2 inline-flex items-center justify-center text-xs font-medium text-zinc-400 hover:text-white underline-offset-4 hover:underline transition-colors"
+              className="h-8 px-2 inline-flex items-center justify-center text-xs font-medium text-zinc-500 dark:text-zinc-400 hover:text-[#18181b] dark:hover:text-white underline-offset-4 hover:underline transition-colors"
             >
               Back to top ↑
             </a>
           </div>
-          <small className="text-xs text-[#b9a8cc]/60 mt-4">
+          <small className="text-xs text-zinc-500 dark:text-[#b9a4b0]/60 mt-4">
             © Sparkle · Campus-first social technology
           </small>
         </footer>

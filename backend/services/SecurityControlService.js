@@ -79,7 +79,7 @@ class SecurityControlService {
         );
         if (groupRows.length > 0) {
             const [memberRows] = await pool.query(
-                'SELECT user_id FROM group_members WHERE chat_id = ?',
+                'SELECT user_id FROM group_chat_members WHERE chat_id = ?',
                 [chatId]
             );
             const memberIds = (memberRows || []).map((r) => r.user_id);

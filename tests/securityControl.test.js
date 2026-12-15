@@ -106,3 +106,60 @@ test('SecurityControlService lifecycle: shared settings, idempotent system event
         await pool.query('DELETE FROM messages WHERE idempotency_key LIKE ?', [`${idemKey}%`]).catch(() => {});
     }
 });
+
+// The suite above only ever exercised a personal_chats row, which is why a
+// group-chat membership check against the wrong table went unnoticed:
+// assertChatParticipant looked up group_members.chat_id, a column that does
+// not exist (group_members is keyed by group_id), so EVERY group-chat
+// security action threw a raw DB error and answered 500. Group chats are
+// keyed by group_chat_members.chat_id. These cases cover that path.
+test('SecurityControlService group chat: membership resolves and non-members are refused', async () => {
+    const crypto = require('crypto');
+    const chatId = crypto.randomUUID();
+    const memberId = crypto.randomUUID();
+    const strangerId = crypto.randomUUID();
+
+    for (const id of [memberId, strangerId]) {
+        await pool.query(
+            `INSERT INTO users (user_id, name, username, email, password_hash, email_verified, account_status, onboarding_step)
+             VALUES (?, 'SecCtl Fixture', ?, ?, 'test-hash', 1, 'active', 0)`,
+            [id, `secctl_${id.slice(0, 8)}`, `${id}@secctl.test`]
+        );
+    }
+    await pool.query(
+        'INSERT INTO group_chats (chat_id, creator_id, name) VALUES (?, ?, ?)',
+        [chatId, memberId, `secctl-group-${chatId.slice(0, 8)}`]
+    );
+    await pool.query(
+        'INSERT INTO group_chat_members (chat_id, user_id, role, status) VALUES (?, ?, ?, ?)',
+        [chatId, memberId, 'admin', 'active']
+    );
+
+    try {
+        // A member resolves, and reports the group shape the rest of the
+        // service depends on.
+        const ctx = await securityControlService.assertChatParticipant(chatId, memberId);
+        assert.equal(ctx.isGroup, true);
+        assert.ok(ctx.participantIds.includes(memberId),
+            'the member was not listed among the participants');
+
+        // A non-member refused with 403 — never a raw DB error.
+        await assert.rejects(
+            () => securityControlService.assertChatParticipant(chatId, strangerId),
+            (err) => err.status === 403,
+            'a non-member must be refused with 403, not a driver error'
+        );
+
+        // The whole read path runs, not just the guard.
+        const state = await securityControlService.getSecurityState(chatId, memberId);
+        assert.ok(state && state.controls, 'getSecurityState returned nothing for a group chat');
+    } finally {
+        await pool.query('DELETE FROM group_chat_members WHERE chat_id = ?', [chatId]).catch(() => {});
+        await pool.query('DELETE FROM group_chats WHERE chat_id = ?', [chatId]).catch(() => {});
+        await pool.query('DELETE FROM chat_security_events WHERE conversation_id = ?', [chatId]).catch(() => {});
+        await pool.query('DELETE FROM chat_security_controls WHERE conversation_id = ?', [chatId]).catch(() => {});
+        for (const id of [memberId, strangerId]) {
+            await pool.query('DELETE FROM users WHERE user_id = ?', [id]).catch(() => {});
+        }
+    }
+});

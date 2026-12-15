@@ -74,3 +74,22 @@ export type HostBroadcastState =
   | 'ENDING'
   | 'ENDED'
   | 'FAILED';
+
+export type GuestState =
+  | 'IDLE'
+  | 'REQUESTED'
+  | 'ACCEPTED'
+  | 'REJECTED'
+  | 'CONNECTING'
+  | 'CONNECTED'
+  | 'DISCONNECTED'
+  | 'REMOVED'
+  | 'CANCELLED';
+
+export interface ActiveGuestInfo {
+  socketId: string;
+  userId: string;
+  username: string;
+  name?: string;
+  avatar_url?: string | null;
+}

@@ -18,6 +18,7 @@ import { LiveTopBar } from '../components/live/LiveTopBar';
 import { LiveCommentFeed } from '../components/live/LiveCommentFeed';
 import { LiveBottomComposer } from '../components/live/LiveBottomComposer';
 import { HostPreviewSheet } from '../components/live/HostPreviewSheet';
+import { GuestRequestSheet } from '../components/live/GuestRequestSheet';
 import type {
   LiveStream,
   StreamComment,
@@ -26,6 +27,8 @@ import type {
   StreamSummaryStats,
   ConnectionState,
   HostBroadcastState,
+  GuestState,
+  ActiveGuestInfo,
 } from '../components/live/types';
 
 const GIFT_CATALOG: LiveGift[] = [
@@ -129,13 +132,13 @@ export default function Streams() {
   // Multi-Guest State
   const [guestRequests, setGuestRequests] = useState<GuestRequest[]>([]);
   const [showGuestManagerDrawer, setShowGuestManagerDrawer] = useState(false);
-  const [activeGuest, setActiveGuest] = useState<{
-    socketId: string;
-    userId: string;
-    username: string;
-  } | null>(null);
+  const [showGuestRequestSheet, setShowGuestRequestSheet] = useState(false);
+  const [activeGuest, setActiveGuest] = useState<ActiveGuestInfo | null>(null);
   const [isGuest, setIsGuest] = useState(false);
+  const [guestState, setGuestState] = useState<GuestState>('IDLE');
   const [guestRequestPending, setGuestRequestPending] = useState(false);
+  const [guestMicOn, setGuestMicOn] = useState(true);
+  const [guestCamOn, setGuestCamOn] = useState(true);
 
   // Refs
   const localVideoRef = useRef<HTMLVideoElement>(null);
@@ -146,6 +149,9 @@ export default function Streams() {
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const viewerPeerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const guestPeerConnectionRef = useRef<RTCPeerConnection | null>(null);
+  const guestPeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const isGuestRef = useRef(false);
+  useEffect(() => { isGuestRef.current = isGuest; }, [isGuest]);
   const durationIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const autoJoinedRef = useRef(false);
 
@@ -260,8 +266,57 @@ export default function Streams() {
   useEffect(() => {
     if (!socket) return;
 
-    // --- Broadcaster WebRTC Handlers ---
+    // Helper: Guest creates an RTCPeerConnection and sends SDP offer to a target socket (host or viewer)
+    const createGuestOfferTo = async (targetSocketId: string, streamId: string, stream: MediaStream) => {
+      const existing = guestPeersRef.current.get(targetSocketId);
+      if (existing) existing.close();
+
+      const pc = new RTCPeerConnection(iceConfigRef.current);
+      guestPeersRef.current.set(targetSocketId, pc);
+
+      stream.getTracks().forEach(track => pc.addTrack(track, stream));
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          socket.emit('stream:guest-ice', {
+            targetSocketId,
+            candidate: event.candidate,
+          });
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'connected') {
+          setGuestState('CONNECTED');
+        } else if (pc.connectionState === 'disconnected') {
+          setGuestState('DISCONNECTED');
+        }
+      };
+
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        socket.emit('stream:guest-offer', {
+          targetSocketId,
+          streamId,
+          sdp: offer,
+        });
+      } catch (err) {
+        console.error('Error creating guest offer:', err);
+      }
+    };
+
+    // --- Broadcaster (and active Guest) WebRTC Handlers ---
     const handleViewerJoined = async (data: { viewerSocketId: string; streamId: string; viewerCount?: number }) => {
+      // If we are the active guest, send our guest stream offer to the newly joined viewer
+      if (isGuestRef.current && guestStreamRef.current) {
+        const watchedId = watchingStreamRef.current?.stream_id || watchingStreamRef.current?.id;
+        if (watchedId && data.streamId === watchedId) {
+          createGuestOfferTo(data.viewerSocketId, watchedId, guestStreamRef.current);
+        }
+        return;
+      }
+
       const streamId = currentStreamIdRef.current;
       if (!streamId || data.streamId !== streamId) return;
 
@@ -394,12 +449,18 @@ export default function Streams() {
       viewerCount?: number;
       likesCount?: number;
       pinnedComment?: StreamComment | null;
+      allowComments?: boolean;
+      allowGuestRequests?: boolean;
+      activeGuest?: ActiveGuestInfo | null;
     }) => {
       const activeId = watchingStreamRef.current?.stream_id || watchingStreamRef.current?.id;
       if (data.streamId !== activeId) return;
       if (data.viewerCount !== undefined) setViewerCount(data.viewerCount);
       if (data.likesCount !== undefined) setLikesCount(data.likesCount);
       if (data.pinnedComment !== undefined) setPinnedComment(data.pinnedComment);
+      if (data.allowComments !== undefined) setAllowComments(Boolean(data.allowComments));
+      if (data.allowGuestRequests !== undefined) setAllowGuestRequests(Boolean(data.allowGuestRequests));
+      if (data.activeGuest !== undefined) setActiveGuest(data.activeGuest);
     };
 
     const handleSystemEvent = (data: {
@@ -530,9 +591,20 @@ export default function Streams() {
       }
     };
 
-    const handleGuestAccepted = async () => {
+    const handleGuestCancelled = ({ guestSocketId }: { guestSocketId: string }) => {
+      setGuestRequests(prev => prev.filter(r => r.guestSocketId !== guestSocketId));
+    };
+
+    const handleGuestAccepted = async (data: {
+      streamId: string;
+      broadcasterSocketId: string;
+      viewerSocketIds?: string[];
+    }) => {
       setIsGuest(true);
       setGuestRequestPending(false);
+      setGuestState('CONNECTING');
+      setGuestMicOn(true);
+      setGuestCamOn(true);
       showSuccess('Your guest request was accepted! Starting your camera...');
 
       try {
@@ -545,26 +617,128 @@ export default function Streams() {
           guestVideoRef.current.srcObject = stream;
         }
 
-        const activeId = watchingStreamRef.current?.stream_id || watchingStreamRef.current?.id;
-        socket.emit('stream:guest-status-change', { streamId: activeId, status: 'active' });
+        const activeId = data?.streamId || watchingStreamRef.current?.stream_id || watchingStreamRef.current?.id;
+        if (activeId && data?.broadcasterSocketId) {
+          await createGuestOfferTo(data.broadcasterSocketId, activeId, stream);
+          if (Array.isArray(data.viewerSocketIds)) {
+            for (const vSid of data.viewerSocketIds) {
+              await createGuestOfferTo(vSid, activeId, stream);
+            }
+          }
+        }
+        setGuestState('CONNECTED');
       } catch (err: any) {
         showError('Could not access camera/mic: ' + err.message);
         setIsGuest(false);
+        setGuestState('IDLE');
       }
+    };
+
+    const handleGuestOffer = async (data: { fromSocketId: string; fromUserId: string; streamId: string; sdp: RTCSessionDescriptionInit }) => {
+      // Host or Viewer receiving guest's real WebRTC stream
+      if (guestPeerConnectionRef.current) {
+        guestPeerConnectionRef.current.close();
+        guestPeerConnectionRef.current = null;
+      }
+
+      const pc = new RTCPeerConnection(iceConfigRef.current);
+      guestPeerConnectionRef.current = pc;
+
+      pc.ontrack = (event) => {
+        if (guestVideoRef.current && event.streams[0]) {
+          guestVideoRef.current.srcObject = event.streams[0];
+        }
+      };
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          socket.emit('stream:guest-ice', {
+            targetSocketId: data.fromSocketId,
+            candidate: event.candidate,
+          });
+        }
+      };
+
+      try {
+        await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        socket.emit('stream:guest-answer', {
+          targetSocketId: data.fromSocketId,
+          streamId: data.streamId,
+          sdp: answer,
+        });
+      } catch (err) {
+        console.error('Error handling guest offer:', err);
+      }
+    };
+
+    const handleGuestAnswer = async (data: { fromSocketId: string; sdp: RTCSessionDescriptionInit }) => {
+      const pc = guestPeersRef.current.get(data.fromSocketId);
+      if (!pc) return;
+      try {
+        await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+      } catch (err) {
+        console.error('Error setting remote description for guest answer:', err);
+      }
+    };
+
+    const handleGuestIce = async (data: { fromSocketId: string; candidate: RTCIceCandidateInit }) => {
+      const guestPc = guestPeersRef.current.get(data.fromSocketId);
+      if (guestPc) {
+        try {
+          await guestPc.addIceCandidate(new RTCIceCandidate(data.candidate));
+          return;
+        } catch {}
+      }
+      if (guestPeerConnectionRef.current) {
+        try {
+          await guestPeerConnectionRef.current.addIceCandidate(new RTCIceCandidate(data.candidate));
+        } catch {}
+      }
+    };
+
+    const handleGuestStatusChange = (data: { user?: ActiveGuestInfo; status: string }) => {
+      if (data.status === 'active' && data.user) {
+        setActiveGuest(data.user);
+      }
+    };
+
+    const handleGuestLeft = () => {
+      if (guestPeerConnectionRef.current) {
+        guestPeerConnectionRef.current.close();
+        guestPeerConnectionRef.current = null;
+      }
+      if (guestVideoRef.current && !isGuestRef.current) {
+        guestVideoRef.current.srcObject = null;
+      }
+      setActiveGuest(null);
     };
 
     const handleGuestDeclined = () => {
       setGuestRequestPending(false);
+      setGuestState('REJECTED');
       showInfo('The host declined your guest request.');
     };
 
     const handleGuestRemoved = () => {
+      guestPeersRef.current.forEach(pc => pc.close());
+      guestPeersRef.current.clear();
       if (guestStreamRef.current) {
         guestStreamRef.current.getTracks().forEach(t => t.stop());
         guestStreamRef.current = null;
       }
+      if (guestVideoRef.current) {
+        guestVideoRef.current.srcObject = null;
+      }
       setIsGuest(false);
+      setGuestState('REMOVED');
+      setShowGuestRequestSheet(false);
       showInfo('You were removed from the guest session.');
+    };
+
+    const handleGuestsToggled = ({ allowGuestRequests: allowed }: { allowGuestRequests: boolean }) => {
+      setAllowGuestRequests(Boolean(allowed));
     };
 
     socket.on('stream:viewer-joined', handleViewerJoined);
@@ -585,9 +759,16 @@ export default function Streams() {
     socket.on('stream:like', handleLike);
     socket.on('stream:gift-received', handleGiftReceived);
     socket.on('stream:guest-request', handleGuestRequest);
+    socket.on('stream:guest-cancelled', handleGuestCancelled);
     socket.on('stream:guest-accepted', handleGuestAccepted);
+    socket.on('stream:guest-offer', handleGuestOffer);
+    socket.on('stream:guest-answer', handleGuestAnswer);
+    socket.on('stream:guest-ice', handleGuestIce);
+    socket.on('stream:guest-status-change', handleGuestStatusChange);
+    socket.on('stream:guest-left', handleGuestLeft);
     socket.on('stream:guest-declined', handleGuestDeclined);
     socket.on('stream:guest-removed', handleGuestRemoved);
+    socket.on('stream:guests-toggled', handleGuestsToggled);
 
     return () => {
       socket.off('stream:viewer-joined', handleViewerJoined);
@@ -608,9 +789,16 @@ export default function Streams() {
       socket.off('stream:like', handleLike);
       socket.off('stream:gift-received', handleGiftReceived);
       socket.off('stream:guest-request', handleGuestRequest);
+      socket.off('stream:guest-cancelled', handleGuestCancelled);
       socket.off('stream:guest-accepted', handleGuestAccepted);
+      socket.off('stream:guest-offer', handleGuestOffer);
+      socket.off('stream:guest-answer', handleGuestAnswer);
+      socket.off('stream:guest-ice', handleGuestIce);
+      socket.off('stream:guest-status-change', handleGuestStatusChange);
+      socket.off('stream:guest-left', handleGuestLeft);
       socket.off('stream:guest-declined', handleGuestDeclined);
       socket.off('stream:guest-removed', handleGuestRemoved);
+      socket.off('stream:guests-toggled', handleGuestsToggled);
     };
   }, [socket, iceConfigRef]);
 
@@ -961,6 +1149,12 @@ export default function Streams() {
       viewerPeerConnectionRef.current.close();
       viewerPeerConnectionRef.current = null;
     }
+    if (guestPeerConnectionRef.current) {
+      guestPeerConnectionRef.current.close();
+      guestPeerConnectionRef.current = null;
+    }
+    guestPeersRef.current.forEach(pc => pc.close());
+    guestPeersRef.current.clear();
     if (guestStreamRef.current) {
       guestStreamRef.current.getTracks().forEach(t => t.stop());
       guestStreamRef.current = null;
@@ -968,7 +1162,12 @@ export default function Streams() {
     if (remoteVideoRef.current) {
       remoteVideoRef.current.srcObject = null;
     }
+    if (guestVideoRef.current) {
+      guestVideoRef.current.srcObject = null;
+    }
     setIsGuest(false);
+    setGuestState('IDLE');
+    setActiveGuest(null);
     setGuestRequestPending(false);
   };
 
@@ -1087,7 +1286,53 @@ export default function Streams() {
       }
     });
     setGuestRequestPending(true);
+    setGuestState('REQUESTED');
     showInfo('Request sent to the host!');
+  };
+
+  const cancelGuestRequest = () => {
+    const streamId = watchingStream?.stream_id || watchingStream?.id;
+    if (!streamId) return;
+    socket?.emit('stream:guest-cancel', { streamId });
+    setGuestRequestPending(false);
+    setGuestState('CANCELLED');
+    showInfo('Guest request cancelled.');
+  };
+
+  const leaveGuestSession = () => {
+    const streamId = watchingStream?.stream_id || watchingStream?.id;
+    if (streamId) {
+      socket?.emit('stream:guest-leave', { streamId });
+    }
+    guestPeersRef.current.forEach(pc => pc.close());
+    guestPeersRef.current.clear();
+    if (guestStreamRef.current) {
+      guestStreamRef.current.getTracks().forEach(t => t.stop());
+      guestStreamRef.current = null;
+    }
+    if (guestVideoRef.current) {
+      guestVideoRef.current.srcObject = null;
+    }
+    setIsGuest(false);
+    setGuestState('IDLE');
+    setShowGuestRequestSheet(false);
+    showInfo('Left guest seat.');
+  };
+
+  const toggleGuestMic = () => {
+    const next = !guestMicOn;
+    if (guestStreamRef.current) {
+      guestStreamRef.current.getAudioTracks().forEach(t => { t.enabled = next; });
+    }
+    setGuestMicOn(next);
+  };
+
+  const toggleGuestCam = () => {
+    const next = !guestCamOn;
+    if (guestStreamRef.current) {
+      guestStreamRef.current.getVideoTracks().forEach(t => { t.enabled = next; });
+    }
+    setGuestCamOn(next);
   };
 
   const acceptGuestRequest = (req: GuestRequest) => {
@@ -1096,11 +1341,14 @@ export default function Streams() {
       streamId: currentStreamId,
       guestSocketId: req.guestSocketId,
       guestUserId: req.guestUserId,
+      user: req.user,
     });
     setActiveGuest({
       socketId: req.guestSocketId,
       userId: req.guestUserId,
       username: req.user.username,
+      name: req.user.name,
+      avatar_url: req.user.avatar_url,
     });
     setGuestRequests(prev => prev.filter(r => r.guestSocketId !== req.guestSocketId));
     setShowGuestManagerDrawer(false);
@@ -1112,6 +1360,7 @@ export default function Streams() {
     socket?.emit('stream:guest-decline', {
       streamId: currentStreamId,
       guestSocketId: req.guestSocketId,
+      guestUserId: req.guestUserId,
     });
     setGuestRequests(prev => prev.filter(r => r.guestSocketId !== req.guestSocketId));
   };
@@ -1123,6 +1372,13 @@ export default function Streams() {
       guestSocketId: activeGuest.socketId,
       guestUserId: activeGuest.userId,
     });
+    if (guestPeerConnectionRef.current) {
+      guestPeerConnectionRef.current.close();
+      guestPeerConnectionRef.current = null;
+    }
+    if (guestVideoRef.current) {
+      guestVideoRef.current.srcObject = null;
+    }
     setActiveGuest(null);
     showInfo('Guest was removed.');
   };
@@ -1236,18 +1492,18 @@ export default function Streams() {
             className="w-full h-full object-cover"
           />
 
-          {/* Guest Video Tile (Split Screen PiP if Guest is active) */}
-          {isGuest && (
+          {/* Guest Video Tile (Split Screen PiP for active Guest or other Viewers) */}
+          {(isGuest || activeGuest) && (
             <div className="absolute top-20 right-4 w-32 h-44 rounded-2xl overflow-hidden border-2 border-[#ff1493] shadow-2xl bg-zinc-900 z-20">
               <video
                 ref={guestVideoRef}
                 autoPlay
-                muted
+                muted={isGuest}
                 playsInline
                 className="w-full h-full object-cover"
               />
-              <div className="absolute bottom-1 left-2 right-2 bg-black/60 px-1.5 py-0.5 rounded text-[8px] font-bold text-center text-white truncate">
-                You (Guest)
+              <div className="absolute bottom-1 left-2 right-2 bg-black/65 px-1.5 py-0.5 rounded text-[8px] font-bold text-center text-white truncate">
+                {isGuest ? 'You (Guest)' : `@${activeGuest?.username || 'Guest'}`}
               </div>
             </div>
           )}
@@ -1338,12 +1594,29 @@ export default function Streams() {
             onSend={sendComment}
             onLike={sendLike}
             onOpenGifts={() => setShowGiftsDrawer(true)}
-            onRequestGuest={requestToJoinAsGuest}
-            showGuestButton={!isGuest && allowGuestRequests}
+            onRequestGuest={() => setShowGuestRequestSheet(true)}
+            showGuestButton={isGuest || allowGuestRequests}
             guestRequestPending={guestRequestPending}
             allowComments={allowComments}
           />
         </div>
+
+        {/* ── GUEST REQUEST & CONTROLS SHEET ── */}
+        <GuestRequestSheet
+          open={showGuestRequestSheet}
+          stream={watchingStream}
+          currentUser={user}
+          guestState={guestState}
+          activeGuest={activeGuest}
+          guestMicOn={guestMicOn}
+          guestCamOn={guestCamOn}
+          onRequestJoin={requestToJoinAsGuest}
+          onCancelRequest={cancelGuestRequest}
+          onLeaveGuest={leaveGuestSession}
+          onToggleGuestMic={toggleGuestMic}
+          onToggleGuestCam={toggleGuestCam}
+          onClose={() => setShowGuestRequestSheet(false)}
+        />
 
         {/* ── GIFTS DRAWER SHEET ── */}
         {showGiftsDrawer && (
@@ -1739,7 +2012,13 @@ export default function Streams() {
                   <input
                     type="checkbox"
                     checked={allowGuestRequests}
-                    onChange={e => setAllowGuestRequests(e.target.checked)}
+                    onChange={e => {
+                      const next = e.target.checked;
+                      setAllowGuestRequests(next);
+                      if (currentStreamId) {
+                        socket?.emit('stream:toggle-guests', { streamId: currentStreamId, allowGuestRequests: next });
+                      }
+                    }}
                     className="w-5 h-5 accent-[#ff1493]"
                   />
                 </label>

@@ -17,6 +17,8 @@ const getOrCreateStreamState = (streamId) => {
             likesCount: 0,
             pinnedComment: null,
             allowComments: true,
+            allowGuestRequests: true,
+            activeGuest: null,
             guestSockets: new Set(),
             moderatorUserIds: new Set()
         });
@@ -101,18 +103,32 @@ const handleStreamEvents = (io, socket) => {
             viewerCount: currentViewerCount,
         });
 
+        // If a guest is currently active, notify the guest so they can send a WebRTC offer to this new viewer
+        if (state.activeGuest && state.activeGuest.guestSocketId && state.activeGuest.guestSocketId !== socket.id) {
+            io.to(state.activeGuest.guestSocketId).emit('stream:viewer-joined', {
+                viewerSocketId: socket.id,
+                viewerUserId: userId,
+                userInfo: userInfo || null,
+                streamId,
+                viewerCount: currentViewerCount,
+            });
+        }
+
         // Broadcast updated viewer count to all viewers in stream
         io.to(`stream:${streamId}`).emit('stream:viewer-count', {
             streamId,
             viewerCount: currentViewerCount,
         });
 
-        // Send current stream state (pinned comment, likes) to newly joined viewer
+        // Send current stream state (pinned comment, likes, active guest) to newly joined viewer
         socket.emit('stream:initial-state', {
             streamId,
             viewerCount: currentViewerCount,
             likesCount: state.likesCount,
-            pinnedComment: state.pinnedComment
+            pinnedComment: state.pinnedComment,
+            allowComments: state.allowComments,
+            allowGuestRequests: state.allowGuestRequests,
+            activeGuest: state.activeGuest,
         });
 
         // Emit a friendly system message inside the stream room
@@ -309,8 +325,21 @@ const handleStreamEvents = (io, socket) => {
     });
 
     // ── MULTI-GUEST & CO-HOSTING ───────────────────────────────────────────────
-    socket.on('stream:guest-request', ({ streamId, user }) => {
+    socket.on('stream:guest-request', async ({ streamId, user }) => {
         if (!streamId) return;
+        const state = getOrCreateStreamState(streamId);
+        if (state.allowGuestRequests === false) {
+            socket.emit('stream:error', { message: 'Guest requests are currently disabled by the host.' });
+            return;
+        }
+        try {
+            await pool.query(
+                `INSERT INTO live_stream_guests (stream_id, user_id, status, role)
+                 VALUES (?, ?, 'pending', 'guest')
+                 ON DUPLICATE KEY UPDATE status = 'pending', left_at = NULL`,
+                [streamId, userId]
+            );
+        } catch (_) {}
         // Notify broadcaster only
         io.to(`stream:${streamId}:broadcaster`).emit('stream:guest-request', {
             guestSocketId: socket.id,
@@ -319,27 +348,82 @@ const handleStreamEvents = (io, socket) => {
         });
     });
 
-    socket.on('stream:guest-accept', ({ streamId, guestSocketId, guestUserId }) => {
+    socket.on('stream:guest-cancel', async ({ streamId }) => {
+        if (!streamId) return;
+        try {
+            await pool.query(
+                `UPDATE live_stream_guests SET status = 'left', left_at = NOW() WHERE stream_id = ? AND user_id = ?`,
+                [streamId, userId]
+            );
+        } catch (_) {}
+        io.to(`stream:${streamId}:broadcaster`).emit('stream:guest-cancelled', {
+            guestSocketId: socket.id,
+            guestUserId: userId,
+        });
+    });
+
+    socket.on('stream:guest-accept', async ({ streamId, guestSocketId, guestUserId, user }) => {
         if (!streamId || !guestSocketId) return;
+        if (!(await isHostOrModerator(streamId, userId))) {
+            socket.emit('stream:error', { message: 'Only the host can accept guest requests.' });
+            return;
+        }
         const state = getOrCreateStreamState(streamId);
         state.guestSockets.add(guestSocketId);
+        state.activeGuest = {
+            socketId: guestSocketId,
+            guestSocketId,
+            userId: String(guestUserId || ''),
+            username: user?.username || 'Guest',
+            name: user?.name || user?.username || 'Guest',
+            avatar_url: user?.avatar_url || null,
+        };
+
+        try {
+            await pool.query(
+                `UPDATE live_stream_guests SET status = 'accepted', joined_at = NOW() WHERE stream_id = ? AND user_id = ?`,
+                [streamId, guestUserId]
+            );
+        } catch (_) {}
+
+        const viewerSockets = Array.from(streamViewers.get(streamId) || []);
 
         // Notify the specific guest that their request was accepted
         io.to(guestSocketId).emit('stream:guest-accepted', {
             streamId,
-            broadcasterSocketId: socket.id
+            broadcasterSocketId: socket.id,
+            viewerSocketIds: viewerSockets.filter(id => id !== guestSocketId),
         });
 
         // Announce to stream that a guest has joined
         io.to(`stream:${streamId}`).emit('stream:guest-status-change', {
+            guestSocketId,
             guestUserId,
+            user: state.activeGuest,
             status: 'active'
         });
     });
 
-    socket.on('stream:guest-decline', ({ streamId, guestSocketId }) => {
+    socket.on('stream:guest-decline', async ({ streamId, guestSocketId, guestUserId }) => {
         if (!streamId || !guestSocketId) return;
+        if (!(await isHostOrModerator(streamId, userId))) return;
+        try {
+            if (guestUserId) {
+                await pool.query(
+                    `UPDATE live_stream_guests SET status = 'declined' WHERE stream_id = ? AND user_id = ?`,
+                    [streamId, guestUserId]
+                );
+            }
+        } catch (_) {}
         io.to(guestSocketId).emit('stream:guest-declined', { streamId });
+    });
+
+    socket.on('stream:toggle-guests', async ({ streamId, allowGuestRequests }) => {
+        if (!streamId) return;
+        if (!(await isHostOrModerator(streamId, userId))) return;
+        const state = getOrCreateStreamState(streamId);
+        state.allowGuestRequests = Boolean(allowGuestRequests);
+        io.to(`stream:${streamId}`).emit('stream:guests-toggled', { allowGuestRequests: state.allowGuestRequests });
     });
 
     // Guest relay for multi-guest WebRTC exchange
@@ -370,10 +454,19 @@ const handleStreamEvents = (io, socket) => {
         });
     });
 
-    socket.on('stream:guest-leave', ({ streamId }) => {
+    socket.on('stream:guest-leave', async ({ streamId }) => {
         if (!streamId) return;
         const state = getOrCreateStreamState(streamId);
         state.guestSockets.delete(socket.id);
+        if (state.activeGuest && state.activeGuest.guestSocketId === socket.id) {
+            state.activeGuest = null;
+        }
+        try {
+            await pool.query(
+                `UPDATE live_stream_guests SET status = 'left', left_at = NOW() WHERE stream_id = ? AND user_id = ?`,
+                [streamId, userId]
+            );
+        } catch (_) {}
 
         io.to(`stream:${streamId}`).emit('stream:guest-left', {
             guestSocketId: socket.id,
@@ -381,10 +474,22 @@ const handleStreamEvents = (io, socket) => {
         });
     });
 
-    socket.on('stream:guest-remove', ({ streamId, guestSocketId, guestUserId }) => {
+    socket.on('stream:guest-remove', async ({ streamId, guestSocketId, guestUserId }) => {
         if (!streamId || !guestSocketId) return;
+        if (!(await isHostOrModerator(streamId, userId))) return;
         const state = getOrCreateStreamState(streamId);
         state.guestSockets.delete(guestSocketId);
+        if (state.activeGuest && state.activeGuest.guestSocketId === guestSocketId) {
+            state.activeGuest = null;
+        }
+        try {
+            if (guestUserId) {
+                await pool.query(
+                    `UPDATE live_stream_guests SET status = 'removed', left_at = NOW() WHERE stream_id = ? AND user_id = ?`,
+                    [streamId, guestUserId]
+                );
+            }
+        } catch (_) {}
 
         io.to(guestSocketId).emit('stream:guest-removed', { streamId });
         io.to(`stream:${streamId}`).emit('stream:guest-left', {
@@ -415,6 +520,19 @@ const handleStreamEvents = (io, socket) => {
         if (!streamId) return;
         socket.leave(`stream:${streamId}`);
         socketStream.delete(socketId);
+
+        const state = streamState.get(streamId);
+        if (state) {
+            state.guestSockets.delete(socketId);
+            if (state.activeGuest && state.activeGuest.guestSocketId === socketId) {
+                const leftGuestUserId = state.activeGuest.userId;
+                state.activeGuest = null;
+                io.to(`stream:${streamId}`).emit('stream:guest-left', {
+                    guestSocketId: socketId,
+                    guestUserId: leftGuestUserId,
+                });
+            }
+        }
 
         if (streamViewers.has(streamId)) {
             const viewers = streamViewers.get(streamId);

@@ -1,7 +1,37 @@
 import React, { useState } from 'react';
-import { Send, Smile, Users, Gift, Heart, Star } from 'lucide-react';
+import { Send, Smile, Users, Gift, Heart, Star, Delete } from 'lucide-react';
 
-const QUICK_EMOJIS = ['🔥', '❤️', '👏', '😂', '💎', '🎉', '🙌', '✨'];
+const RECENT_EMOJIS_KEY = 'sparkle_live_recent_emojis';
+const DEFAULT_RECENT = ['🔥', '❤️', '👏', '😂', '💎', '🎉'];
+
+const EMOJI_CATEGORIES: { id: string; label: string; emojis: string[] }[] = [
+  {
+    id: 'smileys',
+    label: 'Smileys',
+    emojis: ['😀', '😂', '🥹', '😍', '🥰', '😎', '🤩', '🥳', '😭', '🤯', '🔥', '💯'],
+  },
+  {
+    id: 'gestures',
+    label: 'Gestures',
+    emojis: ['👏', '🙌', '🫶', '👍', '✌️', '🤝', '💪', '🙏', '👋', '🫡', '💅', '👀'],
+  },
+  {
+    id: 'hearts',
+    label: 'Sparkle',
+    emojis: ['❤️', '🩷', '💖', '💘', '✨', '🌟', '💎', '👑', '🎉', '🎊', '🎶', '🚀'],
+  },
+];
+
+function loadRecentEmojis(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_EMOJIS_KEY);
+    if (!raw) return DEFAULT_RECENT;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed.slice(0, 8) : DEFAULT_RECENT;
+  } catch {
+    return DEFAULT_RECENT;
+  }
+}
 
 interface LiveBottomComposerProps {
   value: string;
@@ -28,33 +58,100 @@ export const LiveBottomComposer: React.FC<LiveBottomComposerProps> = React.memo(
   guestRequestPending = false,
   allowComments = true,
 }) => {
-  const [showQuickEmojis, setShowQuickEmojis] = useState(false);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [emojiCategory, setEmojiCategory] = useState('smileys');
+  const [recentEmojis, setRecentEmojis] = useState<string[]>(loadRecentEmojis);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter' && value.trim()) {
       e.preventDefault();
       onSend();
+      setShowEmojiPicker(false);
     }
   };
 
+  const insertEmoji = (emoji: string) => {
+    onChange(value + emoji);
+    const next = [emoji, ...recentEmojis.filter((e) => e !== emoji)].slice(0, 8);
+    setRecentEmojis(next);
+    try {
+      localStorage.setItem(RECENT_EMOJIS_KEY, JSON.stringify(next));
+    } catch {}
+  };
+
+  const handleBackspace = () => {
+    const chars = Array.from(value);
+    chars.pop();
+    onChange(chars.join(''));
+  };
+
+  const activeCategoryEmojis =
+    EMOJI_CATEGORIES.find((c) => c.id === emojiCategory)?.emojis || EMOJI_CATEGORIES[0].emojis;
+
   return (
     <div className="absolute bottom-[calc(var(--ime-height,0px)+var(--safe-area-inset-bottom,0px)+10px)] left-3 right-3 z-30 flex flex-col gap-2 transition-[bottom] duration-150">
-      {/* Quick Emoji Tray */}
-      {showQuickEmojis && allowComments && (
-        <div className="flex items-center gap-1.5 bg-[#141420]/90 backdrop-blur-md border border-white/10 rounded-full px-2.5 py-1.5 self-start shadow-xl">
-          {QUICK_EMOJIS.map((emoji) => (
+      {/* Categorized Emoji Picker Drawer */}
+      {showEmojiPicker && allowComments && (
+        <div className="bg-[#141420]/95 backdrop-blur-xl border border-white/10 rounded-2xl p-3 space-y-2.5 shadow-2xl">
+          {/* Recent Row */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+              <span className="text-[10px] font-bold text-white/40 uppercase mr-1">Recent</span>
+              {recentEmojis.map((emoji) => (
+                <button
+                  key={`rec_${emoji}`}
+                  type="button"
+                  onClick={() => insertEmoji(emoji)}
+                  className="w-7 h-7 rounded-lg hover:bg-white/10 flex items-center justify-center text-base active:scale-90 transition-transform"
+                  aria-label={`Insert ${emoji}`}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
             <button
-              key={emoji}
               type="button"
-              onClick={() => {
-                onChange(value + emoji);
-              }}
-              className="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-base active:scale-90 transition-transform"
-              aria-label={`Insert ${emoji}`}
+              onClick={handleBackspace}
+              className="w-8 h-7 rounded-lg bg-white/10 hover:bg-white/15 flex items-center justify-center text-white/80 shrink-0"
+              aria-label="Backspace"
+              title="Delete"
             >
-              {emoji}
+              <Delete size={14} />
             </button>
-          ))}
+          </div>
+
+          {/* Category Tabs */}
+          <div className="flex items-center gap-1.5 border-b border-white/10 pb-1.5">
+            {EMOJI_CATEGORIES.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setEmojiCategory(cat.id)}
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold transition-colors ${
+                  emojiCategory === cat.id
+                    ? 'bg-[#ff1493] text-white'
+                    : 'text-white/55 hover:text-white bg-white/5'
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Emoji Grid */}
+          <div className="grid grid-cols-6 gap-1.5">
+            {activeCategoryEmojis.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                onClick={() => insertEmoji(emoji)}
+                className="h-8 rounded-lg hover:bg-white/10 flex items-center justify-center text-lg active:scale-90 transition-transform"
+                aria-label={`Emoji ${emoji}`}
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -74,9 +171,9 @@ export const LiveBottomComposer: React.FC<LiveBottomComposerProps> = React.memo(
           {allowComments && (
             <button
               type="button"
-              onClick={() => setShowQuickEmojis((s) => !s)}
+              onClick={() => setShowEmojiPicker((s) => !s)}
               className={`p-1 rounded-full transition-colors ${
-                showQuickEmojis ? 'text-[#ff1493]' : 'text-white/60 hover:text-white'
+                showEmojiPicker ? 'text-[#ff1493]' : 'text-white/60 hover:text-white'
               }`}
               title="Emoji tray"
               aria-label="Toggle emoji tray"
@@ -89,7 +186,7 @@ export const LiveBottomComposer: React.FC<LiveBottomComposerProps> = React.memo(
               type="button"
               onClick={() => {
                 onSend();
-                setShowQuickEmojis(false);
+                setShowEmojiPicker(false);
               }}
               className="text-[#ff1493] p-1 ml-0.5 active:scale-90 transition-transform"
               title="Send comment"

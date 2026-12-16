@@ -10,6 +10,8 @@ import {
 import { useUserStore } from '../store/userStore';
 import api from '../api/api';
 
+import { App as CapApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import Spinner from '../components/ui/Spinner';
 import { useSocket } from '../hooks/useSocket';
 import { useIceServers } from '../hooks/useIceServers';
@@ -23,6 +25,7 @@ import { LivePrivacySheet } from '../components/live/LivePrivacySheet';
 import { StarCommentSheet } from '../components/live/StarCommentSheet';
 import { GiftPanelSheet } from '../components/live/GiftPanelSheet';
 import { CoinRechargeSheet } from '../components/live/CoinRechargeSheet';
+import { PKBattleOverlay, type PkBattleData } from '../components/live/PKBattleOverlay';
 import type {
   LiveStream,
   StreamComment,
@@ -193,6 +196,31 @@ export default function Streams() {
   // Dynamic ICE/TURN config
   const { iceConfigRef } = useIceServers();
 
+  // PK Battle & Discovery Rankings State
+  const [pkBattle, setPkBattle] = useState<PkBattleData | null>(null);
+  const [incomingPkInvite, setIncomingPkInvite] = useState<{
+    battleId: string;
+    fromStreamId: string;
+    fromUsername: string;
+    targetStreamId: string;
+    durationSeconds: number;
+  } | null>(null);
+  const opponentVideoRef = useRef<HTMLVideoElement>(null);
+  const [liveRankings, setLiveRankings] = useState<{
+    rank: number;
+    user_id: string;
+    username: string;
+    name: string;
+    avatar_url?: string | null;
+    total_coins: number;
+    is_live_now: boolean;
+  }[]>([]);
+
+  // Network Resilience State
+  const [hostReconnectingNotice, setHostReconnectingNotice] = useState(false);
+  const viewerReconnectAttemptsRef = useRef(0);
+  const viewerReconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // ── 1. Check Live Eligibility & Wallet Balance ───────────────────────────────
   useEffect(() => {
     let cancelled = false;
@@ -242,6 +270,15 @@ export default function Streams() {
           if (Array.isArray(res.data.frequentGiftIds)) {
             setFrequentGiftIds(res.data.frequentGiftIds);
           }
+        }
+      })
+      .catch(() => {});
+
+    // Fetch Top LIVE Creators rankings
+    api.get('/streams/rankings')
+      .then(res => {
+        if (!cancelled && Array.isArray(res.data?.rankings)) {
+          setLiveRankings(res.data.rankings);
         }
       })
       .catch(() => {});
@@ -434,7 +471,42 @@ export default function Streams() {
       pc.ontrack = (event) => {
         if (remoteVideoRef.current && event.streams[0]) {
           remoteVideoRef.current.srcObject = event.streams[0];
+          viewerReconnectAttemptsRef.current = 0;
+          setHostReconnectingNotice(false);
           setViewerState('connected');
+        }
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        const st = pc.iceConnectionState;
+        if (st === 'connected' || st === 'completed') {
+          viewerReconnectAttemptsRef.current = 0;
+          setViewerState('connected');
+        } else if (st === 'disconnected' || st === 'failed') {
+          if (viewerReconnectAttemptsRef.current >= 4) {
+            setViewerState('failed');
+            return;
+          }
+          setViewerState('reconnecting');
+          const attempt = viewerReconnectAttemptsRef.current;
+          viewerReconnectAttemptsRef.current += 1;
+          const baseDelay = Math.min(8000, 1000 * Math.pow(2, attempt));
+          const jitter = Math.floor(Math.random() * 400);
+          if (viewerReconnectTimerRef.current) clearTimeout(viewerReconnectTimerRef.current);
+          viewerReconnectTimerRef.current = setTimeout(() => {
+            const activeId = watchingStreamRef.current?.stream_id || watchingStreamRef.current?.id;
+            if (!activeId) return;
+            try {
+              pc.restartIce?.();
+            } catch {}
+            socket.emit('stream:viewer-join', {
+              streamId: activeId,
+              userInfo: {
+                username: user?.username || 'Viewer',
+                name: user?.name || user?.username || 'Viewer',
+              },
+            });
+          }, baseDelay + jitter);
         }
       };
 
@@ -524,9 +596,50 @@ export default function Streams() {
       setComments(prev => [...prev.slice(-100), sysComment]);
     };
 
+    const handleHostReconnecting = ({ streamId }: { streamId: string }) => {
+      const activeId = watchingStreamRef.current?.stream_id || watchingStreamRef.current?.id;
+      if (activeId === streamId) {
+        setHostReconnectingNotice(true);
+        setViewerState('reconnecting');
+      }
+    };
+
+    const handleHostReconnected = ({ streamId }: { streamId: string }) => {
+      const activeId = watchingStreamRef.current?.stream_id || watchingStreamRef.current?.id;
+      if (activeId === streamId) {
+        setHostReconnectingNotice(false);
+        socket.emit('stream:viewer-join', { streamId });
+      }
+    };
+
+    const handlePkInvited = (data: {
+      battleId: string;
+      fromStreamId: string;
+      fromUsername: string;
+      targetStreamId: string;
+      durationSeconds: number;
+    }) => {
+      if (isBroadcastingRef.current && data.targetStreamId === currentStreamIdRef.current) {
+        setIncomingPkInvite(data);
+      }
+    };
+
+    const handlePkUpdate = (battle: PkBattleData) => {
+      if (battle.state === 'CANCELLED') {
+        setPkBattle(null);
+        return;
+      }
+      setPkBattle(battle);
+    };
+
     const handleStreamEnded = (data: { streamId: string }) => {
       const activeId = watchingStreamRef.current?.stream_id || watchingStreamRef.current?.id;
       if (activeId === data.streamId) {
+        if (viewerReconnectTimerRef.current) {
+          clearTimeout(viewerReconnectTimerRef.current);
+          viewerReconnectTimerRef.current = null;
+        }
+        setHostReconnectingNotice(false);
         setViewerState('ended');
         cleanupViewer();
       }
@@ -795,6 +908,10 @@ export default function Streams() {
     socket.on('stream:initial-state', handleInitialState);
     socket.on('stream:system-event', handleSystemEvent);
     socket.on('stream:ended', handleStreamEnded);
+    socket.on('stream:host-reconnecting', handleHostReconnecting);
+    socket.on('stream:host-reconnected', handleHostReconnected);
+    socket.on('stream:pk-invited', handlePkInvited);
+    socket.on('stream:pk-update', handlePkUpdate);
     socket.on('stream:viewer-count', handleViewerCountUpdate);
     socket.on('stream:comment', handleComment);
     socket.on('stream:comment-deleted', handleCommentDeleted);
@@ -826,6 +943,10 @@ export default function Streams() {
       socket.off('stream:initial-state', handleInitialState);
       socket.off('stream:system-event', handleSystemEvent);
       socket.off('stream:ended', handleStreamEnded);
+      socket.off('stream:host-reconnecting', handleHostReconnecting);
+      socket.off('stream:host-reconnected', handleHostReconnected);
+      socket.off('stream:pk-invited', handlePkInvited);
+      socket.off('stream:pk-update', handlePkUpdate);
       socket.off('stream:viewer-count', handleViewerCountUpdate);
       socket.off('stream:comment', handleComment);
       socket.off('stream:comment-deleted', handleCommentDeleted);
@@ -1539,6 +1660,60 @@ export default function Streams() {
     }
   };
 
+  // Android Back Button & Escape key: close topmost sheet before leaving LIVE
+  useEffect(() => {
+    const handleBack = () => {
+      if (showRechargeSheet) { setShowRechargeSheet(false); return true; }
+      if (showPrivacySheet) { setShowPrivacySheet(false); return true; }
+      if (showStarCommentSheet) { setShowStarCommentSheet(false); return true; }
+      if (showGiftsDrawer) { setShowGiftsDrawer(false); return true; }
+      if (showGuestRequestSheet) { setShowGuestRequestSheet(false); return true; }
+      if (showGuestManagerDrawer) { setShowGuestManagerDrawer(false); return true; }
+      if (showSettingsDrawer) { setShowSettingsDrawer(false); return true; }
+      if (selectedCommentForMod) { setSelectedCommentForMod(null); return true; }
+      if (showEndConfirmModal) { setShowEndConfirmModal(false); return true; }
+      if (incomingPkInvite) { setIncomingPkInvite(null); return true; }
+      if (hostState === 'PREVIEW') { closeGoLivePreview(); return true; }
+      if (isBroadcasting) { setShowEndConfirmModal(true); return true; }
+      if (watchingStream) { leaveStream(); return true; }
+      return false;
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') handleBack();
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    let capListener: { remove: () => Promise<void> } | null = null;
+    if (Capacitor.isNativePlatform()) {
+      CapApp.addListener('backButton', () => {
+        if (!handleBack()) {
+          navigate(-1);
+        }
+      }).then((h) => { capListener = h; }).catch(() => {});
+    }
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      capListener?.remove().catch(() => {});
+    };
+  }, [
+    showRechargeSheet,
+    showPrivacySheet,
+    showStarCommentSheet,
+    showGiftsDrawer,
+    showGuestRequestSheet,
+    showGuestManagerDrawer,
+    showSettingsDrawer,
+    selectedCommentForMod,
+    showEndConfirmModal,
+    incomingPkInvite,
+    hostState,
+    isBroadcasting,
+    watchingStream,
+    navigate,
+  ]);
+
   // Filtered streams list
   const filteredStreams = streams.filter(s => {
     const matchCat = selectedCategory === 'all' || (s.category || 'general').toLowerCase() === selectedCategory.toLowerCase();
@@ -1612,6 +1787,23 @@ export default function Streams() {
             </div>
           )}
 
+          {viewerState === 'reconnecting' && (
+            <div className="absolute top-20 left-1/2 -translate-x-1/2 z-35 bg-black/80 backdrop-blur-md border border-amber-400/50 rounded-full px-4 py-1.5 flex items-center gap-2 shadow-xl">
+              <Spinner size="small" color="text-amber-400" />
+              <span className="text-xs font-bold text-amber-200">
+                {hostReconnectingNotice ? 'Host reconnecting...' : 'Reconnecting stream...'}
+              </span>
+            </div>
+          )}
+
+          {pkBattle && (
+            <PKBattleOverlay
+              battle={pkBattle}
+              opponentVideoRef={opponentVideoRef}
+              onDismissResult={() => setPkBattle(null)}
+            />
+          )}
+
           {viewerState === 'ended' && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#0a0a0f] z-30 p-6 text-center">
               <div className="w-16 h-16 rounded-full bg-white/5 flex items-center justify-center">
@@ -1637,12 +1829,25 @@ export default function Streams() {
                 <p className="text-lg font-bold text-white">Connection Interrupted</p>
                 <p className="text-xs text-white/50 mt-1 max-w-xs">Direct WebRTC video link could not be maintained.</p>
               </div>
-              <button
-                onClick={() => { cleanupViewer(); setWatchingStream(null); setViewerState('idle'); }}
-                className="px-6 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white font-bold text-sm transition-colors"
-              >
-                Exit Stream
-              </button>
+              <div className="flex gap-3">
+                <button
+                  onClick={() => {
+                    viewerReconnectAttemptsRef.current = 0;
+                    setViewerState('connecting');
+                    const sid = watchingStream?.stream_id || watchingStream?.id;
+                    if (sid) socket?.emit('stream:viewer-join', { streamId: sid });
+                  }}
+                  className="px-6 py-2.5 rounded-full bg-[#ff1493] hover:bg-[#ff2d87] text-white font-bold text-sm transition-colors"
+                >
+                  Retry
+                </button>
+                <button
+                  onClick={() => { cleanupViewer(); setWatchingStream(null); setViewerState('idle'); }}
+                  className="px-6 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white font-bold text-sm transition-colors"
+                >
+                  Exit Stream
+                </button>
+              </div>
             </div>
           )}
 
@@ -2165,6 +2370,59 @@ export default function Streams() {
           onClose={() => setShowPrivacySheet(false)}
         />
 
+        {pkBattle && (
+          <PKBattleOverlay
+            battle={pkBattle}
+            opponentVideoRef={opponentVideoRef}
+            isHost={true}
+            onCancel={() => {
+              if (currentStreamId) {
+                socket?.emit('stream:pk-cancel', { battleId: pkBattle.battleId, streamId: currentStreamId });
+              }
+            }}
+            onDismissResult={() => setPkBattle(null)}
+          />
+        )}
+
+        {/* Incoming PK Invite Modal */}
+        {incomingPkInvite && (
+          <div className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-[#141420] border border-[#ff1493]/50 rounded-3xl p-5 w-full max-w-sm text-center space-y-4 shadow-2xl">
+              <h3 className="text-base font-black text-white">PK Battle Challenge!</h3>
+              <p className="text-xs text-white/70">
+                <strong className="text-[#ff70b8]">@{incomingPkInvite.fromUsername}</strong> invited you to a{' '}
+                {Math.round(incomingPkInvite.durationSeconds / 60)} min PK Battle.
+              </p>
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIncomingPkInvite(null)}
+                  className="flex-1 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold"
+                >
+                  Decline
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    socket?.emit('stream:pk-accept', {
+                      battleId: incomingPkInvite.battleId,
+                      fromStreamId: incomingPkInvite.fromStreamId,
+                      targetStreamId: incomingPkInvite.targetStreamId,
+                      hostAUsername: incomingPkInvite.fromUsername,
+                      hostBUsername: user?.username || 'Host',
+                      durationSeconds: incomingPkInvite.durationSeconds,
+                    });
+                    setIncomingPkInvite(null);
+                  }}
+                  className="flex-1 py-2.5 rounded-xl bg-[#ff1493] text-white text-xs font-bold"
+                >
+                  Accept PK
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* ── END LIVE CONFIRMATION MODAL ── */}
         {showEndConfirmModal && (
           <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -2374,6 +2632,37 @@ export default function Streams() {
           })}
         </div>
       </div>
+
+      {/* Top LIVE Creators Rankings Strip */}
+      {liveRankings.length > 0 && (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+          <div className="flex items-center justify-between mb-2">
+            <h2 className="text-xs font-black uppercase tracking-wider text-white/70">
+              Top LIVE Creators
+            </h2>
+            <span className="text-[10px] font-bold text-[#ff70b8]">Last 7 days</span>
+          </div>
+          <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1">
+            {liveRankings.map((creator) => (
+              <div
+                key={creator.user_id}
+                className="shrink-0 bg-[#141420] border border-white/10 rounded-2xl px-3 py-2 flex items-center gap-2.5"
+              >
+                <span className="text-xs font-black text-[#ff1493] w-4">#{creator.rank}</span>
+                <img
+                  src={creator.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(creator.username)}&background=ff1493&color=fff`}
+                  alt={creator.username}
+                  className={`w-8 h-8 rounded-full object-cover border-2 ${creator.is_live_now ? 'border-[#ff1493]' : 'border-white/20'}`}
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-white truncate max-w-[96px]">@{creator.username}</p>
+                  <p className="text-[10px] text-amber-300 font-bold">🪙 {creator.total_coins.toLocaleString()}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Main Content: Live Streams Grid */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 space-y-6">

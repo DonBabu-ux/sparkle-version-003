@@ -9,6 +9,37 @@ const streamViewers = new Map();
 const socketStream = new Map();
 // streamId -> { likesCount: number, pinnedComment: any, guestSockets: Set<string> }
 const streamState = new Map();
+// battleId -> PK battle state
+const activePkBattles = new Map();
+// streamId -> battleId
+const streamBattleMap = new Map();
+
+const incrementPkScore = (io, streamId, coins) => {
+    const battleId = streamBattleMap.get(streamId);
+    if (!battleId) return;
+    const battle = activePkBattles.get(battleId);
+    if (!battle || battle.state !== 'ACTIVE') return;
+
+    const add = Math.max(0, Number(coins) || 0);
+    if (battle.hostA.streamId === streamId) {
+        battle.hostA.score += add;
+    } else if (battle.hostB.streamId === streamId) {
+        battle.hostB.score += add;
+    } else {
+        return;
+    }
+
+    const payload = {
+        battleId: battle.battleId,
+        state: battle.state,
+        hostA: battle.hostA,
+        hostB: battle.hostB,
+        remainingSeconds: battle.remainingSeconds,
+        winner: battle.winner,
+    };
+    io.to(`stream:${battle.hostA.streamId}`).emit('stream:pk-update', payload);
+    io.to(`stream:${battle.hostB.streamId}`).emit('stream:pk-update', payload);
+};
 
 const getOrCreateStreamState = (streamId) => {
     if (!streamState.has(streamId)) {
@@ -66,7 +97,14 @@ const handleStreamEvents = (io, socket) => {
         socket.join(`stream:${streamId}:broadcaster`);
         socketStream.set(socket.id, streamId);
         const state = getOrCreateStreamState(streamId);
+        const wasReconnecting = state.hostUserId === userId && state.hostDisconnectedAt;
         state.hostUserId = userId;
+        state.hostSocketId = socket.id;
+        state.hostDisconnectedAt = null;
+
+        if (wasReconnecting) {
+            io.to(`stream:${streamId}`).emit('stream:host-reconnected', { streamId });
+        }
 
         logger.info(`[LiveStream] Broadcaster joined room stream:${streamId} (user: ${userId})`);
 
@@ -524,6 +562,104 @@ const handleStreamEvents = (io, socket) => {
         });
     });
 
+    // ── PK BATTLES ─────────────────────────────────────────────────────────────
+    socket.on('stream:pk-invite', async ({ fromStreamId, targetStreamId, fromUsername, durationSeconds = 180 }) => {
+        if (!fromStreamId || !targetStreamId || fromStreamId === targetStreamId) return;
+        if (!(await isHostOrModerator(fromStreamId, userId))) return;
+
+        const battleId = 'pk_' + Date.now() + '_' + crypto.randomBytes(3).toString('hex');
+        const duration = Math.min(600, Math.max(30, Number(durationSeconds) || 180));
+
+        io.to(`stream:${targetStreamId}:broadcaster`).emit('stream:pk-invited', {
+            battleId,
+            fromStreamId,
+            fromUserId: userId,
+            fromUsername: fromUsername || 'Host',
+            targetStreamId,
+            durationSeconds: duration,
+        });
+    });
+
+    socket.on('stream:pk-accept', async ({ battleId, fromStreamId, targetStreamId, hostAUsername, hostBUsername, durationSeconds = 180 }) => {
+        if (!battleId || !fromStreamId || !targetStreamId) return;
+        if (!(await isHostOrModerator(targetStreamId, userId))) return;
+
+        const duration = Math.min(600, Math.max(30, Number(durationSeconds) || 180));
+        const battle = {
+            battleId,
+            state: 'ACTIVE',
+            hostA: { streamId: fromStreamId, userId: '', username: hostAUsername || 'Host A', score: 0 },
+            hostB: { streamId: targetStreamId, userId, username: hostBUsername || 'Host B', score: 0 },
+            remainingSeconds: duration,
+            winner: null,
+            timer: null,
+        };
+
+        activePkBattles.set(battleId, battle);
+        streamBattleMap.set(fromStreamId, battleId);
+        streamBattleMap.set(targetStreamId, battleId);
+
+        const emitState = () => {
+            const payload = {
+                battleId: battle.battleId,
+                state: battle.state,
+                hostA: battle.hostA,
+                hostB: battle.hostB,
+                remainingSeconds: battle.remainingSeconds,
+                winner: battle.winner,
+            };
+            io.to(`stream:${fromStreamId}`).emit('stream:pk-update', payload);
+            io.to(`stream:${targetStreamId}`).emit('stream:pk-update', payload);
+        };
+
+        emitState();
+
+        battle.timer = setInterval(() => {
+            if (!activePkBattles.has(battleId)) {
+                clearInterval(battle.timer);
+                return;
+            }
+            battle.remainingSeconds -= 1;
+            if (battle.remainingSeconds <= 0) {
+                clearInterval(battle.timer);
+                battle.remainingSeconds = 0;
+                battle.state = 'COMPLETED';
+                if (battle.hostA.score > battle.hostB.score) battle.winner = 'hostA';
+                else if (battle.hostB.score > battle.hostA.score) battle.winner = 'hostB';
+                else battle.winner = 'draw';
+                emitState();
+                streamBattleMap.delete(fromStreamId);
+                streamBattleMap.delete(targetStreamId);
+                activePkBattles.delete(battleId);
+            } else {
+                emitState();
+            }
+        }, 1000);
+    });
+
+    socket.on('stream:pk-cancel', async ({ battleId, streamId }) => {
+        if (!battleId) return;
+        const battle = activePkBattles.get(battleId);
+        if (!battle) return;
+        if (streamId && !(await isHostOrModerator(streamId, userId))) return;
+
+        if (battle.timer) clearInterval(battle.timer);
+        battle.state = 'CANCELLED';
+        const payload = {
+            battleId: battle.battleId,
+            state: 'CANCELLED',
+            hostA: battle.hostA,
+            hostB: battle.hostB,
+            remainingSeconds: 0,
+            winner: null,
+        };
+        io.to(`stream:${battle.hostA.streamId}`).emit('stream:pk-update', payload);
+        io.to(`stream:${battle.hostB.streamId}`).emit('stream:pk-update', payload);
+        streamBattleMap.delete(battle.hostA.streamId);
+        streamBattleMap.delete(battle.hostB.streamId);
+        activePkBattles.delete(battleId);
+    });
+
     // ── MODERATION ─────────────────────────────────────────────────────────────
     socket.on('stream:mute-user', async ({ streamId, targetUserId, durationMinutes }) => {
         if (!streamId || !targetUserId) return;
@@ -610,11 +746,18 @@ const handleStreamEvents = (io, socket) => {
         lastCommentAt.delete(socket.id);
         const streamId = socketStream.get(socket.id);
         if (streamId) {
-            await handleViewerLeave(streamId, socket.id);
+            const state = streamState.get(streamId);
+            if (state && state.hostSocketId === socket.id) {
+                state.hostDisconnectedAt = Date.now();
+                socketStream.delete(socket.id);
+                io.to(`stream:${streamId}`).emit('stream:host-reconnecting', { streamId });
+            } else {
+                await handleViewerLeave(streamId, socket.id);
+            }
         }
     });
 };
 
-module.exports = { handleStreamEvents };
+module.exports = { handleStreamEvents, incrementPkScore };
 
 

@@ -34,6 +34,7 @@ router.post('/events/:id/notify', authMiddleware, campusController.notifyAttende
 router.get('/streams', optionalAuthMiddleware, campusController.getStreams);                      // Browse live streams
 router.get('/streams/active', optionalAuthMiddleware, campusController.getStreams);               // DashboardAPI Alias
 router.get('/streams/active-users', optionalAuthMiddleware, campusController.getActiveStreamers); // Active live streamer IDs for avatars
+router.get('/streams/rankings', optionalAuthMiddleware, campusController.getLiveRankings);         // Top LIVE creators ranking
 router.get('/streams/eligibility', authMiddleware, campusController.checkLiveEligibility);      // Live eligibility check
 router.get('/streams/privacy', authMiddleware, campusController.getLivePrivacy);                // Get LIVE activity privacy settings
 router.put('/streams/privacy', authMiddleware, campusController.updateLivePrivacy);             // Update LIVE activity privacy settings

@@ -1316,6 +1316,37 @@ exports.trackPollInteraction = async (req, res) => {
     }
 };
 
+const getLiveRankings = async (req, res) => {
+    try {
+        const [rows] = await pool.query(`
+            SELECT u.user_id, u.username, u.name, u.avatar_url,
+                   COALESCE(SUM(g.coins), 0) AS total_coins,
+                   COUNT(DISTINCT s.stream_id) AS stream_count,
+                   MAX(CASE WHEN s.status = 'live' THEN 1 ELSE 0 END) AS is_live_now
+            FROM users u
+            JOIN live_streams s ON s.streamer_id = u.user_id
+            LEFT JOIN live_stream_gifts g ON g.stream_id = s.stream_id
+            WHERE s.started_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+            GROUP BY u.user_id, u.username, u.name, u.avatar_url
+            ORDER BY is_live_now DESC, total_coins DESC, stream_count DESC
+            LIMIT 10
+        `);
+        res.json({
+            rankings: rows.map((r, idx) => ({
+                rank: idx + 1,
+                user_id: String(r.user_id),
+                username: r.username,
+                name: r.name || r.username,
+                avatar_url: getSafeAvatarUrl(r.avatar_url),
+                total_coins: Number(r.total_coins) || 0,
+                is_live_now: Boolean(r.is_live_now),
+            })),
+        });
+    } catch (err) {
+        serverError(res, err, 'getLiveRankings');
+    }
+};
+
 const getActiveStreamers = async (req, res) => {
     try {
         const viewerId = req.user?.user_id || req.user?.userId || null;
@@ -1744,7 +1775,7 @@ const sendStreamGift = async (req, res) => {
         await conn.commit();
         conn.release();
 
-        // Broadcast real-time gift event over Socket.IO
+        // Broadcast real-time gift event over Socket.IO & update active PK battle score
         try {
             const io = getIO();
             if (io) {
@@ -1762,6 +1793,8 @@ const sendStreamGift = async (req, res) => {
                     },
                     timestamp: Date.now()
                 });
+                const { incrementPkScore } = require('../socket/streamSignaling');
+                incrementPkScore(io, id, coinAmount);
             }
         } catch (_) {}
 
@@ -1850,4 +1883,5 @@ module.exports = {
     canViewLiveStream,
     getGiftCatalog,
     sendStarComment,
+    getLiveRankings,
 };

@@ -19,6 +19,7 @@ import { seasonalMomentsEngine, DEFAULT_SEASONAL_SETTINGS } from './SeasonalMome
 import { sparkleNotificationSoundManager } from '../SparkleNotificationSoundManager';
 import { sparklePresenceEngine } from './SparklePresenceEngine';
 import { sparkleNotificationIntelligence } from './SparkleNotificationIntelligence';
+import { centralNotificationPolicy, type OptionalNotifDomain } from './CentralNotificationPolicy';
 import type {
   ReminderCategory,
   ReminderFrequency,
@@ -45,10 +46,10 @@ export const ID_MILESTONE_REMINDER = 700_600;
 // Category cooldowns (in milliseconds)
 const COOLDOWNS: Record<ReminderCategory, number> = {
   unanswered_messages: 6 * 3600 * 1000,    // 6 hours per reminder
-  incomplete_profile: 4 * 86400 * 1000,     // 4 days
-  inactivity: 2 * 86400 * 1000,             // 2 days
+  incomplete_profile: 7 * 86400 * 1000,     // 7 days (and suppressed permanently once complete)
+  inactivity: 3 * 86400 * 1000,             // 3 days
   greetings: 20 * 3600 * 1000,              // 20 hours (at most once daily)
-  discovery: 3 * 86400 * 1000,              // 3 days
+  discovery: 14 * 86400 * 1000,             // 14 days
   unfinished_activity: 2 * 86400 * 1000,    // 2 days
   milestones: 7 * 86400 * 1000,             // 7 days
 };
@@ -124,6 +125,7 @@ class SmartReminderService {
   }
 
   private loadPersistedData(): void {
+    centralNotificationPolicy.load();
     try {
       const rawSettings = localStorage.getItem(STORAGE_KEY_SETTINGS);
       if (rawSettings) {
@@ -241,18 +243,26 @@ class SmartReminderService {
 
   /**
    * Called when the app is backgrounded or closed.
-   * Evaluates eligibility and schedules future smart reminders for inactivity, greetings, drafts, etc.
+   * Coordinates all optional local notification engines through CentralNotificationPolicy
+   * so at most ONE eligible notification is scheduled per delivery window (no bursts).
    */
   public async onAppBackground(): Promise<void> {
     sparklePresenceEngine.setForeground(false);
     if (!this.settings.enabled) return;
     this.refreshDailyCounter();
-    await localMomentsScheduler.scheduleNextRichMoment(this.settings).catch(() => false);
-    await seasonalMomentsEngine.scheduleUpcomingCelebrations(this.settings).catch(() => 0);
-    await this.schedulePresenceOpportunity().catch(() => false);
 
-    logger.log('[SmartReminders] App backgrounded — running schedule cycle');
+    // 1. Seasonal campaigns only when relevant & allowed by global 4h/24h policy
+    await seasonalMomentsEngine.scheduleUpcomingCelebrations(this.settings).catch(() => 0);
+
+    // 2. Selective ranked SmartReminder / Presence / Moment scheduling (max 1 per window)
+    logger.log('[SmartReminders] App backgrounded — running coordinated schedule cycle');
     await this.runScheduleCycle();
+
+    // 3. Only evaluate Presence/Moment if no optional notification was placed in the current window
+    const scheduledPresence = await this.schedulePresenceOpportunity().catch(() => false);
+    if (!scheduledPresence) {
+      await localMomentsScheduler.scheduleNextRichMoment(this.settings).catch(() => false);
+    }
   }
 
   /**
@@ -291,6 +301,17 @@ class SmartReminderService {
     if (!decision.allowed) return false;
 
     const targetDate = this.adjustForQuietHours(new Date(nowMs + chosen.suggestedDelayMs));
+    const policyCheck = centralNotificationPolicy.evaluate({
+      key: chosen.dedupKey,
+      domain: 'engagement',
+      templateId: chosen.dedupKey,
+      targetTimeMs: targetDate.getTime(),
+      nowMs,
+      expiresAtMs: nowMs + chosen.expiresInMs,
+      maxPer24h: FREQUENCY_DAILY_LIMITS[this.settings.frequency] || 2,
+    });
+    if (!policyCheck.allowed) return false;
+
     const soundCfg = await sparkleNotificationSoundManager.resolveNotificationSound({
       baseChannelId: 'engagement',
       preferredCustomSound: 'notification',
@@ -325,6 +346,13 @@ class SmartReminderService {
         category: chosen.category,
         dedupKey: chosen.dedupKey,
       });
+      centralNotificationPolicy.recordScheduled({
+        key: chosen.dedupKey,
+        domain: 'engagement',
+        templateId: chosen.dedupKey,
+        scheduledFor: targetDate.getTime(),
+        expiresAt: nowMs + chosen.expiresInMs,
+      });
       interactionTracker.trackNotificationOutcome('notif_delivered', chosen.category);
       return true;
     } catch (err) {
@@ -340,8 +368,10 @@ class SmartReminderService {
   public async reconcileState(): Promise<void> {
     if (!this.settings.enabled) return;
 
-    // 1. If profile is now complete, cancel pending profile reminder
-    if (this.isProfileComplete()) {
+    // 1. If profile is now complete (and user is loaded), permanently suppress & cancel pending profile reminder
+    const currentUser = useUserStore.getState().user;
+    if (currentUser && this.isProfileComplete()) {
+      centralNotificationPolicy.markGoalCompleted('complete_profile');
       await this.cancelReminder(ID_PROFILE_REMINDER);
     }
 
@@ -665,6 +695,19 @@ class SmartReminderService {
       return;
     }
 
+    const domainKey = rec.category === 'incomplete_profile' ? 'complete_profile' : `${rec.category}_${rec.id}`;
+    const policy = centralNotificationPolicy.evaluate({
+      key: domainKey,
+      domain: rec.category as OptionalNotifDomain,
+      templateId: rec.templateId,
+      targetTimeMs: rec.scheduledTime,
+      maxPer24h: FREQUENCY_DAILY_LIMITS[this.settings.frequency] || 2,
+    });
+    if (!policy.allowed) {
+      logger.log(`[SmartReminders] Policy blocked ${rec.category}: ${policy.reason}`);
+      return;
+    }
+
     try {
       const soundCfg = await sparkleNotificationSoundManager.resolveNotificationSound({
         baseChannelId: 'reminders',
@@ -694,6 +737,12 @@ class SmartReminderService {
       });
 
       this.scheduledRecords.set(rec.id, rec);
+      centralNotificationPolicy.recordScheduled({
+        key: domainKey,
+        domain: rec.category as OptionalNotifDomain,
+        templateId: rec.templateId,
+        scheduledFor: rec.scheduledTime,
+      });
       this.state.categoryLastShown[rec.category] = Date.now();
       this.state.lastScheduledAt = Date.now();
 
@@ -711,6 +760,11 @@ class SmartReminderService {
   }
 
   public async cancelReminder(id: number): Promise<void> {
+    const rec = this.scheduledRecords.get(id);
+    if (rec) {
+      const domainKey = rec.category === 'incomplete_profile' ? 'complete_profile' : `${rec.category}_${rec.id}`;
+      centralNotificationPolicy.removeScheduledByKey(domainKey);
+    }
     if (!Capacitor.isNativePlatform()) {
       this.scheduledRecords.delete(id);
       return;
@@ -752,6 +806,7 @@ class SmartReminderService {
     }
     await localMomentsScheduler.cancelAll().catch(() => {});
     await seasonalMomentsEngine.cancelAll().catch(() => {});
+    centralNotificationPolicy.clearAllScheduled();
     this.scheduledRecords.clear();
     this.persistData();
     logger.log('[SmartReminders] All smart reminders cleared.');

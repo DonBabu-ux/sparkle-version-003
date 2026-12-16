@@ -6,6 +6,7 @@ import { localMomentsBridge } from './LocalMomentsBridge';
 import { interactionTracker } from '../intelligence/InteractionTracker';
 import { sicClient } from '../intelligence/SicClient';
 import { sparkleNotificationSoundManager } from '../SparkleNotificationSoundManager';
+import { centralNotificationPolicy } from './CentralNotificationPolicy';
 import { logger } from '../../utils/logger';
 import type { SmartReminderSettings } from '../../types/smartReminders';
 
@@ -160,6 +161,18 @@ class LocalMomentsSchedulerService {
       return false; // Duplicate schedule prevention
     }
 
+    const momentKey = `local_moment_${targetItem.category}_${targetItem.idOffset}`;
+    const policy = centralNotificationPolicy.evaluate({
+      key: momentKey,
+      domain: 'greetings',
+      templateId: momentKey,
+      targetTimeMs: triggerDate.getTime(),
+      nowMs: now.getTime(),
+    });
+    if (!policy.allowed) {
+      return false;
+    }
+
     const useRichMedia = settings.richMediaEnabled !== false;
     const cachedMedia = useRichMedia
       ? await localMediaPool.prepareTypographyCard({
@@ -205,6 +218,13 @@ class LocalMomentsSchedulerService {
       });
       if (ok) {
         this.scheduledIds.add(id);
+        centralNotificationPolicy.recordScheduled({
+          key: momentKey,
+          domain: 'greetings',
+          templateId: momentKey,
+          scheduledFor: triggerDate.getTime(),
+          expiresAt: expiresAtMs,
+        });
         return true;
       }
     }
@@ -231,6 +251,13 @@ class LocalMomentsSchedulerService {
         ],
       });
       this.scheduledIds.add(id);
+      centralNotificationPolicy.recordScheduled({
+        key: momentKey,
+        domain: 'greetings',
+        templateId: momentKey,
+        scheduledFor: triggerDate.getTime(),
+        expiresAt: expiresAtMs,
+      });
       return true;
     } catch (err) {
       logger.warn('[LocalMomentsScheduler] Fallback schedule skipped:', err);

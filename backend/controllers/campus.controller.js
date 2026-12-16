@@ -957,16 +957,11 @@ const createStream = async (req, res) => {
             [streamerId]
         );
         if (priorStreams.length > 0) {
-            await pool.query('UPDATE live_streams SET status = "ended", ended_at = NOW() WHERE streamer_id = ? AND status = "live"', [streamerId]);
-            try {
-                const io = getIO();
-                if (io) {
-                    priorStreams.forEach(ps => {
-                        io.to(`stream:${ps.stream_id}`).emit('stream:ended', { streamId: ps.stream_id });
-                        io.emit('global:stream-ended', { streamId: ps.stream_id, streamerId });
-                    });
-                }
-            } catch (_) {}
+            const { terminateStream } = require('../socket/streamSignaling');
+            const io = getIO();
+            for (const ps of priorStreams) {
+                await terminateStream(io, ps.stream_id, streamerId, 'superseded');
+            }
         }
 
         const stream_id = require('crypto').randomUUID();
@@ -1131,14 +1126,14 @@ const endStream = async (req, res) => {
     try {
         const { id } = req.params;
         const userId = req.user.userId || req.user.user_id;
-        await pool.query('UPDATE live_streams SET status = ?, ended_at = NOW() WHERE stream_id = ? AND streamer_id = ?', ['ended', id, userId]);
-        try {
-            const io = getIO();
-            if (io) {
-                io.to(`stream:${id}`).emit('stream:ended', { streamId: id });
-            }
-        } catch (_) {}
-        res.json({ success: true, message: 'Stream ended' });
+        const { terminateStream } = require('../socket/streamSignaling');
+        let io = null;
+        try { io = getIO(); } catch (_) {}
+        const payload = await terminateStream(io, id, userId, 'host_ended');
+        if (!payload) {
+            return res.status(403).json({ error: 'Not authorized to end this stream or stream not found' });
+        }
+        res.json({ success: true, message: 'Stream ended', ...payload });
     } catch (error) {
         res.status(500).json({ error: 'Failed to end stream' });
     }
@@ -1383,11 +1378,18 @@ const joinStream = async (req, res) => {
         const { id } = req.params;
         const viewerId = req.user.user_id || req.user.userId;
         const [streams] = await pool.query(
-            'SELECT stream_id, streamer_id, status, visibility FROM live_streams WHERE stream_id = ? LIMIT 1',
+            'SELECT stream_id, streamer_id, status, visibility, ended_at FROM live_streams WHERE stream_id = ? LIMIT 1',
             [id]
         );
-        if (streams.length === 0 || streams[0].status !== 'live') {
-            return res.status(404).json({ error: 'Live stream not found or has ended.' });
+        if (streams.length === 0) {
+            return res.status(404).json({ error: 'Live stream not found.', status: 'ended' });
+        }
+        if (streams[0].status !== 'live') {
+            return res.status(410).json({
+                error: 'This LIVE stream has ended.',
+                status: 'ended',
+                endedAt: streams[0].ended_at || null,
+            });
         }
         const allowed = await canViewLiveStream(streams[0], viewerId);
         if (!allowed) {

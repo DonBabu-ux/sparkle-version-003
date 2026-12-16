@@ -41,6 +41,182 @@ const incrementPkScore = (io, streamId, coins) => {
     io.to(`stream:${battle.hostB.streamId}`).emit('stream:pk-update', payload);
 };
 
+const LIVE_INDICATOR_GRACE_SECONDS = Math.max(5, Math.min(120, Number(process.env.LIVE_INDICATOR_GRACE_SECONDS) || 15));
+const STALE_STREAM_HEARTBEAT_SECONDS = Math.max(60, Number(process.env.STALE_STREAM_HEARTBEAT_SECONDS) || 180);
+
+// In-flight termination deduplication
+const terminatedStreamEvents = new Map();
+
+const invalidateLiveCache = async () => {
+    try {
+        const redisService = require('../services/redis.service');
+        if (redisService && typeof redisService.del === 'function') {
+            await redisService.del('live:active_streams').catch(() => {});
+            await redisService.del('live:active_users').catch(() => {});
+        }
+    } catch (_) {}
+};
+
+const buildEndedPayload = async (streamId, extra = {}) => {
+    let row = null;
+    try {
+        const [rows] = await pool.query(
+            `SELECT s.stream_id, s.streamer_id, s.title, s.started_at, s.ended_at, s.peak_viewers, s.viewer_count,
+                    u.username, u.name, u.avatar_url
+             FROM live_streams s
+             JOIN users u ON s.streamer_id = u.user_id
+             WHERE s.stream_id = ? LIMIT 1`,
+            [streamId]
+        );
+        row = rows[0] || null;
+    } catch (_) {}
+
+    const startedMs = row?.started_at ? new Date(row.started_at).getTime() : Date.now();
+    const endedMs = row?.ended_at ? new Date(row.ended_at).getTime() : Date.now();
+    const durationSeconds = Math.max(0, Math.floor((endedMs - startedMs) / 1000));
+    const state = streamState.get(streamId);
+
+    const existingEventId = terminatedStreamEvents.get(streamId);
+    const eventId = existingEventId || `term_${streamId}_${endedMs}`;
+    terminatedStreamEvents.set(streamId, eventId);
+    if (terminatedStreamEvents.size > 500) {
+        const firstKey = terminatedStreamEvents.keys().next().value;
+        if (firstKey) terminatedStreamEvents.delete(firstKey);
+    }
+
+    return {
+        streamId,
+        eventId,
+        status: 'ended',
+        endedAt: new Date(endedMs).toISOString(),
+        indicatorExpiresAt: new Date(endedMs + LIVE_INDICATOR_GRACE_SECONDS * 1000).toISOString(),
+        durationSeconds,
+        reason: extra.reason || 'host_ended',
+        host: row ? {
+            userId: String(row.streamer_id),
+            username: row.username,
+            name: row.name || row.username,
+            avatar_url: row.avatar_url || null,
+        } : null,
+        summary: {
+            durationSeconds,
+            peakViewers: Math.max(Number(row?.peak_viewers) || 0, Number(row?.viewer_count) || 0),
+            totalLikes: state?.likesCount || 0,
+        },
+    };
+};
+
+/**
+ * Authoritatively terminate a LIVE stream: persist ENDED status, emit idempotent
+ * `stream:ended` to viewers and `global:stream-ended` to discovery/Stories, and clean up memory/Redis.
+ */
+const terminateStream = async (io, streamId, actorUserId = null, reason = 'host_ended') => {
+    if (!streamId) return null;
+
+    // Verify ownership if actorUserId provided
+    if (actorUserId) {
+        try {
+            const [rows] = await pool.query('SELECT streamer_id, status FROM live_streams WHERE stream_id = ? LIMIT 1', [streamId]);
+            if (rows.length > 0 && String(rows[0].streamer_id) !== String(actorUserId)) {
+                return null;
+            }
+        } catch (_) {}
+    }
+
+    try {
+        await pool.query(
+            `UPDATE live_streams
+             SET status = 'ended',
+                 ended_at = COALESCE(ended_at, NOW()),
+                 viewer_count = 0,
+                 indicator_expires_at = COALESCE(indicator_expires_at, DATE_ADD(NOW(), INTERVAL ? SECOND))
+             WHERE stream_id = ?`,
+            [LIVE_INDICATOR_GRACE_SECONDS, streamId]
+        );
+    } catch (e) {
+        logger.warn(`Failed to mark stream ended in DB for ${streamId}:`, e.message);
+    }
+
+    const payload = await buildEndedPayload(streamId, { reason });
+
+    // Cancel any active PK battle involving this stream
+    const battleId = streamBattleMap.get(streamId);
+    if (battleId && activePkBattles.has(battleId)) {
+        const battle = activePkBattles.get(battleId);
+        if (battle.timer) clearInterval(battle.timer);
+        battle.state = 'CANCELLED';
+        if (io) {
+            const cancelPayload = {
+                battleId: battle.battleId,
+                state: 'CANCELLED',
+                hostA: battle.hostA,
+                hostB: battle.hostB,
+                remainingSeconds: 0,
+                winner: null,
+            };
+            io.to(`stream:${battle.hostA.streamId}`).emit('stream:pk-update', cancelPayload);
+            io.to(`stream:${battle.hostB.streamId}`).emit('stream:pk-update', cancelPayload);
+        }
+        streamBattleMap.delete(battle.hostA.streamId);
+        streamBattleMap.delete(battle.hostB.streamId);
+        activePkBattles.delete(battleId);
+    }
+
+    streamViewers.delete(streamId);
+    streamState.delete(streamId);
+    await invalidateLiveCache();
+
+    if (io) {
+        io.to(`stream:${streamId}`).emit('stream:ended', payload);
+        io.emit('global:stream-ended', {
+            streamId,
+            streamerId: payload.host?.userId || actorUserId || null,
+            endedAt: payload.endedAt,
+            indicatorExpiresAt: payload.indicatorExpiresAt,
+            reason,
+        });
+    }
+
+    return payload;
+};
+
+let reaperStarted = false;
+const startStaleStreamReaper = (io) => {
+    if (reaperStarted) return;
+    reaperStarted = true;
+
+    const timer = setInterval(async () => {
+        try {
+            const [stale] = await pool.query(
+                `SELECT stream_id, streamer_id
+                 FROM live_streams
+                 WHERE status = 'live'
+                   AND COALESCE(last_heartbeat_at, started_at) < DATE_SUB(NOW(), INTERVAL ? SECOND)
+                 LIMIT 20`,
+                [STALE_STREAM_HEARTBEAT_SECONDS]
+            );
+            for (const row of stale) {
+                const state = streamState.get(row.stream_id);
+                const hostSocketAlive = state?.hostSocketId && io?.sockets?.sockets?.has(state.hostSocketId);
+                if (!hostSocketAlive) {
+                    logger.info(`[LiveStream] Reaping stale stream ${row.stream_id}`);
+                    await terminateStream(io, row.stream_id, null, 'expired');
+                }
+            }
+
+            // Clear expired indicator_expires_at markers (grace period complete)
+            await pool.query(
+                `UPDATE live_streams
+                 SET indicator_expires_at = NULL
+                 WHERE status != 'live' AND indicator_expires_at IS NOT NULL AND indicator_expires_at <= NOW()`
+            ).catch(() => {});
+        } catch (err) {
+            logger.warn('[LiveStream] Stale stream reaper error:', err.message);
+        }
+    }, 60_000);
+    if (timer.unref) timer.unref();
+};
+
 const getOrCreateStreamState = (streamId) => {
     if (!streamState.has(streamId)) {
         streamState.set(streamId, {
@@ -89,6 +265,7 @@ const isHostOrModerator = async (streamId, userId) => {
 
 const handleStreamEvents = (io, socket) => {
     const userId = String(socket.userId || '');
+    startStaleStreamReaper(io);
 
     // Broadcaster announces they are live and ready for viewers
     socket.on('stream:broadcaster-join', async ({ streamId, streamerInfo }) => {
@@ -101,6 +278,10 @@ const handleStreamEvents = (io, socket) => {
         state.hostUserId = userId;
         state.hostSocketId = socket.id;
         state.hostDisconnectedAt = null;
+
+        try {
+            await pool.query('UPDATE live_streams SET last_heartbeat_at = NOW() WHERE stream_id = ? AND status = "live"', [streamId]);
+        } catch (_) {}
 
         if (wasReconnecting) {
             io.to(`stream:${streamId}`).emit('stream:host-reconnected', { streamId });
@@ -118,6 +299,22 @@ const handleStreamEvents = (io, socket) => {
         });
     });
 
+    // Broadcaster heartbeat to prevent stale-stream reaping while active
+    socket.on('stream:heartbeat', async ({ streamId }) => {
+        if (!streamId) return;
+        const state = streamState.get(streamId);
+        if (state && String(state.hostUserId) === userId) {
+            state.hostDisconnectedAt = null;
+            state.hostSocketId = socket.id;
+        }
+        try {
+            await pool.query(
+                'UPDATE live_streams SET last_heartbeat_at = NOW() WHERE stream_id = ? AND streamer_id = ? AND status = "live"',
+                [streamId, userId]
+            );
+        } catch (_) {}
+    });
+
     // Viewer requests to join a live stream
     socket.on('stream:viewer-join', async ({ streamId, userInfo }) => {
         if (!streamId) return;
@@ -128,35 +325,34 @@ const handleStreamEvents = (io, socket) => {
                 'SELECT streamer_id, status, visibility FROM live_streams WHERE stream_id = ? LIMIT 1',
                 [streamId]
             );
-            if (rows.length > 0) {
-                const s = rows[0];
-                if (s.status !== 'live') {
-                    socket.emit('stream:ended', { streamId });
+            if (rows.length === 0 || rows[0].status !== 'live') {
+                const endedPayload = await buildEndedPayload(streamId, { reason: 'already_ended' });
+                socket.emit('stream:ended', endedPayload);
+                return;
+            }
+            const s = rows[0];
+            const hostId = String(s.streamer_id);
+            if (hostId !== userId) {
+                const [blocks] = await pool.query(
+                    'SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?) LIMIT 1',
+                    [hostId, userId, userId, hostId]
+                );
+                if (blocks.length > 0) {
+                    socket.emit('stream:error', { message: 'You cannot view this LIVE stream.' });
                     return;
                 }
-                const hostId = String(s.streamer_id);
-                if (hostId !== userId) {
-                    const [blocks] = await pool.query(
-                        'SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?) LIMIT 1',
-                        [hostId, userId, userId, hostId]
+                if (s.visibility === 'nobody') {
+                    socket.emit('stream:error', { message: 'This LIVE stream is private.' });
+                    return;
+                }
+                if (s.visibility === 'followers') {
+                    const [follows] = await pool.query(
+                        'SELECT 1 FROM follows WHERE follower_id = ? AND following_id = ? LIMIT 1',
+                        [userId, hostId]
                     );
-                    if (blocks.length > 0) {
-                        socket.emit('stream:error', { message: 'You cannot view this LIVE stream.' });
+                    if (follows.length === 0) {
+                        socket.emit('stream:error', { message: 'Only followers can watch this LIVE stream.' });
                         return;
-                    }
-                    if (s.visibility === 'nobody') {
-                        socket.emit('stream:error', { message: 'This LIVE stream is private.' });
-                        return;
-                    }
-                    if (s.visibility === 'followers') {
-                        const [follows] = await pool.query(
-                            'SELECT 1 FROM follows WHERE follower_id = ? AND following_id = ? LIMIT 1',
-                            [userId, hostId]
-                        );
-                        if (follows.length === 0) {
-                            socket.emit('stream:error', { message: 'Only followers can watch this LIVE stream.' });
-                            return;
-                        }
                     }
                 }
             }
@@ -223,9 +419,12 @@ const handleStreamEvents = (io, socket) => {
             });
         }
 
-        // Update viewer count in DB
+        // Update viewer count & peak_viewers in DB
         try {
-            await pool.query('UPDATE live_streams SET viewer_count = ? WHERE stream_id = ?', [currentViewerCount, streamId]);
+            await pool.query(
+                'UPDATE live_streams SET viewer_count = ?, peak_viewers = GREATEST(COALESCE(peak_viewers, 0), ?) WHERE stream_id = ?',
+                [currentViewerCount, currentViewerCount, streamId]
+            );
         } catch (e) {
             logger.warn(`Failed to update viewer count for ${streamId}:`, e.message);
         }
@@ -727,18 +926,8 @@ const handleStreamEvents = (io, socket) => {
     // Broadcaster explicitly ends stream
     socket.on('stream:end', async ({ streamId }) => {
         if (!streamId) return;
-        io.to(`stream:${streamId}`).emit('stream:ended', { streamId });
-        io.emit('global:stream-ended', { streamId, streamerId: userId });
-
-        streamViewers.delete(streamId);
-        streamState.delete(streamId);
         socketStream.delete(socket.id);
-
-        try {
-            await pool.query('UPDATE live_streams SET status = "ended", ended_at = NOW(), viewer_count = 0 WHERE stream_id = ?', [streamId]);
-        } catch (e) {
-            logger.warn(`Failed to mark stream ended in DB:`, e.message);
-        }
+        await terminateStream(io, streamId, userId, 'host_ended');
     });
 
     // Cleanup on disconnect
@@ -758,6 +947,12 @@ const handleStreamEvents = (io, socket) => {
     });
 };
 
-module.exports = { handleStreamEvents, incrementPkScore };
+module.exports = {
+    handleStreamEvents,
+    incrementPkScore,
+    terminateStream,
+    buildEndedPayload,
+    LIVE_INDICATOR_GRACE_SECONDS,
+};
 
 

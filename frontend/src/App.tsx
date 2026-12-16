@@ -576,10 +576,23 @@ function App() {
 
     socket.on('global:stream-started', onStreamStarted);
     socket.on('global:stream-ended', onStreamEnded);
+    const onSocketReconnect = () => {
+      useLiveStore.getState().fetchActiveStreams();
+    };
+    socket.on('connect', onSocketReconnect);
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        useLiveStore.getState().fetchActiveStreams();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       socket.off('global:stream-started', onStreamStarted);
       socket.off('global:stream-ended', onStreamEnded);
+      socket.off('connect', onSocketReconnect);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [socket]);
 

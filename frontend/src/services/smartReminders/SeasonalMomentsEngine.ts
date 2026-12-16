@@ -10,6 +10,7 @@ import { localMediaPool, type MomentMediaCategory } from './LocalMediaPool';
 import { smartMediaComposer } from './SmartMediaComposer';
 import { localMomentsBridge } from './LocalMomentsBridge';
 import { sparkleNotificationSoundManager } from '../SparkleNotificationSoundManager';
+import { centralNotificationPolicy } from './CentralNotificationPolicy';
 import type {
   SeasonalCelebrationSettings,
   SmartReminderSettings,
@@ -275,6 +276,15 @@ class SeasonalMomentsEngineService {
       });
 
       if (localMomentsBridge.isNativeAndroid()) {
+        const policy = centralNotificationPolicy.evaluate({
+          key: `seasonal_${pkg.occasionKey}_v${pkg.version}`,
+          domain: 'seasonal',
+          templateId: pkg.occasionKey,
+          targetTimeMs: pkg.triggerAt.getTime(),
+          expiresAtMs: pkg.expiresAt.getTime(),
+        });
+        if (!policy.allowed) continue;
+
         const ok = await localMomentsBridge.scheduleMoment({
           id: composed.id,
           title: composed.title,
@@ -293,6 +303,13 @@ class SeasonalMomentsEngineService {
         });
         if (ok) {
           this.scheduledVersions.set(pkg.occasionKey, pkg.version);
+          centralNotificationPolicy.recordScheduled({
+            key: `seasonal_${pkg.occasionKey}_v${pkg.version}`,
+            domain: 'seasonal',
+            templateId: pkg.occasionKey,
+            scheduledFor: pkg.triggerAt.getTime(),
+            expiresAt: pkg.expiresAt.getTime(),
+          });
           scheduledCount++;
         }
       } else {

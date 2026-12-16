@@ -26,8 +26,10 @@ import { StarCommentSheet } from '../components/live/StarCommentSheet';
 import { GiftPanelSheet } from '../components/live/GiftPanelSheet';
 import { CoinRechargeSheet } from '../components/live/CoinRechargeSheet';
 import { EmoteTraySheet } from '../components/live/EmoteTraySheet';
+import { LiveEndedOverlay, type LiveEndedSummary } from '../components/live/LiveEndedOverlay';
 import { SparkleCoinIcon, GiftArtwork } from '../components/live/SparkleLiveArtwork';
 import { PKBattleOverlay, type PkBattleData } from '../components/live/PKBattleOverlay';
+import { useLiveStore } from '../store/liveStore';
 import type {
   LiveStream,
   StreamComment,
@@ -219,10 +221,12 @@ export default function Streams() {
     is_live_now: boolean;
   }[]>([]);
 
-  // Network Resilience State
+  // Network Resilience & Ended Summary State
   const [hostReconnectingNotice, setHostReconnectingNotice] = useState(false);
+  const [endedSummary, setEndedSummary] = useState<LiveEndedSummary | null>(null);
   const viewerReconnectAttemptsRef = useRef(0);
   const viewerReconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handledTerminationIdsRef = useRef<Set<string>>(new Set());
 
   // ── 1. Check Live Eligibility & Wallet Balance ───────────────────────────────
   useEffect(() => {
@@ -321,19 +325,26 @@ export default function Streams() {
     }
   }, [searchParams, loading, streams]);
 
-  // ── 4. Broadcast Duration & Peak Viewers Tracker ────────────────────────────
+  // ── 4. Broadcast Duration, Peak Viewers & Heartbeat ─────────────────────────
   useEffect(() => {
-    if (broadcastStartTime && isBroadcasting) {
+    if (broadcastStartTime && isBroadcasting && currentStreamId) {
       durationIntervalRef.current = setInterval(() => {
         setBroadcastDuration(formatDuration(broadcastStartTime));
       }, 1000);
+      const hbInterval = setInterval(() => {
+        socket?.emit('stream:heartbeat', { streamId: currentStreamId });
+      }, 25_000);
+      return () => {
+        if (durationIntervalRef.current) clearInterval(durationIntervalRef.current);
+        clearInterval(hbInterval);
+      };
     } else {
       if (durationIntervalRef.current) clearInterval(durationIntervalRef.current);
     }
     return () => {
       if (durationIntervalRef.current) clearInterval(durationIntervalRef.current);
     };
-  }, [broadcastStartTime, isBroadcasting]);
+  }, [broadcastStartTime, isBroadcasting, currentStreamId, socket]);
 
   useEffect(() => {
     if (broadcastViewerCount > peakViewerCount) {
@@ -496,9 +507,31 @@ export default function Streams() {
           const baseDelay = Math.min(8000, 1000 * Math.pow(2, attempt));
           const jitter = Math.floor(Math.random() * 400);
           if (viewerReconnectTimerRef.current) clearTimeout(viewerReconnectTimerRef.current);
-          viewerReconnectTimerRef.current = setTimeout(() => {
+          viewerReconnectTimerRef.current = setTimeout(async () => {
             const activeId = watchingStreamRef.current?.stream_id || watchingStreamRef.current?.id;
             if (!activeId) return;
+
+            // Revalidate session status with backend before attempting WebRTC recovery
+            try {
+              const { data: statusData } = await api.get(`/streams/${activeId}/stats`);
+              if (statusData?.status && statusData.status !== 'live') {
+                handleStreamEnded({
+                  streamId: activeId,
+                  durationSeconds: statusData.duration_seconds,
+                  summary: {
+                    durationSeconds: statusData.duration_seconds,
+                    peakViewers: statusData.viewer_count || 0,
+                  },
+                });
+                return;
+              }
+            } catch (err: any) {
+              if (err?.response?.status === 404 || err?.response?.status === 410) {
+                handleStreamEnded({ streamId: activeId });
+                return;
+              }
+            }
+
             try {
               pc.restartIce?.();
             } catch {}
@@ -635,17 +668,49 @@ export default function Streams() {
       setPkBattle(battle);
     };
 
-    const handleStreamEnded = (data: { streamId: string }) => {
-      const activeId = watchingStreamRef.current?.stream_id || watchingStreamRef.current?.id;
-      if (activeId === data.streamId) {
-        if (viewerReconnectTimerRef.current) {
-          clearTimeout(viewerReconnectTimerRef.current);
-          viewerReconnectTimerRef.current = null;
-        }
-        setHostReconnectingNotice(false);
-        setViewerState('ended');
-        cleanupViewer();
+    const handleStreamEnded = (data: {
+      streamId: string;
+      eventId?: string;
+      durationSeconds?: number;
+      host?: { userId: string; username: string; name?: string; avatar_url?: string | null } | null;
+      summary?: { durationSeconds?: number; peakViewers?: number; totalLikes?: number };
+    }) => {
+      const watched = watchingStreamRef.current;
+      const activeId = watched?.stream_id || watched?.id;
+      if (!activeId || activeId !== data.streamId) return;
+
+      const dedupKey = data.eventId || `ended_${data.streamId}`;
+      if (handledTerminationIdsRef.current.has(dedupKey)) return;
+      handledTerminationIdsRef.current.add(dedupKey);
+
+      if (viewerReconnectTimerRef.current) {
+        clearTimeout(viewerReconnectTimerRef.current);
+        viewerReconnectTimerRef.current = null;
       }
+
+      // Close any open overlay sheets so viewer transitions cleanly
+      setShowGiftsDrawer(false);
+      setShowStarCommentSheet(false);
+      setShowGuestRequestSheet(false);
+      setShowRechargeSheet(false);
+      setShowEmoteTray(false);
+      setSelectedCommentForMod(null);
+      setPkBattle(null);
+      setHostReconnectingNotice(false);
+
+      setEndedSummary({
+        streamId: data.streamId,
+        hostUsername: data.host?.username || watched?.username || 'Creator',
+        hostName: data.host?.name || watched?.name,
+        hostAvatar: data.host?.avatar_url || watched?.avatar_url || null,
+        durationSeconds: data.summary?.durationSeconds ?? data.durationSeconds,
+        peakViewers: data.summary?.peakViewers,
+        totalLikes: data.summary?.totalLikes,
+      });
+
+      useLiveStore.getState().removeStream(data.streamId, data.host?.userId || watched?.streamer_id);
+      setViewerState('ended');
+      cleanupViewer();
     };
 
     const handleViewerCountUpdate = (data: { streamId: string; viewerCount: number }) => {
@@ -1678,6 +1743,14 @@ export default function Streams() {
       if (incomingPkInvite) { setIncomingPkInvite(null); return true; }
       if (hostState === 'PREVIEW') { closeGoLivePreview(); return true; }
       if (isBroadcasting) { setShowEndConfirmModal(true); return true; }
+      if (viewerState === 'ended') {
+        cleanupViewer();
+        setWatchingStream(null);
+        setEndedSummary(null);
+        setViewerState('idle');
+        loadStreams();
+        return true;
+      }
       if (watchingStream) { leaveStream(); return true; }
       return false;
     };
@@ -1737,6 +1810,37 @@ export default function Streams() {
           Loading Sparkle LIVE...
         </p>
       </div>
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // RENDER: VIEWER ENDED SCREEN (Clean termination, no frozen video)
+  // ═══════════════════════════════════════════════════════════════════════════
+  if (watchingStream && viewerState === 'ended') {
+    const summary: LiveEndedSummary = endedSummary || {
+      streamId: watchingStream.stream_id || watchingStream.id || '',
+      hostUsername: watchingStream.username,
+      hostName: watchingStream.name,
+      hostAvatar: watchingStream.avatar_url || null,
+    };
+    return (
+      <LiveEndedOverlay
+        summary={summary}
+        onBackToDiscovery={() => {
+          cleanupViewer();
+          setWatchingStream(null);
+          setEndedSummary(null);
+          setViewerState('idle');
+          loadStreams();
+        }}
+        onGoHome={() => {
+          cleanupViewer();
+          setWatchingStream(null);
+          setEndedSummary(null);
+          setViewerState('idle');
+          navigate('/dashboard');
+        }}
+      />
     );
   }
 
@@ -1806,24 +1910,6 @@ export default function Streams() {
               opponentVideoRef={opponentVideoRef}
               onDismissResult={() => setPkBattle(null)}
             />
-          )}
-
-          {viewerState === 'ended' && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#0a0a0f] z-30 p-6 text-center">
-              <div className="w-16 h-16 rounded-full bg-white/5 flex items-center justify-center">
-                <Radio size={36} className="text-[#ff1493]" />
-              </div>
-              <div>
-                <p className="text-xl font-black text-white">Stream Ended</p>
-                <p className="text-xs text-white/50 mt-1">The host has ended this live broadcast.</p>
-              </div>
-              <button
-                onClick={() => { cleanupViewer(); setWatchingStream(null); setViewerState('idle'); loadStreams(); }}
-                className="px-6 py-3 rounded-full bg-[#ff1493] hover:bg-[#ff2d87] text-white font-bold text-sm transition-colors active:scale-95"
-              >
-                Back to Streams
-              </button>
-            </div>
           )}
 
           {viewerState === 'failed' && (

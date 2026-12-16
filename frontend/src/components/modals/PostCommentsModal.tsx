@@ -28,6 +28,8 @@ interface Comment {
   like_count: number;
   is_liked: boolean;
   replies?: Comment[];
+  /** 1 when the comment author's account is deleted/anonymized. */
+  author_deleted?: boolean | number;
 }
 
 interface PostCommentsModalProps {
@@ -531,6 +533,13 @@ function CommentItem({
   const isGroupAdmin = post.group_id && (post.user_role === 'admin' || post.user_role === 'owner' || post.user_role === 'moderator');
   const canDelete = isAuthor || isGroupAdmin || currentUser?.role === 'admin';
 
+  // Detect deleted author (same logic as PostCard)
+  const isDeletedAuthor = Boolean(
+    comment.author_deleted ||
+    comment.name === 'Deleted User' ||
+    /^deleted(_user)?_/.test(comment.username || '')
+  );
+
   const hasReplies = comment.replies && comment.replies.length > 0;
 
   const timeAgo = (dateStr: string) => {
@@ -545,6 +554,7 @@ function CommentItem({
   };
 
   const handleProfileClick = () => {
+    if (isDeletedAuthor) return;
     onCloseModal();
     window.location.href = `/profile/${comment.username}`;
   };
@@ -573,19 +583,33 @@ function CommentItem({
   };
 
   return (
-    <div className="flex gap-2 w-full pb-1">
-      <img 
-        src={comment.avatar_url || '/uploads/avatars/no-profile.png'}
-        className="w-8 h-8 rounded-full object-cover border border-black/5 dark:border-white/10 shrink-0 mt-1 cursor-pointer" 
-        onClick={handleProfileClick}
-        alt="" 
-      />
-      
-      <div className="flex-1 flex flex-col min-w-0">
-        <div className="px-1 py-0.5">
-          <p onClick={handleProfileClick} className="font-bold text-[14px] text-[#18181b] dark:text-white cursor-pointer hover:underline inline-block mr-2">
-            {comment.username}
-          </p>
+      <div className="flex gap-2 w-full pb-1">
+        {isDeletedAuthor ? (
+          <img 
+            src="/uploads/avatars/no-profile.png"
+            className="w-8 h-8 rounded-full object-cover border border-black/5 dark:border-white/10 shrink-0 mt-1" 
+            alt="" 
+          />
+        ) : (
+          <img 
+            src={comment.avatar_url || '/uploads/avatars/no-profile.png'}
+            className="w-8 h-8 rounded-full object-cover border border-black/5 dark:border-white/10 shrink-0 mt-1 cursor-pointer" 
+            onClick={handleProfileClick}
+            alt="" 
+          />
+        )}
+        
+        <div className="flex-1 flex flex-col min-w-0">
+          <div className="px-1 py-0.5">
+            {isDeletedAuthor ? (
+              <p className="font-bold text-[14px] text-[#18181b] dark:text-white inline-block mr-2">
+                Deleted User
+              </p>
+            ) : (
+              <p onClick={handleProfileClick} className="font-bold text-[14px] text-[#18181b] dark:text-white cursor-pointer hover:underline inline-block mr-2">
+                {comment.username}
+              </p>
+            )}
           <div className="text-[14px] text-black/90 dark:text-white/90 break-words whitespace-pre-wrap leading-[1.4] tracking-tight inline">
             {isEditing ? (
               <div className="flex flex-col gap-2 mt-1">

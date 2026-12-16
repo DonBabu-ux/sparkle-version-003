@@ -253,7 +253,10 @@ class DeviceContextManager {
     let networkCategory: 'WIFI' | 'MOBILE_DATA' | 'OFFLINE' | 'LOW_CONNECTIVITY' | 'UNKNOWN' = 'UNKNOWN';
     if (snap.networkQuality === 'offline' || snap.networkTransport === 'offline') {
       networkCategory = 'OFFLINE';
-    } else if (snap.networkQuality === 'poor') {
+    } else if (snap.networkQuality === 'weak' || snap.networkQuality === 'unstable') {
+      // 'weak' / 'unstable' are the only degraded classes NetworkQualityClass
+      // defines (see NetworkStatusProvider's 2g/3g mapping); comparing against
+      // a 'poor' class that no producer can emit left LOW_CONNECTIVITY dead.
       networkCategory = 'LOW_CONNECTIVITY';
     } else if (snap.networkTransport === 'wifi') {
       networkCategory = 'WIFI';

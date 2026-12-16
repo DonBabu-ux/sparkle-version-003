@@ -1,4 +1,4 @@
-import { registerPlugin } from '@capacitor/core';
+import { registerPluginOnce } from '../utils/pluginRegistry';
 
 /**
  * Native screen-capture protection (FLAG_SECURE on Android).
@@ -21,4 +21,4 @@ export interface PrivacyProtectionPlugin {
   ): Promise<{ remove: () => void }>;
 }
 
-export const PrivacyProtection = registerPlugin<PrivacyProtectionPlugin>('PrivacyProtection');
+export const PrivacyProtection = registerPluginOnce<PrivacyProtectionPlugin>('PrivacyProtection');

@@ -99,6 +99,9 @@ const PUBLIC_BY_DESIGN2 = new Set([
     'api/confession.routes.js::/:id', 'api/confession.routes.js::/:id/comments',
     // Public reference/config surfaces.
     'api/index.js::/csrf-token', 'api/index.js::/health',
+    // Liveness/readiness split of /health: monitors and the frontend failover
+    // manager poll both unauthenticated; neither touches user data.
+    'api/index.js::/health/live', 'api/index.js::/health/ready',
     'api/legal.routes.js::/documents', 'api/legal.routes.js::/documents/:id',
     'api/legal.routes.js::/documents/:id/download', 'api/legal.routes.js::/inquiries',
     'api/legal.routes.js::/inquiries/track/:reference',

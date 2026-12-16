@@ -463,7 +463,10 @@ router.get(
             const campaigns = await seasonal.listAllAdminCampaigns();
             res.json({ success: true, campaigns });
         } catch (err) {
-            res.status(500).json({ error: err.message });
+            // A fixed message: echoing err.message would hand the driver's
+            // internal detail (query text, table names) to the client.
+            logger.error('Admin SIC campaigns list failed:', err);
+            res.status(500).json({ error: 'Failed to load SIC campaigns' });
         }
     }
 );

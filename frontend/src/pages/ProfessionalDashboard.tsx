@@ -10,6 +10,7 @@ import { useUserStore } from '../store/userStore';
 import { AutoWithdrawalModal } from '../components/modals/AutoWithdrawalModal';
 import BoostConnectModal from '../components/modals/BoostConnectModal';
 import { logger } from '../utils/logger';
+import { analytics } from '../services/analytics';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface WalletSummary {
@@ -209,6 +210,9 @@ function DepositModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: 
     setLoading(true); setError('');
     try {
       const res = await api.post('/wallet/deposit', { amountCents, method, phone: normalizedPhone || undefined });
+      // Funnel: money entering the wallet is the revenue signal; the reference
+      // ties the event to the Paystack transaction if it never completes.
+      analytics.track('deposit_requested', { method, amountCents, reference: res.data.reference });
       if (res.data.reference) {
         setTxnRef(res.data.reference);
       }
@@ -423,6 +427,9 @@ function WithdrawModal({ wallet, onClose, onSuccess }: { wallet: WalletSummary |
     setLoading(true); setError('');
     try {
       await api.post('/wallet/withdraw', { amountCents, method, accountName, accountNumber, bankCode, phone: normalizedPhone || undefined });
+      // Funnel: withdrawals are the moment a creator decides the payout
+      // works; no amount is logged, only that it happened.
+      analytics.track('withdraw_requested', { method, amountCents });
       setDone(true);
       onSuccess();
     } catch (e: any) {

@@ -2,7 +2,7 @@
 // Idempotent migration: adds metadata TEXT column to messages table
 
 require('dotenv').config();
-const pool = require('./config/database');
+const pool = require('../../config/database');
 
 async function migrate() {
   console.log('[migrate-messages-metadata] Checking messages table...');

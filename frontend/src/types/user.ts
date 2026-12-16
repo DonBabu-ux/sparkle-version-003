@@ -46,6 +46,10 @@ export interface User {
   // Settings / privacy preferences (server user_settings shape)
   user_type?: string;
   push_notifications?: number;
+  // Notification toggles read straight off the users row (tinyint 1/0):
+  // message notifications per type, and the suppress-previews-in-tray switch.
+  notifications_messages?: number;
+  auto_suppress_notifications?: number;
   message_privacy?: string;
   last_seen_privacy?: string;
   chat_theme?: string;

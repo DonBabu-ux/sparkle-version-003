@@ -3,6 +3,19 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { UploadFileDB } from '../services/uploadFileDB';
 import { logger } from '../utils/logger';
 
+/**
+ * Blob URLs keep the underlying file in memory until they are revoked, so a
+ * failed revoke is a silent memory leak across a long session of story
+ * uploads — worth one log line, not silence.
+ */
+function revokeBlobUrl(url: string): void {
+  try {
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    logger.warn('Failed to revoke blob URL (the asset stays in memory):', e);
+  }
+}
+
 export type JobPriority = 'HIGH' | 'NORMAL' | 'LOW';
 
 export type JobState = 
@@ -106,14 +119,10 @@ export const useUploadStore = create<UploadState>()(
         // Cleanup cache when canceled
         const job = state.jobs.find(j => j.uploadId === uploadId);
         if (job && job.localUri && job.localUri.startsWith('blob:')) {
-          try {
-            URL.revokeObjectURL(job.localUri);
-          } catch (e) {}
+          revokeBlobUrl(job.localUri);
         }
         if (job && job.thumbnailUri && job.thumbnailUri.startsWith('blob:')) {
-          try {
-            URL.revokeObjectURL(job.thumbnailUri);
-          } catch (e) {}
+          revokeBlobUrl(job.thumbnailUri);
         }
         UploadFileDB.deleteFile(uploadId).catch(logger.error);
 
@@ -128,14 +137,10 @@ export const useUploadStore = create<UploadState>()(
         // Cleanup cache when discarded
         const job = state.jobs.find(j => j.uploadId === uploadId);
         if (job && job.localUri && job.localUri.startsWith('blob:')) {
-          try {
-            URL.revokeObjectURL(job.localUri);
-          } catch (e) {}
+          revokeBlobUrl(job.localUri);
         }
         if (job && job.thumbnailUri && job.thumbnailUri.startsWith('blob:')) {
-          try {
-            URL.revokeObjectURL(job.thumbnailUri);
-          } catch (e) {}
+          revokeBlobUrl(job.thumbnailUri);
         }
         UploadFileDB.deleteFile(uploadId).catch(logger.error);
 
@@ -150,15 +155,11 @@ export const useUploadStore = create<UploadState>()(
         const finishedJobs = state.jobs.filter(j => j.status === 'PUBLISHED' || j.status === 'CANCELLED');
         
         finishedJobs.forEach(job => {
-          if (job.localUri && job.localUri.startsWith('blob:')) {
-            try {
-              URL.revokeObjectURL(job.localUri);
-            } catch (e) {}
+if (job.localUri && job.localUri.startsWith('blob:')) {
+            revokeBlobUrl(job.localUri);
           }
           if (job.thumbnailUri && job.thumbnailUri.startsWith('blob:')) {
-            try {
-              URL.revokeObjectURL(job.thumbnailUri);
-            } catch (e) {}
+            revokeBlobUrl(job.thumbnailUri);
           }
           UploadFileDB.deleteFile(job.uploadId).catch(logger.error);
         });

@@ -1,0 +1,6 @@
+{
+  "ignoreRules": [],
+  "ignorePaths": [
+    "android/app/src/main/assets/public"
+  ]
+}

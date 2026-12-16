@@ -1,5 +1,5 @@
 require('dotenv').config();
-const pool = require('./config/database');
+const pool = require('../backend/config/database');
 
 async function checkCols() {
     try {

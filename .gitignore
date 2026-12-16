@@ -122,3 +122,6 @@ docs/walks/**
 frontend/android/app/src/main/assets/public/
 scripts/tmp-*.cjs
 **/tmp-*.cjs
+
+# Release signing keys - never commit these
+*.keystore

@@ -3,7 +3,7 @@
 // Requires GOOGLE_APPLICATION_CREDENTIALS env var or service account JSON object
 
 const admin = require('firebase-admin');
-const logger = require('../utils/logger');
+const logger = require('../backend/utils/logger');
 
 function initializeFirebaseAdmin() {
   try {

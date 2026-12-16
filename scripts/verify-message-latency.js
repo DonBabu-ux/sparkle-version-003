@@ -1,6 +1,6 @@
 require('dotenv').config();
-const Message = require('../models/Message');
-const db = require('../config/database');
+const Message = require('../backend/models/Message');
+const db = require('../backend/config/database');
 const crypto = require('crypto');
 
 async function runLatencyAndIdempotencyTests() {

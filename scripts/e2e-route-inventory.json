@@ -8,6 +8,7 @@
     "/verify-email",
     "/recovery",
     "/onboarding",
+    "/onboarding/setup",
     "/onboarding/about",
     "/onboarding/sheets",
     "/onboarding/sheet",

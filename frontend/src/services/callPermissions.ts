@@ -1,5 +1,6 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
 import { logger } from '../utils/logger';
+import { registerPluginOnce } from '../utils/pluginRegistry';
 
 export type NativeAudioRoute = 'speaker' | 'earpiece' | 'bluetooth' | 'headphones';
 
@@ -29,7 +30,7 @@ export interface CallPermissionsPluginInterface {
   resetAudioRoute(): Promise<void>;
 }
 
-export const NativeCallPermissions = registerPlugin<CallPermissionsPluginInterface>('CallPermissions');
+export const NativeCallPermissions = registerPluginOnce<CallPermissionsPluginInterface>('CallPermissions');
 
 /**
  * Pre-checks and requests required microphone/camera permissions before WebRTC

@@ -13,9 +13,11 @@ import type { AuthErrorInfo } from '../utils/authErrorClassifier';
 import { getRoleFromToken } from '../utils/tokenUtils';
 import { getPostLoginRoute } from '../utils/adminRoute';
 import { recordDeviceSession } from '../utils/deviceSession';
+import { analytics } from '../services/analytics';
+import { crashReporting } from '../services/crashReporting';
 import AuthErrorCard from '../components/auth/AuthErrorCard';
 
-const HERO_IMAGE = 'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?w=640&q=80&auto=format';
+const HERO_IMAGE = 'https://cdn.pixabay.com/photo/2016/11/15/16/10/student-1826682_1280.jpg';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -139,6 +141,11 @@ export default function Login() {
         setSuccessView('Welcome back!');
         login(data.token, data.refreshToken || '', data.user);
         recordDeviceSession(data.user?.user_id, data.sessionId);
+        // Funnel: a real login is the top of every retention funnel, and the
+        // identifier ties future crashes to this account in Crashlytics.
+        analytics.track('login_succeeded', { role: data.user?.role ?? getRoleFromToken(data.token) });
+        analytics.identify(data.user?.user_id ?? 'unknown');
+        crashReporting.setUserId(String(data.user?.user_id ?? 'anonymous'));
         const targetRoute = data.next?.route === '/onboarding'
           ? '/onboarding'
           : getPostLoginRoute(data.user?.role ?? getRoleFromToken(data.token));
@@ -332,7 +339,7 @@ export default function Login() {
           <div className="relative overflow-hidden rounded-3xl border border-[#e6d8e1] shadow-sm dark:border-zinc-700">
             <img
               src={HERO_IMAGE}
-              alt="Students connecting on campus"
+              alt="Students smiling together outside a campus building"
               className="h-72 w-full object-cover"
             />
             <div className="absolute inset-0 bg-[#18181b]/60 dark:bg-zinc-900/70" />
@@ -538,7 +545,7 @@ export default function Login() {
                           value={digit}
                           onChange={(e) => handlePinInput(i, e)}
                           onKeyDown={(e) => handlePinKeyDown(i, e)}
-                          className="h-13 w-11 rounded-xl border-2 border-[#e6d8e1] bg-[#f6eef3] text-center text-xl font-bold text-[#18181b] outline-none transition-colors focus:border-[#ff1493] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                          className="h-12 w-11 rounded-xl border-2 border-[#e6d8e1] bg-[#f6eef3] text-center text-xl font-bold text-[#18181b] outline-none transition-colors focus:border-[#ff1493] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                           aria-label={`PIN digit ${i + 1}`}
                           autoFocus={i === 0}
                         />

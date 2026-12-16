@@ -90,6 +90,21 @@ const TikTokLoader = () => (
 
 // Using imported CommentIcon (aliased MessageCircle) instead of local SVG to maintain Lucide consistency
 
+/**
+ * A deleted creator has no reachable profile, so the card's avatar and
+ * username must not navigate to /profile/<username> — that route 404s and
+ * leaks the anonymized id. The backend sends author_deleted; the name /
+ * username fallbacks catch rows served before that flag existed.
+ */
+const isDeletedAuthor = (m: {
+  author_deleted?: boolean | number;
+  user_name?: string;
+  username?: string;
+}): boolean =>
+  Boolean(m.author_deleted) ||
+  m.user_name === 'Deleted User' ||
+  /^deleted(_user)?_/.test(m.username || '');
+
 const ReelItem = React.memo(({ 
   moment, 
   onLike, 
@@ -597,9 +612,9 @@ const ReelItem = React.memo(({
         <div className="relative mb-2 group/avatar">
           <img 
             src={getMediaUrl(moment.avatar_url) || '/uploads/avatars/no-profile.png'}
-            className="w-11 h-11 rounded-full border-2 border-white object-cover cursor-pointer shadow-xl transition-all group-hover/avatar:scale-110" 
+            className={clsx('w-11 h-11 rounded-full border-2 border-white object-cover shadow-xl transition-all group-hover/avatar:scale-110', isDeletedAuthor(moment) ? '' : 'cursor-pointer')}
             alt=""
-            onClick={(e) => { e.stopPropagation(); navigate(`/profile/${moment.username}`); }}
+            onClick={(e) => { e.stopPropagation(); if (!isDeletedAuthor(moment)) navigate(`/profile/${moment.username}`); }}
           />
           {!moment.is_following && (
             <button 
@@ -697,8 +712,8 @@ onShare(moment);
       {/* Info Overlay (Rationalized) */}
       <div className="absolute inset-x-0 bottom-[calc(3.5rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] md:bottom-0 p-5 pb-8 z-10 flex flex-col gap-2 pointer-events-none">
         <div className="flex items-center gap-3">
-          <div className="text-[17px] font-semibold text-white tracking-tight pointer-events-auto cursor-pointer flex items-center gap-1.5 drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] not-italic normal-case" onClick={(e) => { e.stopPropagation(); navigate(`/profile/${moment.username}`); }}>
-            @{moment.username}
+          <div className={clsx('text-[17px] font-semibold text-white tracking-tight pointer-events-auto flex items-center gap-1.5 drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] not-italic normal-case', isDeletedAuthor(moment) ? '' : 'cursor-pointer')} onClick={(e) => { e.stopPropagation(); if (!isDeletedAuthor(moment)) navigate(`/profile/${moment.username}`); }}>
+            {isDeletedAuthor(moment) ? 'Deleted User' : `@${moment.username}`}
           </div>
           {!moment.is_following && (
             <button 

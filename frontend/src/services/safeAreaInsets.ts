@@ -1,4 +1,5 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
+import { registerPluginOnce } from '../utils/pluginRegistry';
 import { logger } from '../utils/logger';
 
 /**
@@ -40,7 +41,7 @@ interface InsetsPayload extends SafeAreaInsets {
   imeVisible?: boolean;
 }
 
-const SparkleInsets = registerPlugin<SparkleInsetsPlugin>('SparkleInsets');
+const SparkleInsets = registerPluginOnce<SparkleInsetsPlugin>('SparkleInsets');
 
 const CSS_VARS: Record<keyof SafeAreaInsets, string> = {
   top: '--safe-area-inset-top',

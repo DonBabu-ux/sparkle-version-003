@@ -45,6 +45,7 @@ export interface Post {
   comments_count?: number;
   comments?: number;
   share_count?: number;
+  shares?: number;
   top_liker_name?: string;
   media_files?: { url: string; type: string }[];
   group_id?: string;

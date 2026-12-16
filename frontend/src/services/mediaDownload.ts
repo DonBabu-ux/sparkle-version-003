@@ -1,6 +1,7 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
+import { registerPluginOnce } from '../utils/pluginRegistry';
 
-const MediaStoreSaver = registerPlugin<{
+const MediaStoreSaver = registerPluginOnce<{
   saveToDownloads(options: {
     data: string;
     mimeType: string;

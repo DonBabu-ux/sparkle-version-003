@@ -1,4 +1,5 @@
-import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import { type PluginListenerHandle } from '@capacitor/core';
+import { registerPluginOnce } from '../../utils/pluginRegistry';
 
 export interface NativeDeviceContextPayload {
   timestamp: number;
@@ -76,4 +77,4 @@ export interface SparkleIntelligencePluginInterface {
   ): Promise<PluginListenerHandle>;
 }
 
-export const SparkleIntelligenceNative = registerPlugin<SparkleIntelligencePluginInterface>('SparkleIntelligence');
+export const SparkleIntelligenceNative = registerPluginOnce<SparkleIntelligencePluginInterface>('SparkleIntelligence');

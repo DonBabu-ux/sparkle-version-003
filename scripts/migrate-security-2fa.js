@@ -1,6 +1,6 @@
 require('dotenv').config();
-const pool = require('../config/database');
-const logger = require('../utils/logger');
+const pool = require('../backend/config/database');
+const logger = require('../backend/utils/logger');
 
 async function migrateSecurity2FA() {
     try {

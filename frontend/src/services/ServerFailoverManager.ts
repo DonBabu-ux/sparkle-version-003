@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { logger } from '../utils/logger';
 
 export interface ServerEndpointConfig {
@@ -58,11 +59,33 @@ class ServerFailoverManagerClass {
     }
   }
 
+  /**
+   * Web dev (the vite dev server) reaches the backend through the local
+   * proxy, so the Render origins are irrelevant there: probing them only
+   * produces CORS console noise, and a 503 while the local backend
+   * restarts must never switch the app onto a dead remote host. Native
+   * builds — including Capacitor live-reload, which runs DEV mode — still
+   * talk to the real servers and keep full failover behaviour.
+   */
+  private isLocalWebDev(): boolean {
+    try {
+      return import.meta.env.DEV && !Capacitor.isNativePlatform();
+    } catch {
+      return false;
+    }
+  }
+
   public init(): void {
     if (this.isInitialized) return;
     this.isInitialized = true;
+
+    if (this.isLocalWebDev()) {
+      logger.log('[Failover] Local web dev: remote health probing and failover disabled (backend is proxied at /api)');
+      return;
+    }
+
     logger.log(`[Failover] Initialized with active server: ${this.activeServerId} (${this.getActiveServer().origin})`);
-    
+
     // Quick probe on startup
     void this.checkHealth();
     this.startHealthPolling();
@@ -116,6 +139,10 @@ class ServerFailoverManagerClass {
   }
 
   public switchActiveServer(nextId: 'primary' | 'backup', reason: string): void {
+    if (this.isLocalWebDev()) {
+      // Never leave the local proxy for a remote host while developing on web.
+      return;
+    }
     if (this.activeServerId === nextId) return;
     if (this.isQuarantined(nextId)) {
       logger.warn(`[Failover] Refusing to switch to quarantined server ${nextId}`);
@@ -173,6 +200,7 @@ class ServerFailoverManagerClass {
    * - 3 consecutive successes on Primary while running on Backup triggers recovery to Primary.
    */
   public async checkHealth(): Promise<{ primaryHealthy: boolean; backupHealthy: boolean }> {
+    if (this.isLocalWebDev()) return { primaryHealthy: true, backupHealthy: false };
     if (this.isCheckingHealth) return { primaryHealthy: false, backupHealthy: false };
     this.isCheckingHealth = true;
 

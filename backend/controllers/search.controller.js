@@ -1,6 +1,8 @@
 const pool = require('../config/database');
 const logger = require('../utils/logger');
 const { serverError } = require('../utils/serverError');
+const Post = require('../models/Post');
+const { MASKED_AUTHOR_SELECT, AUTHOR_DELETED_FLAG, AUTHOR_VISIBLE_COND } = Post;
 
 /**
  * 🚀 SPARKLE INTENT ENGINE & HIGH-PERFORMANCE SEARCH
@@ -167,7 +169,7 @@ const search = async (req, res) => {
                 let selectClause = `
                     SELECT 
                         p.*, 'post' as type,
-                        u.username, u.name, u.avatar_url, u.is_verified,
+                        ${MASKED_AUTHOR_SELECT}, u.is_verified, ${AUTHOR_DELETED_FLAG},
                         IF(? IS NULL, 0, EXISTS(SELECT 1 FROM sparks s WHERE s.post_id = p.post_id AND s.user_id = ?)) as is_sparked,
                         IF(? IS NULL, 0, EXISTS(SELECT 1 FROM post_reshares pr WHERE pr.post_id = p.post_id AND pr.user_id = ?)) as is_reshared,
                         IF(? IS NULL, 0, EXISTS(SELECT 1 FROM saved_posts sp WHERE sp.post_id = p.post_id AND sp.user_id = ?)) as is_saved
@@ -185,7 +187,7 @@ const search = async (req, res) => {
                     selectClause += `, (1 * 2 + (p.spark_count * 0.3) - (LEAST(TIMESTAMPDIFF(HOUR, p.created_at, NOW()), 720) * 0.05)) as relevance`;
                 }
 
-                let query = `${selectClause} FROM posts p JOIN users u ON p.user_id = u.user_id WHERE p.group_id IS NULL`;
+                let query = `${selectClause} FROM posts p JOIN users u ON p.user_id = u.user_id WHERE p.group_id IS NULL AND ${AUTHOR_VISIBLE_COND}`;
 
                 if (filterUserId) {
                     query += ' AND p.user_id = ?';
@@ -351,7 +353,7 @@ const getSuggestions = async (req, res) => {
 
     // Group suggestions (value carries the group id so the client can navigate)
     if (!type || type === 'group' || type === 'all') {
-      const groupClause = `SELECT 'group' as type, id as value, CONCAT(name, ' (Group)') as label, icon_url as image
+      const groupClause = `SELECT 'group' as type, group_id as value, CONCAT(name, ' (Group)') as label, icon_url as image
         FROM \`groups\` g WHERE name LIKE ? LIMIT 3`;
       params.push(likeTerm);
       unions.push(`(${groupClause})`);

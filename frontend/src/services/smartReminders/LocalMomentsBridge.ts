@@ -1,4 +1,5 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
+import { registerPluginOnce } from '../../utils/pluginRegistry';
 
 export interface LocalMomentAction {
   id: string;
@@ -74,7 +75,7 @@ interface SparkleLocalMomentsNative {
   consumeFeedbackEvents(): Promise<{ events: LocalMomentFeedbackEvent[] }>;
 }
 
-const nativePlugin = registerPlugin<SparkleLocalMomentsNative>('SparkleLocalMoments');
+const nativePlugin = registerPluginOnce<SparkleLocalMomentsNative>('SparkleLocalMoments');
 
 export const localMomentsBridge = {
   isNativeAndroid(): boolean {

@@ -4,6 +4,41 @@ const redisService = require('../services/redis.service');
 const logger = require('../utils/logger');
 
 /**
+ * Deadline for the per-user personalization lookups on the feed path.
+ *
+ * The shared MySQL host occasionally stalls a trivial indexed lookup for many
+ * seconds (measured: a 36-row lookup on user_interests took 5.5s while a
+ * concurrent SELECT 1 on another connection took 180ms). Those inputs only
+ * affect the ORDER of the feed — they never decide whether a post can be
+ * returned — so past the deadline the feed is scored without them instead of
+ * waiting on the host and risking the client's 25s request timeout.
+ *
+ * The blocked-user list gets a longer deadline: it is a visibility rule, not
+ * a ranking signal, so it is not safe to drop as early as the rest.
+ */
+const FEED_CONTEXT_TIMEOUT_MS = Number(process.env.FEED_CONTEXT_TIMEOUT_MS || 2500);
+const FEED_BLOCKS_TIMEOUT_MS = Number(process.env.FEED_BLOCKS_TIMEOUT_MS || 6000);
+// The pool fallback is the last source of posts when the cached pool is
+// missing, so it gets a longer leash than the ranking context.
+const FEED_POOL_FALLBACK_TIMEOUT_MS = Number(process.env.FEED_POOL_FALLBACK_TIMEOUT_MS || 10000);
+
+/** Resolve `promise`, or `fallback` once `ms` has elapsed. */
+function withDeadline(promise, fallback, ms) {
+    let timer;
+    const guard = new Promise((resolve) => {
+        timer = setTimeout(() => resolve(fallback), ms);
+        if (typeof timer.unref === 'function') timer.unref();
+    });
+    return Promise.race([
+        Promise.resolve(promise).then(
+            (value) => { clearTimeout(timer); return value; },
+            (err) => { clearTimeout(timer); throw err; }
+        ),
+        guard,
+    ]);
+}
+
+/**
  * Deleted authors: the account row is anonymized, never purged, so posts,
  * comments and messages keep their history and foreign keys.
  *
@@ -24,6 +59,11 @@ const DELETED_AUTHOR_COND =
 const AUTHOR_DELETED_FLAG = `CASE WHEN ${DELETED_AUTHOR_COND} THEN 1 ELSE 0 END as author_deleted`;
 
 /** username / display name / avatar masked for deleted authors. */
+// NOT(deleted) — the WHERE-clause form, used by every list query that joins
+// users so the feed, hashtag, saved, liked, delta and moments surfaces all
+// agree on which authors may appear at all.
+const AUTHOR_VISIBLE_COND = `NOT (${DELETED_AUTHOR_COND})`;
+
 const MASKED_AUTHOR_SELECT = `CASE
      WHEN ${DELETED_AUTHOR_COND} THEN 'DeletedUser'
      WHEN u.anonymous_mode_enabled = 1 THEN 'Anonymous'
@@ -41,6 +81,26 @@ const MASKED_AUTHOR_SELECT = `CASE
    END as avatar_url`;
 
 class Post {
+    /**
+     * Normalize a stored post body.
+     *
+     * Some clients stringify a missing body before sending it, so the row
+     * stores the literal text "undefined" (or "null") instead of an empty
+     * body. The feed then renders that word as the post's caption — on an
+     * image post it appears as the text under the picture, which reads as a
+     * rendering bug rather than the data problem it is.
+     *
+     * Returns null for those placeholder bodies so the caption is omitted;
+     * a real body (including an intentional empty string) is returned as-is.
+     */
+    static normalizeContent(value) {
+        if (value === null || value === undefined) return null;
+        if (typeof value !== 'string') return value;
+        const trimmed = value.trim();
+        if (trimmed === 'undefined' || trimmed === 'null') return null;
+        return value;
+    }
+
     /**
      * Detects post category based on keywords and hashtags
      */
@@ -66,7 +126,8 @@ class Post {
     static async create(userId, postData) {
         const postId = crypto.randomUUID();
         const affiliation = postData.affiliation || postData.campus || null;
-        const category = this.detectCategory(postData.content);
+        const content = this.normalizeContent(postData.content);
+        const category = this.detectCategory(content);
         
         // --- NEW: Spam Filter (Algorithm 11.10) ---
         const badWords = ['spam', 'offensive', 'badword']; // Simplified for demo
@@ -84,7 +145,7 @@ class Post {
             [
                 postId,
                 userId,
-                postData.content,
+                content,
                 postData.media_url || null,
                 postData.media_type || null,
                 postData.post_type || 'public',
@@ -135,7 +196,7 @@ class Post {
 
         // Tags and Mentions
         try {
-            await this.extractAndSaveTags(postId, postData.content, userId);
+            await this.extractAndSaveTags(postId, content, userId);
         } catch (e) {
             console.error('Extraction error:', e);
         }
@@ -278,11 +339,12 @@ class Post {
         if (!post) {
             const [groupPosts] = await pool.query(
                 `SELECT gp.*, gp.image_url as media_url, 'group' as post_type,
-                        u.username, u.name as user_name, u.avatar_url,
+${MASKED_AUTHOR_SELECT},
+                ${AUTHOR_DELETED_FLAG},
                         (SELECT COUNT(*) FROM sparks s WHERE s.post_id = gp.post_id) as sparks
                  FROM group_posts gp
                  JOIN users u ON gp.user_id = u.user_id
-                 WHERE gp.post_id = ?`,
+                 WHERE gp.post_id = ? AND (u.account_status = 'active' OR u.account_status IS NULL)`,
                 [postId]
             );
             post = groupPosts[0];
@@ -293,6 +355,8 @@ class Post {
         }
 
         if (post) {
+            post.content = this.normalizeContent(post.content);
+
             if (typeof post.media_files === 'string') {
                 try { post.media_files = JSON.parse(post.media_files); } catch(e) { post.media_files = []; }
             }
@@ -324,6 +388,8 @@ class Post {
                 updateEntries.push(`${field} = ?`);
                 if (field === 'tagged_users' && typeof updates[field] !== 'string') {
                     params.push(JSON.stringify(updates[field]));
+                } else if (field === 'content') {
+                    params.push(this.normalizeContent(updates[field]));
                 } else {
                     params.push(updates[field]);
                 }
@@ -526,7 +592,7 @@ SELECT p.*,
                            EXISTS(SELECT 1 FROM sparks WHERE user_id = ? AND post_id = p.post_id) as is_sparked
                     FROM posts p 
                     JOIN users u ON p.user_id = u.user_id 
-                    WHERE ${whereClause} AND p.group_id IS NULL
+                    WHERE ${whereClause} AND p.group_id IS NULL AND (${DELETED_AUTHOR_COND}) = FALSE
                     ORDER BY p.created_at DESC
                     LIMIT ? OFFSET ?`;
                 
@@ -557,14 +623,28 @@ SELECT p.*,
             // round-trips (≈8 × DB/REST RTT) on every feed regeneration.
             const [cached, recentLr, categoryStats, userProfile, sparkedRows, candidatePoolRaw, follows, interests, blocks] = await Promise.all([
                 excluded.length ? Promise.resolve(null) : redisService.get(cacheKey),
-                redisService.lrange(recentKey, 0, 19),
-                this.getCategoryStats(currentUserId),
-                pool.query('SELECT major FROM users WHERE user_id = ?', [currentUserId]).then(([r]) => r).catch(() => []),
-                pool.query('SELECT post_id FROM sparks WHERE user_id = ?', [currentUserId]).then(([r]) => r).catch(() => []),
-                redisService.get('feed:candidate_pool'),
-                pool.query('SELECT following_id FROM follows WHERE follower_id = ?', [currentUserId]).then(([r]) => r).catch(() => []),
-                pool.query('SELECT interest_slug FROM user_interests WHERE user_id = ?', [currentUserId]).then(([r]) => r).catch(() => []),
-                pool.query('SELECT blocked_id, blocker_id FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?', [currentUserId, currentUserId]).then(([r]) => r).catch(() => []),
+                withDeadline(redisService.lrange(recentKey, 0, 19), [], FEED_CONTEXT_TIMEOUT_MS),
+                // Ranking-only context: it may be dropped if the shared host stalls.
+                withDeadline(this.getCategoryStats(currentUserId), {}, FEED_CONTEXT_TIMEOUT_MS),
+                withDeadline(pool.query('SELECT major FROM users WHERE user_id = ?', [currentUserId]).then(([r]) => r).catch(() => []), [], FEED_CONTEXT_TIMEOUT_MS),
+                withDeadline(pool.query('SELECT post_id FROM sparks WHERE user_id = ?', [currentUserId]).then(([r]) => r).catch(() => []), [], FEED_CONTEXT_TIMEOUT_MS),
+                // v2: the pool query now also admits older posts that carry media. The old
+                // key expires on its own (300s TTL), so no deletion is needed.
+                // Read through the candidate-pool job, which serves this process's
+                // in-process copy; reading the ~99KB blob straight from the cache
+                // endpoint costs 2-15s on every regeneration.
+                require('../jobs/candidatePool').getCandidatePool(),
+                withDeadline(pool.query('SELECT following_id FROM follows WHERE follower_id = ?', [currentUserId]).then(([r]) => r).catch(() => []), [], FEED_CONTEXT_TIMEOUT_MS),
+                withDeadline(pool.query('SELECT interest_slug FROM user_interests WHERE user_id = ?', [currentUserId]).then(([r]) => r).catch(() => []), [], FEED_CONTEXT_TIMEOUT_MS),
+                // Visibility rule, not a ranking signal: a longer deadline.
+                withDeadline(
+                    // UNION of two single-index lookups instead of an OR across both
+                    // unique keys: same result, but it avoids the index-merge plan
+                    // whose tail latency spiked to ~600ms on the shared host.
+                    pool.query('SELECT blocked_id, blocker_id FROM user_blocks WHERE blocker_id = ? UNION SELECT blocked_id, blocker_id FROM user_blocks WHERE blocked_id = ?', [currentUserId, currentUserId]).then(([r]) => r).catch(() => []),
+                    [],
+                    FEED_BLOCKS_TIMEOUT_MS
+                ),
             ]);
 
             // Try to serve from raw cache first
@@ -583,15 +663,15 @@ SELECT p.*,
             if (needRecent || needPool) {
                 const [recentActions, fallbackPosts] = await Promise.all([
                     needRecent
-                        ? pool.query(`
+                        ? withDeadline(pool.query(`
                             SELECT p.category FROM posts p
                             JOIN user_actions ua ON p.post_id = ua.post_id
                             WHERE ua.user_id = ?
                             ORDER BY ua.created_at DESC LIMIT 20
-                        `, [currentUserId]).then(([r]) => r).catch(() => [])
+                        `, [currentUserId]).then(([r]) => r).catch(() => []), [], FEED_CONTEXT_TIMEOUT_MS)
                         : null,
                     needPool
-                        ? pool.query(`
+                        ? withDeadline(pool.query(`
                 SELECT p.post_id, p.user_id, p.content, p.media_url, p.media_type, p.post_type, p.campus,
                 p.group_id, p.location, p.created_at, p.category, p.is_seed,
                 -- Raw counters alongside the aliased ones. The feed consumer reads spark_count /
@@ -599,23 +679,36 @@ SELECT p.*,
                 -- Sparks / Comments / Shares aliases, so every post in the feed rendered 0
                 -- likes and 0 shares even when the rows had real counts.
                 p.spark_count, p.comment_count, p.reshare_count, p.share_count,
-                u.username, u.name as user_name, u.avatar_url,
+                ${MASKED_AUTHOR_SELECT},
+                ${AUTHOR_DELETED_FLAG},
                                    u.campus as user_affiliation, u.is_private, u.profile_visibility,
                                    COALESCE(p.spark_count, 0) as sparks,
                                    COALESCE(p.comment_count, 0) as comments,
                                    COALESCE(p.share_count, 0) as shares,
                                    COALESCE(p.view_count, 0) as views
                             FROM posts p JOIN users u ON p.user_id = u.user_id
-                            WHERE (p.created_at > NOW() - INTERVAL 30 DAY OR p.is_seed = 1 OR u.username LIKE 'seed_user_%')
+                            WHERE (
+                                p.created_at > NOW() - INTERVAL 30 DAY
+                                OR p.is_seed = 1
+                                OR u.username LIKE 'seed_user_%'
+                                -- See jobs/candidatePool.js: media posts older
+                                -- than the recency window must stay candidates,
+                                -- otherwise the 500-newest slice is text-only.
+                                OR (p.media_url IS NOT NULL AND p.media_url <> '')
+                            )
                             AND (p.scheduled_at IS NULL OR p.scheduled_at <= NOW())
                             AND p.group_id IS NULL
+                            -- Exclude deleted-author posts from the fallback pool
+                            AND (u.account_status = 'active' OR u.account_status IS NULL)
                             -- Muted authors never enter the feed. The mute write
                             -- has existed since social.controller.js but nothing
                             -- read user_mutes on this path, so muting someone
                             -- persisted a row that changed nothing.
                             AND p.user_id NOT IN (SELECT muted_id FROM user_mutes WHERE muter_id = ?)
-                            ORDER BY p.created_at DESC LIMIT 500
-                        `, [currentUserId]).then(([r]) => r).catch(() => [])
+                            -- Pool order only governs membership (scoring re-sorts): media posts first so
+                            -- the oldest rows in the table cannot fall past the LIMIT.
+                            ORDER BY (p.media_url IS NOT NULL AND p.media_url <> '') DESC, p.created_at DESC LIMIT 500
+                        `, [currentUserId]).then(([r]) => r).catch(() => []), [], FEED_POOL_FALLBACK_TIMEOUT_MS)
                         : null,
                 ]);
                 if (needRecent) {
@@ -647,11 +740,20 @@ SELECT p.*,
             let scoredPosts = [];
             let myLatestPost = null;
 
-            for (let post of candidatePool) {
+            // Score the pool rows, not the shared pool itself: the loop below
+            // writes discovery_score / final_score / is_followed onto each row,
+            // and the pool is a shared in-process cache — mutating it in place
+            // would leak this request's scores into the next one's.
+            const scoredPool = Array.isArray(candidatePool) ? candidatePool.map((p) => ({ ...p })) : [];
+
+            for (let post of scoredPool) {
                 // Filters
                 if (excludeSet.has(post.post_id)) continue;
                 if (blockedUserIds.has(post.user_id)) continue;
                 if (cursorDate && new Date(post.created_at).getTime() >= cursorDate) continue;
+                
+                // Exclude deleted-author posts from the feed entirely
+                if (post.author_deleted) continue;
                 
                 // --- EXCLUDE GROUP POSTS FROM HOME FEED ---
                 if (post.group_id) continue;
@@ -706,13 +808,26 @@ SELECT p.*,
                 // 4. Discover (5%)
                 const discover_score = Math.random();
 
+                // 5. Media presence: image posts must stay competitive with
+                // text-only posts that carry seeded engagement. Without this
+                // term every media post scores ~0.02 against ~0.12 for a
+                // sparked text post, so a feed over mostly-seed content never
+                // renders a single image even when media posts exist.
+                const media_score = post.media_url ? 1.0 : 0.0;
+
                 // Weighted Score Formula
-                const weightedScore = (0.5 * followed_score) + (0.3 * interest_score) + (0.15 * trending_score) + (0.05 * discover_score);
+                const weightedScore = (0.5 * followed_score) + (0.3 * interest_score) + (0.15 * trending_score) + (0.05 * discover_score) + (0.25 * media_score);
 
                 // Time Decay (Algorithm 7.7) - Higher lambda = faster decay
                 const ageHours = (Date.now() - new Date(post.created_at).getTime()) / (1000 * 60 * 60);
                 const lambda = 0.1;
-                const isSeeded = post.is_seed === 1 || (post.username && post.username.startsWith('seed_user_'));
+                // Media posts share the seeds' age floor: under exp(-0.1*ageHours) any post
+                // older than ~30 days decays to effectively zero, which buried
+                // every real image post under text-only seeds and left the feed
+                // with nothing to render.
+                const isSeeded = post.is_seed === 1
+                    || (post.username && post.username.startsWith('seed_user_'))
+                    || Boolean(post.media_url);
                 const timeDecay = isSeeded ? Math.max(0.8, Math.exp(-lambda * (ageHours / 240))) : Math.exp(-lambda * ageHours);
 
                 let dwellScore = 1.0;
@@ -810,9 +925,11 @@ SELECT p.*,
                 finalResults.push(post);
             }
 
-            // Cache result for 60 seconds to prevent hammering during active scroll sessions
+            // Cache result for 60 seconds to prevent hammering during active scroll
+            // sessions — fire-and-forget: a missed write only costs a cache
+            // miss on the next request, never a wrong response.
             if (finalResults.length > 0) {
-                await redisService.set(cacheKey, finalResults, 60);
+                redisService.set(cacheKey, finalResults, 60).catch(() => {});
             }
 
             return finalResults;
@@ -822,10 +939,11 @@ SELECT p.*,
             // FAIL-SAFE: Return recent public posts
             try {
                 const [fallback] = await pool.query(
-                     `SELECT p.*, u.username, u.name as user_name, u.avatar_url, 
+                     `SELECT p.*, ${MASKED_AUTHOR_SELECT}, ${AUTHOR_DELETED_FLAG},
                              p.spark_count as sparks, p.comment_count as comments
-                      FROM posts p JOIN users u ON p.user_id = u.user_id 
+                      FROM posts p JOIN users u ON p.user_id = u.user_id
                       WHERE p.post_type = 'public'
+                      AND ${AUTHOR_VISIBLE_COND}
                       AND p.user_id NOT IN (SELECT muted_id FROM user_mutes WHERE muter_id = ?)
                       ORDER BY p.created_at DESC LIMIT ?`,
                      [currentUserId, Number(limit) || 20]
@@ -848,19 +966,20 @@ SELECT p.*,
     static async getDeltaPosts(affiliation, currentUserId, since) {
         try {
             const query = `
-                SELECT p.*, u.username, u.name as user_name, u.avatar_url,
+                SELECT p.*, ${MASKED_AUTHOR_SELECT}, ${AUTHOR_DELETED_FLAG},
                         u.campus as user_affiliation,
                         COALESCE(p.spark_count, 0) as sparks,
                         COALESCE(p.comment_count, 0) as comments,
-                        (SELECT JSON_ARRAYAGG(JSON_OBJECT('url', pm.media_url, 'type', pm.media_type)) 
+                        (SELECT JSON_ARRAYAGG(JSON_OBJECT('url', pm.media_url, 'type', pm.media_type))
                          FROM post_media pm WHERE pm.post_id = p.post_id ORDER BY pm.upload_order ASC) as media_files,
                         EXISTS(SELECT 1 FROM follows WHERE follower_id = ? AND following_id = p.user_id) as is_followed,
                         EXISTS(SELECT 1 FROM sparks WHERE user_id = ? AND post_id = p.post_id) as is_sparked
-                 FROM posts p 
-                 JOIN users u ON p.user_id = u.user_id 
+                 FROM posts p
+                 JOIN users u ON p.user_id = u.user_id
                  WHERE p.created_at > ?
                    AND (p.scheduled_at IS NULL OR p.scheduled_at <= NOW())
                    AND p.group_id IS NULL
+                   AND ${AUTHOR_VISIBLE_COND}
                    AND (p.campus = ? OR p.post_type = 'public' OR p.campus IS NULL OR ? = 'all')
                    AND NOT EXISTS (SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = p.user_id) OR (blocker_id = p.user_id AND blocked_id = ?))
                  ORDER BY p.created_at DESC
@@ -1136,7 +1255,9 @@ const query = `
      */
     static async getCommentReplies(commentId, currentUserId = null) {
         const query = `
-            SELECT c.*, u.username, u.name, u.avatar_url,
+            SELECT c.*, 
+                   ${MASKED_AUTHOR_SELECT.replace('as username', 'as username').replace('as user_name', 'as name').replace('as avatar_url', 'as avatar_url')},
+                   ${AUTHOR_DELETED_FLAG},
                    (SELECT COUNT(*) FROM comment_likes cl WHERE cl.comment_id = c.comment_id) as like_count
                    ${currentUserId ? `, (SELECT 1 FROM comment_likes cl2 WHERE cl2.comment_id = c.comment_id AND cl2.user_id = ?) as is_liked ` : ''}
             FROM comments c
@@ -1295,17 +1416,18 @@ const query = `
      */
     static async getPostsByHashtag(tag, currentUserId, limit = 20) {
         const [posts] = await pool.query(
-            `SELECT p.*, u.username, u.name as user_name, u.avatar_url,
+            `SELECT p.*, ${MASKED_AUTHOR_SELECT}, ${AUTHOR_DELETED_FLAG},
                     COALESCE(p.spark_count, 0) as sparks,
                     COALESCE(p.comment_count, 0) as comments,
-                    (SELECT JSON_ARRAYAGG(JSON_OBJECT('url', pm.media_url, 'type', pm.media_type)) 
+                    (SELECT JSON_ARRAYAGG(JSON_OBJECT('url', pm.media_url, 'type', pm.media_type))
                      FROM post_media pm WHERE pm.post_id = p.post_id ORDER BY pm.upload_order ASC) as media_files,
                     EXISTS(SELECT 1 FROM sparks WHERE user_id = ? AND post_id = p.post_id) as is_sparked
-             FROM posts p 
-             JOIN users u ON p.user_id = u.user_id 
+             FROM posts p
+             JOIN users u ON p.user_id = u.user_id
              JOIN post_hashtags ph ON p.post_id = ph.post_id
              WHERE ph.tag = ?
-             ORDER BY p.created_at DESC 
+             AND ${AUTHOR_VISIBLE_COND}
+             ORDER BY p.created_at DESC
              LIMIT ?`,
             [currentUserId, tag.toLowerCase().replace('#', ''), limit]
         );
@@ -1346,13 +1468,14 @@ const query = `
      */
     static async getSavedPosts(userId, limit = 20) {
         const [posts] = await pool.query(
-            `SELECT p.*, u.username, u.name as user_name, u.avatar_url,
+            `SELECT p.*, ${MASKED_AUTHOR_SELECT}, ${AUTHOR_DELETED_FLAG},
                     COALESCE(p.spark_count, 0) as sparks,
                     COALESCE(p.comment_count, 0) as comments
              FROM bookmarks sp
              JOIN posts p ON sp.post_id = p.post_id
              JOIN users u ON p.user_id = u.user_id
              WHERE sp.user_id = ?
+             AND ${AUTHOR_VISIBLE_COND}
              ORDER BY sp.created_at DESC
              LIMIT ?`,
             [userId, limit]
@@ -1365,13 +1488,14 @@ const query = `
      */
     static async getLikedPosts(userId, limit = 20) {
         const [posts] = await pool.query(
-            `SELECT p.*, u.username, u.name as user_name, u.avatar_url,
+            `SELECT p.*, ${MASKED_AUTHOR_SELECT}, ${AUTHOR_DELETED_FLAG},
                     COALESCE(p.spark_count, 0) as sparks,
                     COALESCE(p.comment_count, 0) as comments
              FROM sparks s
              JOIN posts p ON s.post_id = p.post_id
              JOIN users u ON p.user_id = u.user_id
              WHERE s.user_id = ?
+             AND ${AUTHOR_VISIBLE_COND}
              ORDER BY s.created_at DESC
              LIMIT ?`,
             [userId, limit]
@@ -1665,5 +1789,14 @@ const query = `
         return result.affectedRows > 0;
     }
 }
+
+// Exported so every feed candidate-pool query (this model and
+// jobs/candidatePool.js) masks deleted authors identically. Without this the
+// pool rows carry raw usernames and a surfaced deleted author renders as
+// "deleted_<hex>" instead of "DeletedUser".
+Post.MASKED_AUTHOR_SELECT = MASKED_AUTHOR_SELECT;
+Post.AUTHOR_DELETED_FLAG = AUTHOR_DELETED_FLAG;
+Post.DELETED_AUTHOR_COND = DELETED_AUTHOR_COND;
+Post.AUTHOR_VISIBLE_COND = AUTHOR_VISIBLE_COND;
 
 module.exports = Post;

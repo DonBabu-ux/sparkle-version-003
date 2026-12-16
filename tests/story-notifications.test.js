@@ -169,18 +169,20 @@ describe('story notification channels + type coverage', () => {
 
     it('maps story_like/story_share/story_reply to the stories channel (backend)', () => {
         const fcm = src('backend/utils/fcm.js');
-        assert.match(fcm, /story_like: 'stories'/);
-        assert.match(fcm, /story_share: 'stories'/);
-        assert.match(fcm, /story_reply: 'stories'/);
+        // The channel IDs were versioned in the v7 migration (c90ad4cd): the
+        // stories channel is 'stories_v2', and the unversioned ids are gone.
+        assert.match(fcm, /story_like: 'stories_v2'/);
+        assert.match(fcm, /story_share: 'stories_v2'/);
+        assert.match(fcm, /story_reply: 'stories_v2'/);
         // Dead consumer: the server never emits story_view.
         assert.ok(!/story_view/.test(fcm), 'fcm.js no longer maps story_view');
     });
 
     it('maps story_like/story_share/story_reply to the stories channel (client)', () => {
         const channels = src('frontend/src/services/notificationChannels.ts');
-        assert.match(channels, /story_like: 'stories'/);
-        assert.match(channels, /story_share: 'stories'/);
-        assert.match(channels, /story_reply: 'stories'/);
+        assert.match(channels, /story_like: 'stories_v2'/);
+        assert.match(channels, /story_share: 'stories_v2'/);
+        assert.match(channels, /story_reply: 'stories_v2'/);
         assert.ok(!/story_view/.test(channels), 'notificationChannels.ts no longer maps story_view');
     });
 
@@ -190,13 +192,38 @@ describe('story notification channels + type coverage', () => {
         assert.ok(!/story_view/.test(push), 'PushService.ts no longer references story_view');
     });
 
-    it('gates story preferences in createNotification', () => {
-        const controller = src('backend/controllers/notification.controller.js');
-        assert.match(controller, /notifications_story_likes/);
-        assert.match(controller, /notifications_story_shares/);
-        assert.match(controller, /notifications_story_replies/);
-        assert.match(controller, /data\.type === 'story_like'/);
-        assert.match(controller, /data\.type === 'story_share'/);
-        assert.match(controller, /data\.type === 'story_reply'/);
+    it('gates each story type on its own preference in isTypeEnabled', () => {
+        // The per-type gate used to live inline in createNotification; it now
+        // lives in backend/utils/notificationPreferences.js (which
+        // createNotification calls), so assert the gate itself rather than
+        // grepping the controller for literals it no longer holds.
+        const { isTypeEnabled } = require('../backend/utils/notificationPreferences');
+        const prefsWith = (over) => ({ ...prefsRow(1), ...over });
+
+        // All three story types pass when their toggles are on.
+        assert.equal(isTypeEnabled(prefsRow(1), 'story_like'), true, 'story_like allowed on');
+        assert.equal(isTypeEnabled(prefsRow(1), 'story_share'), true, 'story_share allowed on');
+        assert.equal(isTypeEnabled(prefsRow(1), 'story_reply'), true, 'story_reply allowed on');
+
+        // Each toggle suppresses only its own type...
+        assert.equal(isTypeEnabled(prefsWith({ notifications_story_likes: 0 }), 'story_like'), false, 'story_like suppressed');
+        assert.equal(isTypeEnabled(prefsWith({ notifications_story_shares: 0 }), 'story_share'), false, 'story_share suppressed');
+        assert.equal(isTypeEnabled(prefsWith({ notifications_story_replies: 0 }), 'story_reply'), false, 'story_reply suppressed');
+        // ...and story_reaction is the alias that shares the story_reply gate.
+        assert.equal(isTypeEnabled(prefsWith({ notifications_story_replies: 0 }), 'story_reaction'), false, 'story_reaction alias suppressed');
+
+        // A suppressed story type does not silence the other two.
+        const likesOff = prefsWith({ notifications_story_likes: 0 });
+        assert.equal(isTypeEnabled(likesOff, 'story_share'), true, 'other story types unaffected');
+        assert.equal(isTypeEnabled(likesOff, 'story_reply'), true, 'other story types unaffected');
+
+        // The gate needs a preferences row at all; without one it lets
+        // everything through (createNotification skips it for the same reason).
+        assert.equal(isTypeEnabled(null, 'story_like'), true, 'no prefs row means no gate');
+        assert.equal(isTypeEnabled({}, 'story_reply'), true, 'no prefs row means no gate');
+
+        // A type with no story gate still passes: this is a per-type gate,
+        // not a blanket suppression of story traffic.
+        assert.equal(isTypeEnabled(likesOff, 'message'), true, 'non-story types unaffected');
     });
 });

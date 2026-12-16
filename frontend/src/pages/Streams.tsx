@@ -19,6 +19,7 @@ import { LiveCommentFeed } from '../components/live/LiveCommentFeed';
 import { LiveBottomComposer } from '../components/live/LiveBottomComposer';
 import { HostPreviewSheet } from '../components/live/HostPreviewSheet';
 import { GuestRequestSheet } from '../components/live/GuestRequestSheet';
+import { LivePrivacySheet } from '../components/live/LivePrivacySheet';
 import type {
   LiveStream,
   StreamComment,
@@ -29,6 +30,7 @@ import type {
   HostBroadcastState,
   GuestState,
   ActiveGuestInfo,
+  LiveVisibility,
 } from '../components/live/types';
 
 const GIFT_CATALOG: LiveGift[] = [
@@ -128,6 +130,10 @@ export default function Streams() {
   const [showSettingsDrawer, setShowSettingsDrawer] = useState(false);
   const [allowComments, setAllowComments] = useState(true);
   const [allowGuestRequests, setAllowGuestRequests] = useState(true);
+  const [liveVisibility, setLiveVisibility] = useState<LiveVisibility>('everyone');
+  const [applyPrivacyToFuture, setApplyPrivacyToFuture] = useState(true);
+  const [showPrivacySheet, setShowPrivacySheet] = useState(false);
+  const [savingPrivacy, setSavingPrivacy] = useState(false);
 
   // Multi-Guest State
   const [guestRequests, setGuestRequests] = useState<GuestRequest[]>([]);
@@ -203,6 +209,16 @@ export default function Streams() {
         if (!cancelled && res.data?.wallet) {
           const cents = Number(res.data.wallet.available_balance) || 0;
           setUserCoinsBalance(Math.floor(cents / 100));
+        }
+      })
+      .catch(() => {});
+
+    // Fetch saved LIVE activity privacy settings
+    api.get('/streams/privacy')
+      .then(res => {
+        if (!cancelled && res.data?.visibility) {
+          setLiveVisibility(res.data.visibility);
+          setApplyPrivacyToFuture(res.data.applyToFuture !== false);
         }
       })
       .catch(() => {});
@@ -959,6 +975,7 @@ export default function Streams() {
       const { data } = await api.post('/streams', {
         title: liveTitle.trim(),
         category: liveCategory,
+        visibility: liveVisibility,
       });
 
       const streamId = data.stream_id || data.id;
@@ -1406,6 +1423,25 @@ export default function Streams() {
     socket?.emit('stream:mute-user', { streamId, targetUserId, durationMinutes: 15 });
     setSelectedCommentForMod(null);
     showSuccess('User muted for 15 minutes.');
+  };
+
+  const handleSavePrivacy = async (visibility: LiveVisibility, applyToFuture: boolean) => {
+    setSavingPrivacy(true);
+    try {
+      await api.put('/streams/privacy', {
+        visibility,
+        applyToFuture,
+        streamId: currentStreamId || undefined,
+      });
+      setLiveVisibility(visibility);
+      setApplyPrivacyToFuture(applyToFuture);
+      setShowPrivacySheet(false);
+      showSuccess(`LIVE visibility set to ${visibility}`);
+    } catch (err: any) {
+      showError(err?.response?.data?.error || 'Could not save privacy setting.');
+    } finally {
+      setSavingPrivacy(false);
+    }
   };
 
   const toggleMic = () => {
@@ -2022,10 +2058,31 @@ export default function Streams() {
                     className="w-5 h-5 accent-[#ff1493]"
                   />
                 </label>
+
+                <button
+                  type="button"
+                  onClick={() => { setShowSettingsDrawer(false); setShowPrivacySheet(true); }}
+                  className="w-full flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/5 hover:border-[#ff1493]/50 text-left transition-colors"
+                >
+                  <div>
+                    <p className="text-sm font-bold text-white">LIVE activity visibility</p>
+                    <p className="text-[11px] text-white/40">Who can see and join your LIVE</p>
+                  </div>
+                  <span className="text-xs font-bold text-[#ff1493] capitalize">{liveVisibility}</span>
+                </button>
               </div>
             </div>
           </div>
         )}
+
+        <LivePrivacySheet
+          open={showPrivacySheet}
+          visibility={liveVisibility}
+          applyToFuture={applyPrivacyToFuture}
+          saving={savingPrivacy}
+          onSave={handleSavePrivacy}
+          onClose={() => setShowPrivacySheet(false)}
+        />
 
         {/* ── END LIVE CONFIRMATION MODAL ── */}
         {showEndConfirmModal && (
@@ -2333,12 +2390,14 @@ export default function Streams() {
           previewStream={previewStream}
           liveTitle={liveTitle}
           liveCategory={liveCategory}
+          liveVisibility={liveVisibility}
           micOn={micOn}
           camOn={camOn}
           videoDevices={videoDevices}
           selectedDeviceId={selectedDeviceId}
           onChangeTitle={setLiveTitle}
           onChangeCategory={setLiveCategory}
+          onOpenPrivacy={() => setShowPrivacySheet(true)}
           onToggleMic={toggleMic}
           onToggleCam={toggleCam}
           onFlipCamera={flipCamera}
@@ -2347,6 +2406,15 @@ export default function Streams() {
           onClose={closeGoLivePreview}
         />
       )}
+
+      <LivePrivacySheet
+        open={showPrivacySheet}
+        visibility={liveVisibility}
+        applyToFuture={applyPrivacyToFuture}
+        saving={savingPrivacy}
+        onSave={handleSavePrivacy}
+        onClose={() => setShowPrivacySheet(false)}
+      />
 
       {/* ── LOCKED LIVE MODAL (FOR USERS < 1,000 FOLLOWERS) ── */}
       {showLockedModal && (

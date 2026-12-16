@@ -31,19 +31,23 @@ router.get('/events/:id/analytics', authMiddleware, campusController.getEventAna
 router.post('/events/:id/notify', authMiddleware, campusController.notifyAttendees);           // NEW - Send announcement
 
 // ---- Streams (Live Video & Audio) ----
-router.get('/streams', campusController.getStreams);                                            // Browse live streams
-router.get('/streams/active', campusController.getStreams);                                     // DashboardAPI Alias
-router.get('/streams/active-users', campusController.getActiveStreamers);                       // Active live streamer IDs for avatars
-router.get('/streams/eligibility', authMiddleware, campusController.checkLiveEligibility);     // Live eligibility check
+router.get('/streams', optionalAuthMiddleware, campusController.getStreams);                      // Browse live streams
+router.get('/streams/active', optionalAuthMiddleware, campusController.getStreams);               // DashboardAPI Alias
+router.get('/streams/active-users', optionalAuthMiddleware, campusController.getActiveStreamers); // Active live streamer IDs for avatars
+router.get('/streams/eligibility', authMiddleware, campusController.checkLiveEligibility);      // Live eligibility check
+router.get('/streams/privacy', authMiddleware, campusController.getLivePrivacy);                // Get LIVE activity privacy settings
+router.put('/streams/privacy', authMiddleware, campusController.updateLivePrivacy);             // Update LIVE activity privacy settings
+router.get('/streams/gifts/catalog', optionalAuthMiddleware, campusController.getGiftCatalog);  // Gift catalog + frequently used
 router.post('/streams', authMiddleware, campusController.createStream);                         // Create live stream
-router.post('/streams/start', authMiddleware, campusController.createStream);                  // DashboardAPI Alias
-router.get('/streams/:id/comments', optionalAuthMiddleware, campusController.getStreamComments); // Get stream comments
+router.post('/streams/start', authMiddleware, campusController.createStream);                   // DashboardAPI Alias
+router.get('/streams/:id/comments', optionalAuthMiddleware, campusController.getStreamComments);  // Get stream comments
+router.post('/streams/:id/star-comment', authMiddleware, campusController.sendStarComment);     // Send paid Star Comment
 router.post('/streams/:id/gift', authMiddleware, campusController.sendStreamGift);              // Send stream gift with wallet
 router.get('/streams/:id/stats', optionalAuthMiddleware, campusController.getStreamStats);      // Get stream statistics
 router.post('/streams/:id/updates', authMiddleware, campusController.postStreamUpdate);         // Post update to stream
 router.post('/streams/:id/follow', authMiddleware, campusController.followStream);              // Follow stream for updates
-router.post('/streams/:id/join', authMiddleware, campusController.followStream);                // DashboardAPI Alias
+router.post('/streams/:id/join', authMiddleware, campusController.joinStream);                  // Join stream (enforces privacy & blocks)
 router.post('/streams/:id/leave', authMiddleware, (req, res) => res.json({ success: true }));
-router.post('/streams/:id/end', authMiddleware, campusController.endStream);                     // End stream
+router.post('/streams/:id/end', authMiddleware, campusController.endStream);                    // End stream
 
 module.exports = router;

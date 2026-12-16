@@ -20,12 +20,14 @@ describe('Batch 2 HostPreviewSheet', () => {
         previewStream={null}
         liveTitle="Campus Acoustic Session"
         liveCategory="music"
+        liveVisibility="everyone"
         micOn={true}
         camOn={true}
         videoDevices={[]}
         selectedDeviceId=""
         onChangeTitle={onChangeTitle}
         onChangeCategory={onChangeCategory}
+        onOpenPrivacy={vi.fn()}
         onToggleMic={onToggleMic}
         onToggleCam={onToggleCam}
         onFlipCamera={onFlipCamera}
@@ -35,7 +37,7 @@ describe('Batch 2 HostPreviewSheet', () => {
       />
     );
 
-    expect(screen.getByText('PREVIEW')).toBeTruthy();
+    expect(screen.getByText('everyone')).toBeTruthy();
 
     fireEvent.click(screen.getByLabelText('Mute Mic'));
     expect(onToggleMic).toHaveBeenCalledTimes(1);

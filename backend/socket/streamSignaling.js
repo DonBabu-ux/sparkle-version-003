@@ -83,6 +83,49 @@ const handleStreamEvents = (io, socket) => {
     // Viewer requests to join a live stream
     socket.on('stream:viewer-join', async ({ streamId, userInfo }) => {
         if (!streamId) return;
+
+        // Enforce LIVE activity visibility & blocks server-side
+        try {
+            const [rows] = await pool.query(
+                'SELECT streamer_id, status, visibility FROM live_streams WHERE stream_id = ? LIMIT 1',
+                [streamId]
+            );
+            if (rows.length > 0) {
+                const s = rows[0];
+                if (s.status !== 'live') {
+                    socket.emit('stream:ended', { streamId });
+                    return;
+                }
+                const hostId = String(s.streamer_id);
+                if (hostId !== userId) {
+                    const [blocks] = await pool.query(
+                        'SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?) LIMIT 1',
+                        [hostId, userId, userId, hostId]
+                    );
+                    if (blocks.length > 0) {
+                        socket.emit('stream:error', { message: 'You cannot view this LIVE stream.' });
+                        return;
+                    }
+                    if (s.visibility === 'nobody') {
+                        socket.emit('stream:error', { message: 'This LIVE stream is private.' });
+                        return;
+                    }
+                    if (s.visibility === 'followers') {
+                        const [follows] = await pool.query(
+                            'SELECT 1 FROM follows WHERE follower_id = ? AND following_id = ? LIMIT 1',
+                            [userId, hostId]
+                        );
+                        if (follows.length === 0) {
+                            socket.emit('stream:error', { message: 'Only followers can watch this LIVE stream.' });
+                            return;
+                        }
+                    }
+                }
+            }
+        } catch (err) {
+            logger.warn(`stream:viewer-join privacy check error: ${err.message}`);
+        }
+
         socket.join(`stream:${streamId}`);
         socketStream.set(socket.id, streamId);
 
@@ -304,25 +347,8 @@ const handleStreamEvents = (io, socket) => {
         });
     });
 
-    // ── GIFTS ──────────────────────────────────────────────────────────────────
-    socket.on('stream:gift', (giftData) => {
-        const { streamId, giftName, coins, sender, icon } = giftData || {};
-        if (!streamId || !giftName) return;
-
-        io.to(`stream:${streamId}`).emit('stream:gift-received', {
-            streamId,
-            giftName,
-            coins: coins || 0,
-            icon: icon || '🎁',
-            sender: {
-                userId,
-                username: sender?.username || 'User',
-                name: sender?.name || 'User',
-                avatar_url: sender?.avatar_url || null
-            },
-            timestamp: Date.now()
-        });
-    });
+    // ── GIFTS (Server-authoritative via POST /api/streams/:id/gift) ─────────────
+    // Direct client socket 'stream:gift' emissions are intentionally disabled to prevent unpaid gifts.
 
     // ── MULTI-GUEST & CO-HOSTING ───────────────────────────────────────────────
     socket.on('stream:guest-request', async ({ streamId, user }) => {

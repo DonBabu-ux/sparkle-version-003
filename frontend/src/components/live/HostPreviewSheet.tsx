@@ -1,19 +1,21 @@
 import React, { useEffect, useRef } from 'react';
-import { X, Camera, Mic, MicOff, Video, VideoOff, Radio, Sparkles } from 'lucide-react';
+import { X, Camera, Mic, MicOff, Video, VideoOff, Radio, Sparkles, Shield } from 'lucide-react';
 import Spinner from '../ui/Spinner';
-import type { HostBroadcastState } from './types';
+import type { HostBroadcastState, LiveVisibility } from './types';
 
 interface HostPreviewSheetProps {
   hostState: HostBroadcastState;
   previewStream: MediaStream | null;
   liveTitle: string;
   liveCategory: string;
+  liveVisibility: LiveVisibility;
   micOn: boolean;
   camOn: boolean;
   videoDevices: MediaDeviceInfo[];
   selectedDeviceId: string;
   onChangeTitle: (title: string) => void;
   onChangeCategory: (category: string) => void;
+  onOpenPrivacy: () => void;
   onToggleMic: () => void;
   onToggleCam: () => void;
   onFlipCamera: () => void;
@@ -27,12 +29,14 @@ export const HostPreviewSheet: React.FC<HostPreviewSheetProps> = ({
   previewStream,
   liveTitle,
   liveCategory,
+  liveVisibility,
   micOn,
   camOn,
   videoDevices,
   selectedDeviceId,
   onChangeTitle,
   onChangeCategory,
+  onOpenPrivacy,
   onToggleMic,
   onToggleCam,
   onFlipCamera,
@@ -135,7 +139,14 @@ export const HostPreviewSheet: React.FC<HostPreviewSheetProps> = ({
                 <Sparkles size={14} className="text-[#ff1493]" />
                 Go LIVE Setup
               </span>
-              <span className="text-[10px] font-bold text-white/50 uppercase">{hostState}</span>
+              <button
+                type="button"
+                onClick={onOpenPrivacy}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/15 text-[10px] font-bold text-white/85 transition-colors"
+              >
+                <Shield size={11} className="text-[#ff1493]" />
+                <span className="capitalize">{liveVisibility}</span>
+              </button>
             </div>
 
             <input

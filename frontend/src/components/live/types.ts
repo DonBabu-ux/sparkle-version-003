@@ -93,3 +93,20 @@ export interface ActiveGuestInfo {
   name?: string;
   avatar_url?: string | null;
 }
+
+export type LiveVisibility = 'everyone' | 'followers' | 'nobody';
+
+export interface StarCommentItem {
+  id: string;
+  streamId: string;
+  userId: string;
+  username: string;
+  name?: string;
+  avatar_url?: string | null;
+  content: string;
+  tier: 'standard' | 'premium';
+  coins: number;
+  durationSeconds: number;
+  expiresAt: number;
+  timestamp: number;
+}

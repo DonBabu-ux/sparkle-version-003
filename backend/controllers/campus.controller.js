@@ -215,18 +215,68 @@ const getSafeMediaUrl = (url) => {
     return url;
 };
 
+const VALID_LIVE_VISIBILITIES = ['everyone', 'followers', 'nobody'];
+
+const canViewLiveStream = async (streamRow, viewerId) => {
+    if (!streamRow) return false;
+    const hostId = String(streamRow.streamer_id);
+    if (viewerId && String(viewerId) === hostId) return true;
+
+    const visibility = VALID_LIVE_VISIBILITIES.includes(streamRow.visibility)
+        ? streamRow.visibility
+        : 'everyone';
+
+    if (viewerId) {
+        try {
+            const [blocks] = await pool.query(
+                'SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?) LIMIT 1',
+                [hostId, viewerId, viewerId, hostId]
+            );
+            if (blocks.length > 0) return false;
+        } catch (_) {}
+    }
+
+    if (visibility === 'nobody') return false;
+    if (visibility === 'followers') {
+        if (!viewerId) return false;
+        try {
+            const [follows] = await pool.query(
+                'SELECT 1 FROM follows WHERE follower_id = ? AND following_id = ? LIMIT 1',
+                [viewerId, hostId]
+            );
+            return follows.length > 0;
+        } catch (_) {
+            return false;
+        }
+    }
+    return true;
+};
+
+const filterVisibleStreams = async (rows, viewerId) => {
+    if (!rows || rows.length === 0) return [];
+    const results = [];
+    for (const s of rows) {
+        if (await canViewLiveStream(s, viewerId)) {
+            results.push(s);
+        }
+    }
+    return results;
+};
+
 const getStreams = async (req, res) => {
     try {
         const affiliation = req.query.affiliation || req.query.campus;
-        let query = 'SELECT s.*, u.username, u.avatar_url FROM live_streams s JOIN users u ON s.streamer_id = u.user_id WHERE s.status = "live"';
+        const viewerId = req.user?.user_id || req.user?.userId || null;
+        let query = 'SELECT s.*, u.username, u.name, u.avatar_url FROM live_streams s JOIN users u ON s.streamer_id = u.user_id WHERE s.status = "live"';
         const params = [];
         if (affiliation && affiliation !== 'all') {
             query += ' AND s.campus = ?';
             params.push(affiliation);
         }
         const [streams] = await pool.query(query + ' ORDER BY s.viewer_count DESC', params);
+        const visible = await filterVisibleStreams(streams, viewerId);
 
-        const sanitizedStreams = streams.map(s => ({
+        const sanitizedStreams = visible.map(s => ({
             ...s,
             id: s.stream_id,
             avatar_url: getSafeAvatarUrl(s.avatar_url),
@@ -867,7 +917,7 @@ const checkLiveEligibility = async (req, res) => {
 
 const createStream = async (req, res) => {
     try {
-        const { title, description, campus, category, stream_url } = req.body;
+        const { title, description, campus, category, stream_url, visibility } = req.body;
         const streamerId = req.user.user_id || req.user.userId;
 
         if (!title || !String(title).trim()) {
@@ -876,7 +926,7 @@ const createStream = async (req, res) => {
 
         // Server-side follower verification (1,000 follower threshold)
         const [users] = await pool.query(
-            `SELECT u.email,
+            `SELECT u.email, u.username, u.avatar_url, u.live_activity_visibility, u.live_visibility_apply_future,
                     (SELECT COUNT(*) FROM follows WHERE following_id = u.user_id) as followers_count
              FROM users u WHERE u.user_id = ?`,
             [streamerId]
@@ -923,10 +973,17 @@ const createStream = async (req, res) => {
         const resolvedStreamUrl = (stream_url && String(stream_url).trim())
             || `webrtc://${stream_id}`;
         const resolvedCampus = campus || req.user.campus || 'General';
+        const savedDefaultVis = VALID_LIVE_VISIBILITIES.includes(userRecord?.live_activity_visibility)
+            ? userRecord.live_activity_visibility
+            : 'everyone';
+        const applyFuture = userRecord?.live_visibility_apply_future !== 0;
+        const resolvedVisibility = VALID_LIVE_VISIBILITIES.includes(visibility)
+            ? visibility
+            : (applyFuture ? savedDefaultVis : 'everyone');
 
         await pool.query(
-            'INSERT INTO live_streams (stream_id, streamer_id, title, description, campus, category, stream_url, status, viewer_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)',
-            [stream_id, streamerId, String(title).trim().slice(0, 255), description || null, resolvedCampus, category || 'general', resolvedStreamUrl, 'live']
+            'INSERT INTO live_streams (stream_id, streamer_id, title, description, campus, category, stream_url, status, visibility, viewer_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)',
+            [stream_id, streamerId, String(title).trim().slice(0, 255), description || null, resolvedCampus, category || 'general', resolvedStreamUrl, 'live', resolvedVisibility]
         );
 
         // Broadcast global stream-started event across Socket.IO
@@ -1261,20 +1318,23 @@ exports.trackPollInteraction = async (req, res) => {
 
 const getActiveStreamers = async (req, res) => {
     try {
+        const viewerId = req.user?.user_id || req.user?.userId || null;
         const [rows] = await pool.query(`
-            SELECT s.stream_id, s.streamer_id, s.title, s.category, s.viewer_count, s.started_at,
+            SELECT s.stream_id, s.streamer_id, s.title, s.category, s.visibility, s.viewer_count, s.started_at,
                    u.username, u.name, u.avatar_url
             FROM live_streams s
             JOIN users u ON s.streamer_id = u.user_id
             WHERE s.status = 'live'
             ORDER BY s.viewer_count DESC
         `);
+        const visible = await filterVisibleStreams(rows, viewerId);
         res.json({
-            activeStreams: rows.map(r => ({
+            activeStreams: visible.map(r => ({
                 stream_id: r.stream_id,
                 streamer_id: r.streamer_id,
                 title: r.title,
                 category: r.category,
+                visibility: r.visibility || 'everyone',
                 viewer_count: r.viewer_count,
                 started_at: r.started_at,
                 username: r.username,
@@ -1287,9 +1347,103 @@ const getActiveStreamers = async (req, res) => {
     }
 };
 
+const joinStream = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const viewerId = req.user.user_id || req.user.userId;
+        const [streams] = await pool.query(
+            'SELECT stream_id, streamer_id, status, visibility FROM live_streams WHERE stream_id = ? LIMIT 1',
+            [id]
+        );
+        if (streams.length === 0 || streams[0].status !== 'live') {
+            return res.status(404).json({ error: 'Live stream not found or has ended.' });
+        }
+        const allowed = await canViewLiveStream(streams[0], viewerId);
+        if (!allowed) {
+            return res.status(403).json({
+                error: 'You do not have permission to view this LIVE stream.',
+                visibility: streams[0].visibility || 'everyone'
+            });
+        }
+        res.json({ success: true, stream_id: id, visibility: streams[0].visibility || 'everyone' });
+    } catch (err) {
+        serverError(res, err, 'joinStream');
+    }
+};
+
+const getLivePrivacy = async (req, res) => {
+    try {
+        const userId = req.user.user_id || req.user.userId;
+        const [rows] = await pool.query(
+            'SELECT live_activity_visibility, live_visibility_apply_future FROM users WHERE user_id = ? LIMIT 1',
+            [userId]
+        );
+        const row = rows[0] || {};
+        res.json({
+            visibility: VALID_LIVE_VISIBILITIES.includes(row.live_activity_visibility)
+                ? row.live_activity_visibility
+                : 'everyone',
+            applyToFuture: row.live_visibility_apply_future !== 0
+        });
+    } catch (err) {
+        serverError(res, err, 'getLivePrivacy');
+    }
+};
+
+const updateLivePrivacy = async (req, res) => {
+    try {
+        const userId = req.user.user_id || req.user.userId;
+        const { visibility, applyToFuture, streamId } = req.body;
+
+        if (!VALID_LIVE_VISIBILITIES.includes(visibility)) {
+            return res.status(400).json({ error: 'visibility must be everyone, followers, or nobody' });
+        }
+
+        const applyFlag = applyToFuture === undefined ? 1 : (applyToFuture ? 1 : 0);
+
+        if (applyFlag === 1) {
+            await pool.query(
+                'UPDATE users SET live_activity_visibility = ?, live_visibility_apply_future = ? WHERE user_id = ?',
+                [visibility, applyFlag, userId]
+            );
+        } else {
+            await pool.query(
+                'UPDATE users SET live_visibility_apply_future = 0 WHERE user_id = ?',
+                [userId]
+            );
+        }
+
+        if (streamId) {
+            await pool.query(
+                'UPDATE live_streams SET visibility = ? WHERE stream_id = ? AND streamer_id = ? AND status = "live"',
+                [visibility, streamId, userId]
+            );
+            try {
+                const io = getIO();
+                if (io) {
+                    io.to(`stream:${streamId}`).emit('stream:visibility-updated', { streamId, visibility });
+                }
+            } catch (_) {}
+        }
+
+        res.json({
+            success: true,
+            visibility,
+            applyToFuture: Boolean(applyFlag)
+        });
+    } catch (err) {
+        serverError(res, err, 'updateLivePrivacy');
+    }
+};
+
 const getStreamComments = async (req, res) => {
     try {
         const { id } = req.params;
+        const viewerId = req.user?.user_id || req.user?.userId || null;
+        const [streamRows] = await pool.query('SELECT stream_id, streamer_id, visibility FROM live_streams WHERE stream_id = ? LIMIT 1', [id]);
+        if (streamRows.length > 0 && !(await canViewLiveStream(streamRows[0], viewerId))) {
+            return res.status(403).json({ error: 'You do not have permission to view this LIVE stream.' });
+        }
         const [comments] = await pool.query(`
             SELECT c.id, c.content, c.is_pinned, c.created_at,
                    u.user_id, u.username, u.name, u.avatar_url,
@@ -1320,13 +1474,201 @@ const getStreamComments = async (req, res) => {
     }
 };
 
+const LIVE_GIFT_CATALOG = [
+    { id: 'heart', name: 'Heart', coins: 10, icon: '💖', category: 'gifts' },
+    { id: 'rose', name: 'Rose', coins: 25, icon: '🌹', category: 'gifts' },
+    { id: 'sparkle', name: 'Sparkle', coins: 50, icon: '✨', category: 'gifts' },
+    { id: 'crown', name: 'Crown', coins: 100, icon: '👑', category: 'gifts' },
+    { id: 'confetti', name: 'Confetti', coins: 30, icon: '🎉', category: 'interactive' },
+    { id: 'fireworks', name: 'Fireworks', coins: 150, icon: '🎆', category: 'interactive' },
+    { id: 'spotlight', name: 'Spotlight', coins: 200, icon: '🌟', category: 'interactive' },
+    { id: 'fest', name: 'Sparkle Fest', coins: 75, icon: '🎪', category: 'fest' },
+    { id: 'golden_mic', name: 'Golden Mic', coins: 300, icon: '🎤', category: 'fest' },
+    { id: 'diamond', name: 'Diamond', coins: 250, icon: '💎', category: 'exclusive' },
+    { id: 'rocket', name: 'Rocket', coins: 500, icon: '🚀', category: 'exclusive' },
+    { id: 'galaxy', name: 'Galaxy', coins: 1000, icon: '🌌', category: 'exclusive' },
+];
+
+const STAR_COMMENT_TIERS = {
+    standard: { id: 'standard', label: 'Standard', coins: 15, durationSeconds: 30 },
+    premium: { id: 'premium', label: 'Premium', coins: 50, durationSeconds: 90 },
+};
+
+const getGiftCatalog = async (req, res) => {
+    try {
+        const userId = req.user?.user_id || req.user?.userId || null;
+        let frequentGiftIds = [];
+        if (userId) {
+            try {
+                const [rows] = await pool.query(
+                    `SELECT gift_id, gift_name, COUNT(*) as cnt, MAX(created_at) as last_used
+                     FROM live_stream_gifts
+                     WHERE sender_id = ?
+                     GROUP BY gift_id, gift_name
+                     ORDER BY cnt DESC, last_used DESC
+                     LIMIT 8`,
+                    [userId]
+                );
+                frequentGiftIds = rows
+                    .map(r => r.gift_id || LIVE_GIFT_CATALOG.find(g => g.name.toLowerCase() === String(r.gift_name || '').toLowerCase())?.id)
+                    .filter(Boolean);
+            } catch (_) {}
+        }
+        res.json({
+            gifts: LIVE_GIFT_CATALOG,
+            frequentGiftIds: Array.from(new Set(frequentGiftIds)),
+            starCommentTiers: STAR_COMMENT_TIERS,
+        });
+    } catch (err) {
+        serverError(res, err, 'getGiftCatalog');
+    }
+};
+
+const sendStarComment = async (req, res) => {
+    const conn = await pool.getConnection();
+    try {
+        const { id } = req.params;
+        const { content, tier = 'standard', clientRequestId } = req.body;
+        const senderId = req.user.user_id || req.user.userId;
+
+        const cleanContent = typeof content === 'string' ? content.trim().slice(0, 150) : '';
+        if (!cleanContent) {
+            conn.release();
+            return res.status(400).json({ error: 'Star comment text is required.' });
+        }
+
+        const tierConfig = STAR_COMMENT_TIERS[tier];
+        if (!tierConfig) {
+            conn.release();
+            return res.status(400).json({ error: 'Invalid Star Comment tier.' });
+        }
+
+        const [streams] = await conn.query(
+            'SELECT streamer_id, status FROM live_streams WHERE stream_id = ? LIMIT 1',
+            [id]
+        );
+        if (streams.length === 0 || streams[0].status !== 'live') {
+            conn.release();
+            return res.status(404).json({ error: 'Stream not found or has ended.' });
+        }
+        const streamerId = streams[0].streamer_id;
+        if (String(streamerId) === String(senderId)) {
+            conn.release();
+            return res.status(400).json({ error: 'You cannot send a Star Comment to your own stream.' });
+        }
+
+        const reqKey = clientRequestId ? String(clientRequestId).slice(0, 64) : null;
+        if (reqKey) {
+            const [existing] = await conn.query(
+                'SELECT comment_id, coins, duration_seconds, expires_at FROM live_star_comments WHERE stream_id = ? AND sender_id = ? AND client_request_id = ? LIMIT 1',
+                [id, senderId, reqKey]
+            );
+            if (existing.length > 0) {
+                const [w] = await conn.query('SELECT available_balance FROM wallets WHERE user_id = ? LIMIT 1', [senderId]);
+                conn.release();
+                return res.json({
+                    success: true,
+                    duplicate: true,
+                    commentId: existing[0].comment_id,
+                    coins: existing[0].coins,
+                    durationSeconds: existing[0].duration_seconds,
+                    expiresAt: new Date(existing[0].expires_at).getTime(),
+                    remainingBalanceCents: w.length ? Number(w[0].available_balance) : 0,
+                });
+            }
+        }
+
+        await conn.beginTransaction();
+
+        const [senderWallets] = await conn.query(
+            'SELECT available_balance FROM wallets WHERE user_id = ? FOR UPDATE',
+            [senderId]
+        );
+        const centsNeeded = tierConfig.coins * 100;
+        const currentBalance = senderWallets.length ? Number(senderWallets[0].available_balance) : 0;
+
+        if (currentBalance < centsNeeded) {
+            await conn.rollback();
+            conn.release();
+            return res.status(400).json({
+                error: 'Insufficient Sparkle Coins balance.',
+                requiredCoins: tierConfig.coins,
+                currentBalanceCents: currentBalance,
+            });
+        }
+
+        await conn.query(
+            'UPDATE wallets SET available_balance = available_balance - ? WHERE user_id = ?',
+            [centsNeeded, senderId]
+        );
+
+        await conn.query(
+            `INSERT INTO wallets (user_id, available_balance) VALUES (?, ?)
+             ON DUPLICATE KEY UPDATE available_balance = available_balance + ?`,
+            [streamerId, centsNeeded, centsNeeded]
+        );
+
+        const commentId = 'star_' + Date.now() + '_' + require('crypto').randomBytes(4).toString('hex');
+        const expiresAtMs = Date.now() + tierConfig.durationSeconds * 1000;
+
+        await conn.query(
+            `INSERT INTO live_star_comments (comment_id, stream_id, sender_id, recipient_id, tier, coins, duration_seconds, content, client_request_id, expires_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND))`,
+            [commentId, id, senderId, streamerId, tierConfig.id, tierConfig.coins, tierConfig.durationSeconds, cleanContent, reqKey, tierConfig.durationSeconds]
+        );
+
+        await conn.commit();
+        conn.release();
+
+        const starPayload = {
+            id: commentId,
+            streamId: id,
+            userId: String(senderId),
+            username: req.user.username || 'User',
+            name: req.user.name || req.user.username || 'User',
+            avatar_url: getSafeAvatarUrl(req.user.avatar_url),
+            content: cleanContent,
+            tier: tierConfig.id,
+            coins: tierConfig.coins,
+            durationSeconds: tierConfig.durationSeconds,
+            expiresAt: expiresAtMs,
+            timestamp: Date.now(),
+        };
+
+        try {
+            const io = getIO();
+            if (io) {
+                io.to(`stream:${id}`).emit('stream:star-comment', starPayload);
+            }
+        } catch (_) {}
+
+        res.json({
+            success: true,
+            starComment: starPayload,
+            remainingBalanceCents: currentBalance - centsNeeded,
+        });
+    } catch (err) {
+        await conn.rollback().catch(() => {});
+        conn.release();
+        serverError(res, err, 'sendStarComment');
+    }
+};
+
 const sendStreamGift = async (req, res) => {
     const conn = await pool.getConnection();
     try {
         const { id } = req.params;
-        const { giftName, coins, icon } = req.body;
+        const { giftId, giftName, clientRequestId } = req.body;
         const senderId = req.user.user_id || req.user.userId;
-        const coinAmount = Number(coins) || 10;
+
+        const catalogGift = LIVE_GIFT_CATALOG.find(
+            g => (giftId && g.id === giftId) || (giftName && g.name.toLowerCase() === String(giftName).toLowerCase())
+        );
+        if (!catalogGift) {
+            conn.release();
+            return res.status(400).json({ error: 'Invalid or unavailable gift selected.' });
+        }
+        const coinAmount = catalogGift.coins;
 
         const [streams] = await conn.query('SELECT streamer_id, title FROM live_streams WHERE stream_id = ? AND status = "live"', [id]);
         if (streams.length === 0) {
@@ -1337,6 +1679,26 @@ const sendStreamGift = async (req, res) => {
         if (String(streamerId) === String(senderId)) {
             conn.release();
             return res.status(400).json({ error: 'You cannot send a gift to your own stream' });
+        }
+
+        const reqKey = clientRequestId ? String(clientRequestId).slice(0, 64) : null;
+        if (reqKey) {
+            const [existing] = await conn.query(
+                'SELECT id, coins FROM live_stream_gifts WHERE stream_id = ? AND sender_id = ? AND client_request_id = ? LIMIT 1',
+                [id, senderId, reqKey]
+            );
+            if (existing.length > 0) {
+                const [w] = await conn.query('SELECT available_balance FROM wallets WHERE user_id = ? LIMIT 1', [senderId]);
+                conn.release();
+                return res.json({
+                    success: true,
+                    duplicate: true,
+                    giftId: catalogGift.id,
+                    giftName: catalogGift.name,
+                    coins: existing[0].coins,
+                    remainingBalanceCents: w.length ? Number(w[0].available_balance) : 0,
+                });
+            }
         }
 
         await conn.beginTransaction();
@@ -1374,9 +1736,9 @@ const sendStreamGift = async (req, res) => {
 
         // Record gift in ledger
         await conn.query(
-            `INSERT INTO live_stream_gifts (stream_id, sender_id, recipient_id, gift_name, coins)
-             VALUES (?, ?, ?, ?, ?)`,
-            [id, senderId, streamerId, String(giftName || 'Gift').slice(0, 100), coinAmount]
+            `INSERT INTO live_stream_gifts (stream_id, sender_id, recipient_id, gift_id, gift_name, coins, client_request_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [id, senderId, streamerId, catalogGift.id, catalogGift.name, coinAmount, reqKey]
         );
 
         await conn.commit();
@@ -1388,9 +1750,10 @@ const sendStreamGift = async (req, res) => {
             if (io) {
                 io.to(`stream:${id}`).emit('stream:gift-received', {
                     streamId: id,
-                    giftName: giftName || 'Sparkle Gift',
+                    giftId: catalogGift.id,
+                    giftName: catalogGift.name,
                     coins: coinAmount,
-                    icon: icon || '🎁',
+                    icon: catalogGift.icon,
                     sender: {
                         userId: senderId,
                         username: req.user.username || 'User',
@@ -1405,7 +1768,8 @@ const sendStreamGift = async (req, res) => {
         res.json({
             success: true,
             message: 'Gift sent successfully',
-            giftName,
+            giftId: catalogGift.id,
+            giftName: catalogGift.name,
             coins: coinAmount,
             remainingBalanceCents: currentBalance - centsNeeded
         });
@@ -1480,4 +1844,10 @@ module.exports = {
     getStreamComments,
     sendStreamGift,
     getStreamStats,
+    joinStream,
+    getLivePrivacy,
+    updateLivePrivacy,
+    canViewLiveStream,
+    getGiftCatalog,
+    sendStarComment,
 };

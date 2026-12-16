@@ -5,7 +5,7 @@ import {
   Eye, Video, ArrowLeft, Radio, Award, AlertCircle,
   Mic, MicOff, VideoOff, Users, Clock, WifiOff, X, PhoneOff,
   Settings, Pin, Trash2, VolumeX,
-  Search, Camera, Check, Sparkles, RefreshCw
+  Search, Camera, Check, RefreshCw
 } from 'lucide-react';
 import { useUserStore } from '../store/userStore';
 import api from '../api/api';
@@ -20,6 +20,9 @@ import { LiveBottomComposer } from '../components/live/LiveBottomComposer';
 import { HostPreviewSheet } from '../components/live/HostPreviewSheet';
 import { GuestRequestSheet } from '../components/live/GuestRequestSheet';
 import { LivePrivacySheet } from '../components/live/LivePrivacySheet';
+import { StarCommentSheet } from '../components/live/StarCommentSheet';
+import { GiftPanelSheet } from '../components/live/GiftPanelSheet';
+import { CoinRechargeSheet } from '../components/live/CoinRechargeSheet';
 import type {
   LiveStream,
   StreamComment,
@@ -31,6 +34,7 @@ import type {
   GuestState,
   ActiveGuestInfo,
   LiveVisibility,
+  StarCommentItem,
 } from '../components/live/types';
 
 const GIFT_CATALOG: LiveGift[] = [
@@ -121,9 +125,15 @@ export default function Streams() {
 
   // Drawers & Modals
   const [showGiftsDrawer, setShowGiftsDrawer] = useState(false);
+  const [giftCatalog, setGiftCatalog] = useState<LiveGift[]>(GIFT_CATALOG);
+  const [frequentGiftIds, setFrequentGiftIds] = useState<string[]>([]);
   const [selectedGift, setSelectedGift] = useState<LiveGift>(GIFT_CATALOG[0]);
   const [userCoinsBalance, setUserCoinsBalance] = useState<number>(0);
   const [sendingGift, setSendingGift] = useState(false);
+  const [showStarCommentSheet, setShowStarCommentSheet] = useState(false);
+  const [sendingStarComment, setSendingStarComment] = useState(false);
+  const [activeStarComment, setActiveStarComment] = useState<StarCommentItem | null>(null);
+  const [showRechargeSheet, setShowRechargeSheet] = useState(false);
   const [showEndConfirmModal, setShowEndConfirmModal] = useState(false);
   const [showSummaryModal, setShowSummaryModal] = useState(false);
   const [summaryStats, setSummaryStats] = useState<StreamSummaryStats | null>(null);
@@ -219,6 +229,19 @@ export default function Streams() {
         if (!cancelled && res.data?.visibility) {
           setLiveVisibility(res.data.visibility);
           setApplyPrivacyToFuture(res.data.applyToFuture !== false);
+        }
+      })
+      .catch(() => {});
+
+    // Fetch server-side Gift Catalog & Frequently Used Gifts
+    api.get('/streams/gifts/catalog')
+      .then(res => {
+        if (!cancelled && Array.isArray(res.data?.gifts) && res.data.gifts.length > 0) {
+          setGiftCatalog(res.data.gifts);
+          setSelectedGift(res.data.gifts[0]);
+          if (Array.isArray(res.data.frequentGiftIds)) {
+            setFrequentGiftIds(res.data.frequentGiftIds);
+          }
         }
       })
       .catch(() => {});
@@ -563,6 +586,13 @@ export default function Streams() {
       }));
     };
 
+    // --- Star Comments ---
+    const handleStarComment = (star: StarCommentItem) => {
+      const activeId = currentStreamIdRef.current || watchingStreamRef.current?.stream_id || watchingStreamRef.current?.id;
+      if (star.streamId !== activeId) return;
+      setActiveStarComment(star);
+    };
+
     // --- Gifts Celebration ---
     const handleGiftReceived = (data: {
       streamId: string;
@@ -773,6 +803,7 @@ export default function Streams() {
     socket.on('stream:comments-toggled', handleCommentsToggled);
     socket.on('stream:error', handleStreamError);
     socket.on('stream:like', handleLike);
+    socket.on('stream:star-comment', handleStarComment);
     socket.on('stream:gift-received', handleGiftReceived);
     socket.on('stream:guest-request', handleGuestRequest);
     socket.on('stream:guest-cancelled', handleGuestCancelled);
@@ -803,6 +834,7 @@ export default function Streams() {
       socket.off('stream:comments-toggled', handleCommentsToggled);
       socket.off('stream:error', handleStreamError);
       socket.off('stream:like', handleLike);
+      socket.off('stream:star-comment', handleStarComment);
       socket.off('stream:gift-received', handleGiftReceived);
       socket.off('stream:guest-request', handleGuestRequest);
       socket.off('stream:guest-cancelled', handleGuestCancelled);
@@ -1250,9 +1282,43 @@ export default function Streams() {
     }
   }, [socket]);
 
+  // Auto-expire active Star Comment after its server-configured duration
+  useEffect(() => {
+    if (!activeStarComment) return;
+    const msLeft = Math.max(0, activeStarComment.expiresAt - Date.now());
+    const timer = setTimeout(() => {
+      setActiveStarComment(null);
+    }, msLeft);
+    return () => clearTimeout(timer);
+  }, [activeStarComment]);
+
+  const handleSendStarComment = async (content: string, tier: 'standard' | 'premium') => {
+    const streamId = currentStreamId || watchingStream?.stream_id || watchingStream?.id;
+    if (!streamId || sendingStarComment) return;
+
+    setSendingStarComment(true);
+    try {
+      const clientRequestId = `star_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const { data } = await api.post(`/streams/${streamId}/star-comment`, {
+        content,
+        tier,
+        clientRequestId,
+      });
+      if (typeof data?.remainingBalanceCents === 'number') {
+        setUserCoinsBalance(Math.floor(data.remainingBalanceCents / 100));
+      }
+      setShowStarCommentSheet(false);
+      showSuccess('Star Comment sent!');
+    } catch (err: any) {
+      showError(err?.response?.data?.error || 'Could not send Star Comment.');
+    } finally {
+      setSendingStarComment(false);
+    }
+  };
+
   const handleSendGift = async () => {
     const streamId = currentStreamId || watchingStream?.stream_id || watchingStream?.id;
-    if (!streamId || !selectedGift) return;
+    if (!streamId || !selectedGift || sendingGift) return;
 
     if (userCoinsBalance < selectedGift.coins) {
       showError(`Insufficient Sparkle Coins! You need ${selectedGift.coins} coins.`);
@@ -1261,27 +1327,21 @@ export default function Streams() {
 
     setSendingGift(true);
     try {
-      await api.post(`/streams/${streamId}/gift`, {
+      const clientRequestId = `gift_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const { data } = await api.post(`/streams/${streamId}/gift`, {
+        giftId: selectedGift.id,
         giftName: selectedGift.name,
-        coins: selectedGift.coins,
-        icon: selectedGift.icon,
+        clientRequestId,
       });
 
-      setUserCoinsBalance(prev => Math.max(0, prev - selectedGift.coins));
+      if (typeof data?.remainingBalanceCents === 'number') {
+        setUserCoinsBalance(Math.floor(data.remainingBalanceCents / 100));
+      } else {
+        setUserCoinsBalance(prev => Math.max(0, prev - selectedGift.coins));
+      }
+      setFrequentGiftIds(prev => [selectedGift.id, ...prev.filter(id => id !== selectedGift.id)].slice(0, 8));
       setShowGiftsDrawer(false);
       showSuccess(`Sent ${selectedGift.name}!`);
-
-      socket?.emit('stream:gift', {
-        streamId,
-        giftName: selectedGift.name,
-        coins: selectedGift.coins,
-        icon: selectedGift.icon,
-        sender: {
-          username: user?.username || 'Supporter',
-          name: user?.name || user?.username || 'Supporter',
-          avatar_url: user?.avatar_url || user?.avatar
-        }
-      });
     } catch (err: any) {
       showError(err?.response?.data?.error || 'Failed to send gift.');
     } finally {
@@ -1586,6 +1646,34 @@ export default function Streams() {
             </div>
           )}
 
+          {/* Active Star Comment Banner */}
+          {activeStarComment && (
+            <div className="absolute top-[74px] left-3 right-3 z-35 flex justify-center pointer-events-none">
+              <div
+                className={`max-w-md w-full px-3.5 py-2.5 rounded-2xl backdrop-blur-md border shadow-xl flex items-start gap-2.5 ${
+                  activeStarComment.tier === 'premium'
+                    ? 'bg-[#2a0c1d]/90 border-[#ff1493]'
+                    : 'bg-[#141420]/90 border-amber-400/70'
+                }`}
+              >
+                <span className="text-lg shrink-0">⭐</span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black text-[#ff70b8] truncate">
+                      @{activeStarComment.username}
+                    </span>
+                    <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-white/10 text-amber-300">
+                      {activeStarComment.tier} • 🪙 {activeStarComment.coins}
+                    </span>
+                  </div>
+                  <p className="text-xs font-semibold text-white break-words mt-0.5">
+                    {activeStarComment.content}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Big Animated Gift Toast Celebration Overlay */}
           {recentGiftAnnouncement && (
             <div className="absolute top-24 inset-x-4 z-40 flex justify-center animate-bounce">
@@ -1623,13 +1711,14 @@ export default function Streams() {
             onSelectComment={setSelectedCommentForMod}
           />
 
-          {/* BOTTOM COMPOSER: Keyboard-safe Input, Emoji Tray, Guest, Gift, Like */}
+          {/* BOTTOM COMPOSER: Keyboard-safe Input, Emoji Tray, Star, Guest, Gift, Like */}
           <LiveBottomComposer
             value={newCommentText}
             onChange={setNewCommentText}
             onSend={sendComment}
             onLike={sendLike}
             onOpenGifts={() => setShowGiftsDrawer(true)}
+            onOpenStarComment={() => setShowStarCommentSheet(true)}
             onRequestGuest={() => setShowGuestRequestSheet(true)}
             showGuestButton={isGuest || allowGuestRequests}
             guestRequestPending={guestRequestPending}
@@ -1654,81 +1743,45 @@ export default function Streams() {
           onClose={() => setShowGuestRequestSheet(false)}
         />
 
-        {/* ── GIFTS DRAWER SHEET ── */}
-        {showGiftsDrawer && (
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-end justify-center p-0">
-            <div className="bg-[#141420] border-t border-white/10 rounded-t-3xl w-full max-w-lg p-5 space-y-4 animate-in slide-in-from-bottom duration-200">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-black text-white flex items-center gap-2">
-                    Sparkle Live Gifts <Sparkles size={16} className="text-[#ff1493]" />
-                  </h3>
-                  <p className="text-[11px] text-white/50">Support the creator with real-time gifts</p>
-                </div>
-                <button
-                  onClick={() => setShowGiftsDrawer(false)}
-                  className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-white/60 hover:text-white"
-                >
-                  <X size={16} />
-                </button>
-              </div>
+        {/* ── STAR COMMENT SHEET ── */}
+        <StarCommentSheet
+          open={showStarCommentSheet}
+          viewerCount={viewerCount}
+          coinsBalance={userCoinsBalance}
+          sending={sendingStarComment}
+          onSend={handleSendStarComment}
+          onOpenRecharge={() => {
+            setShowStarCommentSheet(false);
+            setShowRechargeSheet(true);
+          }}
+          onClose={() => setShowStarCommentSheet(false)}
+        />
 
-              {/* Wallet Balance Strip */}
-              <div className="bg-white/5 border border-white/10 rounded-2xl p-3 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-full bg-[#ff1493]/20 flex items-center justify-center text-[#ff1493] font-bold text-xs">
-                    🪙
-                  </div>
-                  <div>
-                    <p className="text-[10px] text-white/40 uppercase font-bold tracking-wider">Your Balance</p>
-                    <p className="text-sm font-black text-white">{userCoinsBalance.toLocaleString()} Coins</p>
-                  </div>
-                </div>
-                <button
-                  onClick={() => navigate('/wallet')}
-                  className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white transition-colors"
-                >
-                  Top Up
-                </button>
-              </div>
+        {/* ── GIFTS PANEL SHEET ── */}
+        <GiftPanelSheet
+          open={showGiftsDrawer}
+          gifts={giftCatalog}
+          frequentGiftIds={frequentGiftIds}
+          selectedGift={selectedGift}
+          coinsBalance={userCoinsBalance}
+          sending={sendingGift}
+          onSelectGift={setSelectedGift}
+          onSendGift={handleSendGift}
+          onSendEmote={(em) => sendComment(em)}
+          onOpenRecharge={() => {
+            setShowGiftsDrawer(false);
+            setShowRechargeSheet(true);
+          }}
+          onClose={() => setShowGiftsDrawer(false)}
+        />
 
-              {/* Gifts Grid */}
-              <div className="grid grid-cols-4 gap-2.5">
-                {GIFT_CATALOG.map(gift => {
-                  const isSelected = selectedGift.id === gift.id;
-                  return (
-                    <button
-                      key={gift.id}
-                      onClick={() => setSelectedGift(gift)}
-                      className={`flex flex-col items-center justify-center p-3 rounded-2xl border transition-all ${
-                        isSelected
-                          ? 'bg-[#ff1493]/15 border-[#ff1493] scale-105'
-                          : 'bg-white/5 border-white/5 hover:border-white/15'
-                      }`}
-                    >
-                      <span className="text-2xl mb-1">{gift.icon}</span>
-                      <span className="text-[11px] font-bold text-white truncate w-full text-center">{gift.name}</span>
-                      <span className="text-[10px] font-black text-[#ff1493]">{gift.coins} Coins</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Send Button */}
-              <button
-                onClick={handleSendGift}
-                disabled={sendingGift || userCoinsBalance < selectedGift.coins}
-                className="w-full py-3.5 rounded-2xl bg-[#ff1493] hover:bg-[#ff2d87] disabled:opacity-40 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#ff1493]/20 active:scale-95 transition-all"
-              >
-                {sendingGift ? (
-                  <Spinner size="small" />
-                ) : (
-                  <>Send {selectedGift.name} ({selectedGift.coins} Coins)</>
-                )}
-              </button>
-            </div>
-          </div>
-        )}
+        {/* ── COIN RECHARGE SHEET ── */}
+        <CoinRechargeSheet
+          open={showRechargeSheet}
+          coinsBalance={userCoinsBalance}
+          onBalanceUpdated={setUserCoinsBalance}
+          onClose={() => setShowRechargeSheet(false)}
+        />
 
         {/* ── COMMENT MODERATION MODAL ── */}
         {selectedCommentForMod && (
@@ -1809,6 +1862,34 @@ export default function Streams() {
               />
               <div className="absolute bottom-1 left-2 right-2 bg-black/60 px-1.5 py-0.5 rounded text-[8px] font-bold text-center text-white truncate">
                 @{activeGuest.username}
+              </div>
+            </div>
+          )}
+
+          {/* Active Star Comment Banner */}
+          {activeStarComment && (
+            <div className="absolute top-[74px] left-3 right-3 z-35 flex justify-center pointer-events-none">
+              <div
+                className={`max-w-md w-full px-3.5 py-2.5 rounded-2xl backdrop-blur-md border shadow-xl flex items-start gap-2.5 ${
+                  activeStarComment.tier === 'premium'
+                    ? 'bg-[#2a0c1d]/90 border-[#ff1493]'
+                    : 'bg-[#141420]/90 border-amber-400/70'
+                }`}
+              >
+                <span className="text-lg shrink-0">⭐</span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black text-[#ff70b8] truncate">
+                      @{activeStarComment.username}
+                    </span>
+                    <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-white/10 text-amber-300">
+                      {activeStarComment.tier} • 🪙 {activeStarComment.coins}
+                    </span>
+                  </div>
+                  <p className="text-xs font-semibold text-white break-words mt-0.5">
+                    {activeStarComment.content}
+                  </p>
+                </div>
               </div>
             </div>
           )}

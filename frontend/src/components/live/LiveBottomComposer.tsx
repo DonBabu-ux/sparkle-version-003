@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Send, Smile, Users, Gift, Heart } from 'lucide-react';
+import { Send, Smile, Users, Gift, Heart, Star } from 'lucide-react';
 
 const QUICK_EMOJIS = ['🔥', '❤️', '👏', '😂', '💎', '🎉', '🙌', '✨'];
 
@@ -9,6 +9,7 @@ interface LiveBottomComposerProps {
   onSend: (overrideText?: string) => void;
   onLike: () => void;
   onOpenGifts: () => void;
+  onOpenStarComment?: () => void;
   onRequestGuest?: () => void;
   showGuestButton?: boolean;
   guestRequestPending?: boolean;
@@ -21,6 +22,7 @@ export const LiveBottomComposer: React.FC<LiveBottomComposerProps> = React.memo(
   onSend,
   onLike,
   onOpenGifts,
+  onOpenStarComment,
   onRequestGuest,
   showGuestButton = true,
   guestRequestPending = false,
@@ -112,6 +114,18 @@ export const LiveBottomComposer: React.FC<LiveBottomComposerProps> = React.memo(
             aria-label="Request to join as Guest"
           >
             <Users size={17} />
+          </button>
+        )}
+
+        {onOpenStarComment && (
+          <button
+            type="button"
+            onClick={onOpenStarComment}
+            className="w-10 h-10 shrink-0 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-amber-400 flex items-center justify-center hover:border-[#ff1493] active:scale-95 transition-all"
+            title="Star Comment"
+            aria-label="Open Star Comment"
+          >
+            <Star size={17} fill="currentColor" />
           </button>
         )}
 

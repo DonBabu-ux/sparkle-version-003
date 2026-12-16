@@ -9,6 +9,7 @@ import {
 import { localMediaPool, type MomentMediaCategory } from './LocalMediaPool';
 import { smartMediaComposer } from './SmartMediaComposer';
 import { localMomentsBridge } from './LocalMomentsBridge';
+import { sparkleNotificationSoundManager } from '../SparkleNotificationSoundManager';
 import type {
   SeasonalCelebrationSettings,
   SmartReminderSettings,
@@ -268,6 +269,11 @@ class SeasonalMomentsEngineService {
         lockScreenPrivate: !seasonal.lockScreenMedia,
       });
 
+      const soundCfg = await sparkleNotificationSoundManager.resolveNotificationSound({
+        baseChannelId: 'reminders',
+        preferredCustomSound: 'notification',
+      });
+
       if (localMomentsBridge.isNativeAndroid()) {
         const ok = await localMomentsBridge.scheduleMoment({
           id: composed.id,
@@ -278,7 +284,10 @@ class SeasonalMomentsEngineService {
           imagePath: seasonal.mediaMode === 'rich_images' ? composed.imagePath : undefined,
           deepLink: composed.deepLink,
           category: pkg.occasionKey,
-          channelId: 'reminders',
+          channelId: soundCfg.channelId,
+          soundName: soundCfg.soundName,
+          useDefaultSound: soundCfg.useDefaultSound,
+          soundMuted: soundCfg.soundMuted,
           lockScreenPrivate: composed.lockScreenPrivate,
           actions: composed.actions,
         });
@@ -294,11 +303,13 @@ class SeasonalMomentsEngineService {
                 id: composed.id,
                 title: composed.title,
                 body: composed.body,
-                channelId: 'reminders',
+                channelId: soundCfg.channelId,
+                ...(soundCfg.soundName ? { sound: soundCfg.soundName } : {}),
                 schedule: { at: pkg.triggerAt },
                 extra: {
                   occasionKey: pkg.occasionKey,
                   deepLink: composed.deepLink,
+                  soundMode: soundCfg.mode,
                   expiresAtMs: pkg.expiresAt.getTime(),
                 },
               },

@@ -269,6 +269,8 @@ export default function AdvancedSettingsDetail() {
     }
   };
 
+  const [sessionHistory, setSessionHistory] = useState<any[]>([]);
+
   const fetchSessions = async () => {
     try {
       const res = await api.get('/users/sessions');
@@ -276,9 +278,24 @@ export default function AdvancedSettingsDetail() {
         setSessions(res.data);
       } else if (res.data?.sessions) {
         setSessions(res.data.sessions);
+        if (Array.isArray(res.data.history)) {
+          setSessionHistory(res.data.history);
+        }
       }
     } catch (err) {
       logger.error('Failed to fetch sessions:', err);
+    }
+  };
+
+  const handleLogoutOtherDevices = async () => {
+    if (!window.confirm('Log out all other active devices? Your current device will stay signed in.')) return;
+    try {
+      await api.post('/users/sessions/logout-all', { preserveCurrent: true });
+      await fetchSessions();
+      setSuccessMsg('Logged out of all other devices');
+      setTimeout(() => setSuccessMsg(null), 2500);
+    } catch {
+      setErrorMsg('Failed to log out other devices');
     }
   };
 
@@ -459,8 +476,8 @@ export default function AdvancedSettingsDetail() {
   const SectionIcon = currentMeta.icon;
 
   return (
-    <div className="min-h-dvh bg-[#fdf2f4] dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 pb-24 transition-colors">
-      <main className="max-w-2xl mx-auto px-4 pt-4 sm:pt-6">
+    <div className="min-h-dvh bg-[#fdf2f4] dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 pb-[calc(6rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] transition-colors">
+      <main className="max-w-2xl mx-auto px-4 pt-[calc(1rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] sm:pt-[calc(1.5rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))]">
         {/* Navigation Header */}
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-3">
@@ -1113,28 +1130,92 @@ export default function AdvancedSettingsDetail() {
               />
             </SettingCardGroup>
 
-            <SettingCardGroup title="Active Login Sessions">
-              {sessions.length > 0 ? (
-                sessions.map((s, idx) => (
-                  <SettingRow
-                    key={s.session_id || s.id || idx}
-                    icon={Smartphone}
-                    title={s.device_name || s.user_agent?.slice(0, 30) || 'Active Session'}
-                    description={`IP: ${s.ip_address || 'Unknown'} • Last active: ${
-                      s.last_active ? new Date(s.last_active).toLocaleDateString() : 'Now'
-                    }`}
-                    rightElement="badge"
-                    badgeText="Revoke"
-                    badgeVariant="amber"
-                    onClick={() => handleRevokeSession(s.session_id || s.id)}
-                  />
-                ))
-              ) : (
-                <div className="p-4 text-xs text-slate-500 dark:text-zinc-300 text-center">
-                  1 Active Session (Current Device)
-                </div>
-              )}
-            </SettingCardGroup>
+            {(() => {
+              const currentSess = sessions.find((s) => s.is_current) || sessions[0];
+              const otherSess = sessions.filter((s) => s !== currentSess);
+              return (
+                <>
+                  <SettingCardGroup title="Current Device">
+                    {currentSess ? (
+                      <SettingRow
+                        icon={Smartphone}
+                        title={currentSess.device_name || currentSess.platform || 'This Device'}
+                        description={`This device • Last active: ${
+                          currentSess.last_active ? new Date(currentSess.last_active).toLocaleString() : 'Now'
+                        }`}
+                        rightElement="badge"
+                        badgeText="This device"
+                        badgeVariant="green"
+                      />
+                    ) : (
+                      <div className="p-4 text-xs text-slate-500 dark:text-zinc-300 text-center">
+                        This device (Active)
+                      </div>
+                    )}
+                  </SettingCardGroup>
+
+                  <SettingCardGroup title="Other Active Devices">
+                    {otherSess.length > 0 ? (
+                      otherSess.map((s, idx) => (
+                        <SettingRow
+                          key={s.session_id || s.id || idx}
+                          icon={Smartphone}
+                          title={s.device_name || s.platform || 'Active Session'}
+                          description={`${s.platform || 'Device'} • IP: ${s.ip_address || 'Unknown'} • Last active: ${
+                            s.last_active ? new Date(s.last_active).toLocaleString() : 'Recently'
+                          }`}
+                          rightElement="badge"
+                          badgeText="Log Out"
+                          badgeVariant="amber"
+                          onClick={() => {
+                            if (window.confirm(`Log out "${s.device_name || 'this device'}"?`)) {
+                              void handleRevokeSession(s.session_id || s.id);
+                            }
+                          }}
+                        />
+                      ))
+                    ) : (
+                      <div className="p-4 text-xs text-slate-500 dark:text-zinc-300 text-center">
+                        No other active devices
+                      </div>
+                    )}
+                    <div className="px-4 py-3 border-t border-slate-100 dark:border-zinc-800 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void fetchSessions()}
+                        className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-zinc-800 text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:opacity-80"
+                      >
+                        Refresh Sessions
+                      </button>
+                      {otherSess.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void handleLogoutOtherDevices()}
+                          className="px-3 py-1.5 rounded-xl bg-red-500/10 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-500/20"
+                        >
+                          Log Out All Other Devices
+                        </button>
+                      )}
+                    </div>
+                  </SettingCardGroup>
+
+                  {sessionHistory.length > 0 && (
+                    <SettingCardGroup title="Session History">
+                      {sessionHistory.slice(0, 6).map((ev, idx) => (
+                        <SettingRow
+                          key={ev.event_id || idx}
+                          icon={Lock}
+                          title={String(ev.event_type || 'security_event').replace(/_/g, ' ')}
+                          description={`${ev.ip_address ? `IP: ${ev.ip_address} • ` : ''}${
+                            ev.created_at ? new Date(ev.created_at).toLocaleString() : ''
+                          }`}
+                        />
+                      ))}
+                    </SettingCardGroup>
+                  )}
+                </>
+              );
+            })()}
           </>
         )}
 

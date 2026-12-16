@@ -240,22 +240,31 @@ class DeliveryQueueWorker {
                         const notificationService = require('../services/notification.service');
                         const { buildMessageNotificationPayload } = require('../utils/notificationPayloadHelper');
 
-                        // Query recipient's notification & preview preferences
+                        // Query recipient's notification, DND, mute & preview preferences
                         let hidePreview = false;
+                        const activeChatId = item.chat_id || item.conversation_id;
                         try {
-                            const [prefRows] = await db.query(
-                                'SELECT push_notifications, auto_suppress_notifications FROM users WHERE user_id = ? LIMIT 1',
-                                [item.recipient_id]
-                            );
-                            if (prefRows && prefRows[0]) {
-                                if (prefRows[0].push_notifications === 0 || prefRows[0].push_notifications === false) {
-                                    // User has explicitly turned off push notifications
+                            const {
+                                fetchUserNotificationPrefs,
+                                isPushEnabled,
+                                isTypeEnabled,
+                                isDndActive,
+                                isConversationMuted,
+                            } = require('../utils/notificationPreferences');
+
+                            const userPrefs = await fetchUserNotificationPrefs(db, item.recipient_id);
+                            if (userPrefs) {
+                                if (!isPushEnabled(userPrefs) || !isTypeEnabled(userPrefs, 'message') || isDndActive(userPrefs)) {
                                     await db.query('DELETE FROM delivery_queue WHERE queue_id = ?', [item.queue_id]);
                                     continue;
                                 }
-                                if (prefRows[0].auto_suppress_notifications === 1) {
+                                if (userPrefs.auto_suppress_notifications === 1) {
                                     hidePreview = true;
                                 }
+                            }
+                            if (activeChatId && await isConversationMuted(db, item.recipient_id, activeChatId)) {
+                                await db.query('DELETE FROM delivery_queue WHERE queue_id = ?', [item.queue_id]);
+                                continue;
                             }
                         } catch (_) { }
 
@@ -263,7 +272,6 @@ class DeliveryQueueWorker {
                         let unreadCountInChat = 1;
                         let totalUnreadChats = 1;
                         let totalUnreadMessages = 1;
-                        const activeChatId = item.chat_id || item.conversation_id;
                         try {
                             const [unreadInChatRows] = await db.query(`
                                 SELECT COUNT(*) as unread_count

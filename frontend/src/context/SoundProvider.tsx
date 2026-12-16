@@ -1,5 +1,6 @@
 // SoundProvider.tsx - React context that bootstraps the Sparkle Audio Experience Framework
 import React, { createContext, useEffect, useRef, useCallback } from 'react';
+import { Capacitor } from '@capacitor/core';
 import AudioSessionManager from '../audio/managers/AudioSessionManager';
 import type { SoundKey } from '../audio/managers/SoundManager';
 import { logger } from '../utils/logger';
@@ -132,6 +133,13 @@ export const SoundProvider: React.FC<{ children: React.ReactNode }> = ({ childre
  * Call this from a socket listener (e.g. `socket.on('new-notification', handleNotificationSound)`).
  */
 export function handleNotificationSound(notification: { type?: string; category?: string }): void {
+  // On native Android, non-in-chat notifications are surfaced via Android
+  // NotificationChannels (LocalNotifications/FCM), which play the channel's
+  // configured sound natively. Playing JS audio here too would cause duplicate
+  // playback.
+  if (Capacitor.isNativePlatform()) {
+    return;
+  }
   const typeKey = (notification.type || notification.category || '').toLowerCase();
   const soundKey = NOTIFICATION_SOUND_MAP[typeKey];
 

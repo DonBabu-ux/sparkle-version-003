@@ -9,6 +9,8 @@ import ModernOfflineState from '../components/ui/ModernOfflineState';
 import { IdentityManager } from '../utils/identityManager';
 import { VerifiedBadge } from '../components/common/VerifiedBadge';
 import { logger } from '../utils/logger';
+import { interactionTracker } from '../services/intelligence/InteractionTracker';
+import { channelForType } from '../services/notificationChannels';
 
 interface Notification {
   notification_id: string;
@@ -199,6 +201,18 @@ export default function Notifications() {
   };
 
   const handleNotificationClick = async (notif: Notification) => {
+    void interactionTracker.trackNotificationInteraction({
+      notificationId: notif.notification_id,
+      eventType: notif.type || 'general',
+      category: channelForType(notif.type),
+      interactionType: 'tapped',
+      interactionSurface: 'in_app_centre',
+      destinationType: notif.action_url || null,
+      postedTimestampUtc: notif.created_at || null,
+      appState: 'FOREGROUND',
+      deliveryMethod: 'in_app',
+      deliveryOutcome: 'posted',
+    });
     // Open the thing the notification points at. Read state is NOT changed
     // here — that only happens from the explicit "Mark as read" action.
     let targetUrl = normalizeTargetUrl(notif.action_url);

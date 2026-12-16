@@ -302,7 +302,7 @@ export default function Settings() {
             rightElement={user?.email_verified ? 'badge' : 'chevron'}
             badgeText={user?.email_verified ? 'Verified' : undefined}
             badgeVariant={user?.email_verified ? 'green' : undefined}
-            onClick={!user?.email_verified ? () => navigate('/verify-email') : undefined}
+            onClick={!user?.email_verified ? () => navigate('/settings/account/verify-email') : undefined}
           />
         </SettingCardGroup>
 

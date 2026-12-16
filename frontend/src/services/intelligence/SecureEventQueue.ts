@@ -15,6 +15,7 @@ export const DEFAULT_PRIVACY_SETTINGS: IntelligencePrivacySettings = {
   personalizationEnabled: true,
   crossDeviceSyncEnabled: true,
   usageAwarenessOptIn: false,
+  deviceContextEnabled: false,
   allowMobileDataSync: false,
   retentionDays: 14,
 };

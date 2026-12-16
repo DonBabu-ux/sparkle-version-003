@@ -112,12 +112,13 @@ interface AuditLogRow {
 export default function AdminIntelligenceDashboard() {
   const navigate = useNavigate();
   const [tab, setTab] = useState<
-    'overview' | 'features' | 'predictions' | 'devices' | 'product_health' | 'experiments_models' | 'insights' | 'security'
+    'overview' | 'features' | 'predictions' | 'devices' | 'notifications' | 'product_health' | 'experiments_models' | 'insights' | 'security'
   >('overview');
   const [days, setDays] = useState<number>(14);
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<OverviewPayload | null>(null);
   const [sicData, setSicData] = useState<SicSummaryPayload | null>(null);
+  const [notifTelemetry, setNotifTelemetry] = useState<any>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogRow[]>([]);
   const [lookupId, setLookupId] = useState('');
   const [lookupPurpose, setLookupPurpose] = useState('');
@@ -131,12 +132,14 @@ export default function AdminIntelligenceDashboard() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [res, sicRes] = await Promise.all([
+      const [res, sicRes, notifRes] = await Promise.all([
         api.get(`/admin/intelligence/overview?days=${days}`),
         api.get(`/admin/intelligence/sic/summary?days=${days}`).catch(() => ({ data: null })),
+        api.get(`/admin/intelligence/sic/notifications?days=${days}`).catch(() => ({ data: null })),
       ]);
       setData(res.data);
       setSicData(sicRes.data);
+      setNotifTelemetry(notifRes.data);
 
       if (res.data?.role === 'super_admin' || res.data?.role === 'security_auditor') {
         const auditRes = await api.get('/admin/intelligence/audit?limit=40').catch(() => ({ data: { logs: [] } }));
@@ -297,6 +300,7 @@ export default function AdminIntelligenceDashboard() {
             { id: 'features', label: 'Features & Navigation', icon: TrendingUp },
             { id: 'predictions', label: 'Prediction Intelligence', icon: Cpu },
             { id: 'devices', label: 'Device & Network', icon: Smartphone },
+            { id: 'notifications', label: 'Notification Telemetry', icon: Activity },
             { id: 'product_health', label: 'Product Health & Monetisation', icon: HeartPulse },
             { id: 'experiments_models', label: 'Models & Experiments', icon: FlaskConical },
             { id: 'insights', label: 'Actionable Insights', icon: Sparkles },
@@ -326,6 +330,96 @@ export default function AdminIntelligenceDashboard() {
           </div>
         ) : (
           <>
+            {tab === 'notifications' && (
+              <div className="space-y-5">
+                <div className="p-4 rounded-2xl border border-[#e6d8e1] dark:border-zinc-800 bg-white dark:bg-zinc-900">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <h2 className="text-sm font-bold">SIC Notification Behaviour & Context Telemetry</h2>
+                    <span className="text-xs text-slate-500">
+                      Min cohort: {notifTelemetry?.minCohortSize ?? 5} users · Raw retention: {notifTelemetry?.retentionPolicy?.rawEventsDays ?? 30}d
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400">
+                    {notifTelemetry?.disclaimer || 'Context correlations are statistical aggregates only and never infer physical or mental state.'}
+                  </p>
+                </div>
+
+                <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  {[
+                    { label: 'Total Telemetry Events', value: notifTelemetry?.dataQualityAndConversions?.total_events ?? 0 },
+                    { label: 'Shade vs In-App Taps', value: `${notifTelemetry?.dataQualityAndConversions?.shade_taps ?? 0} / ${notifTelemetry?.dataQualityAndConversions?.in_app_taps ?? 0}` },
+                    { label: 'Notif-Attributed Opens', value: notifTelemetry?.dataQualityAndConversions?.notif_attributed_opens ?? 0 },
+                    { label: 'Unknown Volume / Audio', value: `${notifTelemetry?.dataQualityAndConversions?.missing_volume_count ?? 0} / ${notifTelemetry?.dataQualityAndConversions?.missing_audio_route_count ?? 0}` },
+                  ].map((k) => (
+                    <div key={k.label} className="p-4 rounded-2xl border border-[#e6d8e1] dark:border-zinc-800 bg-white dark:bg-zinc-900">
+                      <p className="text-xs text-slate-500 dark:text-zinc-400">{k.label}</p>
+                      <p className="text-xl font-black mt-2">{k.value}</p>
+                    </div>
+                  ))}
+                </section>
+
+                <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <div className="p-5 rounded-2xl border border-[#e6d8e1] dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-x-auto">
+                    <h3 className="text-sm font-bold mb-3">Category Engagement, Dismissals & Latency</h3>
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="text-left text-slate-500 border-b border-slate-200 dark:border-zinc-800">
+                          <th className="py-2">Category</th>
+                          <th className="py-2">Delivered</th>
+                          <th className="py-2">Tapped</th>
+                          <th className="py-2">Dismissed</th>
+                          <th className="py-2">Replies</th>
+                          <th className="py-2">Avg Latency</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(notifTelemetry?.categoryPerformance || []).map((row: any) => (
+                          <tr key={row.notification_category} className="border-b border-slate-100 dark:border-zinc-800/60">
+                            <td className="py-2 font-semibold">{row.notification_category}</td>
+                            <td className="py-2">{row.delivered_count}</td>
+                            <td className="py-2">{row.tapped_count}</td>
+                            <td className="py-2">{row.dismissed_count}</td>
+                            <td className="py-2">{row.inline_reply_count}</td>
+                            <td className="py-2">{row.avg_latency_ms ? `${row.avg_latency_ms}ms` : '—'}</td>
+                          </tr>
+                        ))}
+                        {(!notifTelemetry?.categoryPerformance || notifTelemetry.categoryPerformance.length === 0) && (
+                          <tr><td colSpan={6} className="py-4 text-center text-slate-400">No cohorts meeting minimum size yet.</td></tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="p-5 rounded-2xl border border-[#e6d8e1] dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-x-auto">
+                    <h3 className="text-sm font-bold mb-3">Audio Route & Volume Correlations</h3>
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="text-left text-slate-500 border-b border-slate-200 dark:border-zinc-800">
+                          <th className="py-2">Audio Route</th>
+                          <th className="py-2">Volume</th>
+                          <th className="py-2">Tapped</th>
+                          <th className="py-2">Dismissed</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(notifTelemetry?.soundAndAudioCorrelations || []).map((row: any, i: number) => (
+                          <tr key={i} className="border-b border-slate-100 dark:border-zinc-800/60">
+                            <td className="py-2 font-semibold">{row.audio_route_category}</td>
+                            <td className="py-2">{row.notification_volume_category}</td>
+                            <td className="py-2">{row.tapped_count}</td>
+                            <td className="py-2">{row.dismissed_count}</td>
+                          </tr>
+                        ))}
+                        {(!notifTelemetry?.soundAndAudioCorrelations || notifTelemetry.soundAndAudioCorrelations.length === 0) && (
+                          <tr><td colSpan={4} className="py-4 text-center text-slate-400">No cohorts meeting minimum size yet.</td></tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              </div>
+            )}
+
             {tab === 'overview' && (
               <div className="space-y-5">
                 <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">

@@ -114,9 +114,9 @@ export default function AdvancedSettings() {
   const categories = Array.from(new Set(filteredSections.map((s) => s.category)));
 
   return (
-    <div className="min-h-dvh bg-[#fdf2f4] dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 pb-24 transition-colors">
+    <div className="min-h-dvh bg-[#fdf2f4] dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 pb-[calc(6rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] transition-colors">
 
-      <main className="max-w-2xl mx-auto px-4 pt-4 sm:pt-6">
+      <main className="max-w-2xl mx-auto px-4 pt-[calc(1rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] sm:pt-[calc(1.5rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))]">
         {/* Header Navigation */}
         <div className="flex items-center gap-3 mb-6">
           <button

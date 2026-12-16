@@ -214,9 +214,9 @@ export const ChangePassword: React.FC = () => {
   };
 
   return (
-    <div className="min-h-dvh bg-[#fdf2f4] dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 pb-24 transition-colors">
+    <div className="min-h-dvh bg-[#fdf2f4] dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 pb-[calc(6rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] transition-colors">
 
-      <main className="max-w-xl mx-auto px-4 pt-6 animate-in slide-in-from-right duration-300">
+      <main className="max-w-xl mx-auto px-4 pt-[calc(1.5rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] animate-in slide-in-from-right duration-300">
         {/* Navigation Header */}
         <div className="flex items-center gap-3 mb-6">
           <button

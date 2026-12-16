@@ -14,11 +14,18 @@ import {
   Sparkles,
   Trash2,
   Send,
+  Volume2,
+  Image as ImageIcon,
+  ShieldCheck,
 } from 'lucide-react';
 import { SettingCardGroup } from '../components/settings/SettingCardGroup';
 import { SettingRow } from '../components/settings/SettingRow';
 import { smartReminderService } from '../services/smartReminders/SmartReminderService';
 import { DEFAULT_SEASONAL_SETTINGS } from '../services/smartReminders/SeasonalMomentsEngine';
+import {
+  sparkleNotificationSoundManager,
+  type NotificationSoundPreferences,
+} from '../services/SparkleNotificationSoundManager';
 import type {
   ReminderCategory,
   ReminderFrequency,
@@ -92,6 +99,14 @@ export default function SmartRemindersSettings() {
   const [pendingCount, setPendingCount] = useState<number>(
     () => smartReminderService.getScheduledReminders().length
   );
+  const [soundPrefs, setSoundPrefs] = useState<NotificationSoundPreferences>(() =>
+    sparkleNotificationSoundManager.getPreferences()
+  );
+
+  const applySoundUpdate = (patch: Partial<NotificationSoundPreferences>) => {
+    const next = sparkleNotificationSoundManager.updatePreferences(patch);
+    setSoundPrefs(next);
+  };
 
   const applyUpdate = async (patch: Partial<SmartReminderSettings>) => {
     const next: SmartReminderSettings = {
@@ -250,6 +265,58 @@ export default function SmartRemindersSettings() {
               </label>
             </div>
           )}
+        </SettingCardGroup>
+
+        {/* Presence & Sound Reliability */}
+        <SettingCardGroup title="Intelligent Presence & Sound">
+          <SettingRow
+            icon={Sparkles}
+            title="Adaptive Presence Updates"
+            description="Surface 1–2 relevant Sparkle highlights per 2-hour window when useful activity is waiting"
+            rightElement="toggle"
+            toggleValue={settings.presenceEnabled !== false}
+            disabled={!settings.enabled}
+            onToggleChange={(val) => applyUpdate({ presenceEnabled: val })}
+          />
+          <SettingRow
+            icon={Volume2}
+            title="Notification Sound"
+            description="Play sound for eligible local reminders (device silent mode and DND always take priority)"
+            rightElement="toggle"
+            toggleValue={soundPrefs.soundEnabled}
+            disabled={!settings.enabled}
+            onToggleChange={(val) => applySoundUpdate({ soundEnabled: val })}
+          />
+          <SettingRow
+            icon={Volume2}
+            title="Custom Sparkle Sound"
+            description="Use Sparkle's custom tone with automatic device-default fallback"
+            rightElement="toggle"
+            toggleValue={soundPrefs.useCustomSparkleSound}
+            disabled={!settings.enabled || !soundPrefs.soundEnabled}
+            onToggleChange={(val) => applySoundUpdate({ useCustomSparkleSound: val })}
+          />
+          <SettingRow
+            icon={ImageIcon}
+            title="Rich-Media Cards"
+            description="Prepare offline visual cards when available (falls back to text-only if unavailable)"
+            rightElement="toggle"
+            toggleValue={settings.richMediaEnabled !== false}
+            disabled={!settings.enabled}
+            onToggleChange={(val) => applyUpdate({ richMediaEnabled: val })}
+          />
+          <SettingRow
+            icon={ShieldCheck}
+            title="Lock-Screen Previews"
+            description="When off, lock screen displays a privacy-safe summary"
+            rightElement="toggle"
+            toggleValue={settings.lockScreenPreviews !== false}
+            disabled={!settings.enabled}
+            onToggleChange={(val) => applyUpdate({ lockScreenPreviews: val })}
+          />
+          <div className="px-4 py-3 border-t border-slate-100 dark:border-zinc-800/80 text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
+            Sparkle uses its notification sound when available. If it cannot be used, your device&apos;s default notification sound is used. Your notification and silent-mode settings always take priority.
+          </div>
         </SettingCardGroup>
 
         {/* Individual Categories */}

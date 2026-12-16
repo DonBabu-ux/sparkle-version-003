@@ -18,6 +18,17 @@ export interface NativeDeviceContextPayload {
   perfClass: 'low' | 'mid' | 'high';
 }
 
+export type NotificationVolumeCategory = 'MUTED' | 'LOW' | 'MEDIUM' | 'HIGH' | 'UNKNOWN';
+export type AudioRouteCategory = 'BLUETOOTH_AUDIO' | 'WIRED_HEADPHONES' | 'BUILT_IN_SPEAKER' | 'OTHER_AUDIO_ROUTE' | 'UNKNOWN';
+
+export interface NativeNotificationContextSnapshot {
+  timestamp: number;
+  androidVersion: string;
+  notificationVolumeCategory: NotificationVolumeCategory;
+  audioRouteCategory: AudioRouteCategory;
+  contextConfidence: 'high' | 'partial' | 'low';
+}
+
 export interface NativeLifecycleSignal {
   event: 'screen_off' | 'screen_on' | 'device_unlocked';
   timestamp: number;
@@ -25,6 +36,7 @@ export interface NativeLifecycleSignal {
 
 export interface SparkleIntelligencePluginInterface {
   getDeviceContext(): Promise<NativeDeviceContextPayload>;
+  getNotificationContextSnapshot(): Promise<NativeNotificationContextSnapshot>;
   getEncryptionStatus(): Promise<{
     keystoreBacked: boolean;
     algorithm: string;

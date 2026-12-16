@@ -53,9 +53,9 @@ export default function Onboarding() {
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-dvh bg-[#0e0a0d] pt-safe pb-safe pl-safe pr-safe gap-3">
-        <Spinner size="large" className="text-[#ff2d87]" />
-        <span className="text-sm font-bold text-[#b9a8cc]">Loading Sparkle experience...</span>
+      <div className="flex flex-col items-center justify-center min-h-dvh bg-[#fdf8fa] dark:bg-[#0e0a0d] pt-safe pb-safe pl-safe pr-safe gap-3">
+        <Spinner size="large" className="text-[#ff1493]" />
+        <span className="text-sm font-bold text-zinc-600 dark:text-[#b9a4b0]">Loading Sparkle experience...</span>
       </div>
     );
   }

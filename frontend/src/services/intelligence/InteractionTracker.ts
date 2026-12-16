@@ -161,6 +161,92 @@ class InteractionTrackerService {
   }
 
   /**
+   * Privacy-aware structured NotificationInteractionEvent for SIC.
+   * Respects `analyticsEnabled` and `deviceContextEnabled` consent flags;
+   * never stores message content, GPS, Bluetooth MACs, or Wi-Fi SSIDs.
+   */
+  public async trackNotificationInteraction(params: {
+    notificationId?: string | null;
+    eventType: string;
+    category: string;
+    interactionType:
+      | 'device_delivered'
+      | 'android_posted'
+      | 'dismissed'
+      | 'tapped'
+      | 'inline_reply'
+      | 'app_opened_from_notification'
+      | 'manual_app_open';
+    interactionSurface?: 'notification_shade' | 'in_app_centre' | 'lock_screen' | 'heads_up' | 'system' | 'unknown';
+    destinationType?: string | null;
+    postedTimestampUtc?: string | null;
+    appState?: 'FOREGROUND' | 'BACKGROUND' | 'COLD_START' | 'UNKNOWN';
+    screenContext?: 'active_chat' | 'messages_list' | 'home' | 'stories' | 'marketplace' | 'other' | 'unknown';
+    deliveryMethod?: 'fcm' | 'socket_io' | 'local_notification' | 'in_app' | 'unknown';
+    deliveryOutcome?: 'accepted' | 'posted' | 'suppressed' | 'failed' | 'unknown';
+  }): Promise<void> {
+    try {
+      const { secureEventQueue } = await import('./SecureEventQueue');
+      const privacy = await secureEventQueue.getPrivacySettings();
+      if (!privacy.analyticsEnabled) return;
+
+      const { deviceContextService } = await import('./DeviceContextService');
+      const ctx = privacy.deviceContextEnabled
+        ? await deviceContextService.getNotificationContextSnapshot()
+        : {
+            notificationVolumeCategory: 'UNKNOWN' as const,
+            audioRouteCategory: 'UNKNOWN' as const,
+            networkCategory: 'UNKNOWN' as const,
+            androidVersion: null,
+            contextConfidence: 'low' as const,
+          };
+
+      const now = new Date();
+      let latencyMs: number | null = null;
+      if (params.postedTimestampUtc) {
+        const diff = now.getTime() - new Date(params.postedTimestampUtc).getTime();
+        if (Number.isFinite(diff) && diff >= 0) latencyMs = Math.round(diff);
+      }
+
+      const eventId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `sic_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+
+      const payload = {
+        event_id: eventId,
+        schema_version: 1,
+        notification_id: params.notificationId || null,
+        notification_event_type: params.eventType || 'general',
+        notification_category: params.category || 'system',
+        interaction_type: params.interactionType,
+        installation_id:
+          typeof localStorage !== 'undefined' ? localStorage.getItem('sparkle_installation_id') : null,
+        android_version: ctx.androidVersion,
+        event_timestamp_utc: now.toISOString(),
+        timezone_offset: -now.getTimezoneOffset(),
+        notification_posted_timestamp: params.postedTimestampUtc || null,
+        interaction_latency_ms: latencyMs,
+        interaction_surface: params.interactionSurface || 'unknown',
+        destination_type: params.destinationType || null,
+        app_state: params.appState || 'UNKNOWN',
+        screen_context: params.screenContext || 'unknown',
+        audio_route_category: ctx.audioRouteCategory,
+        notification_volume_category: ctx.notificationVolumeCategory,
+        network_category: ctx.networkCategory,
+        delivery_method: params.deliveryMethod || 'unknown',
+        delivery_outcome: params.deliveryOutcome || 'unknown',
+        context_confidence: ctx.contextConfidence,
+      };
+
+      const { default: api } = await import('../../api/api');
+      await api.post('/intelligence/notification-events', { events: [payload] }).catch(() => {});
+    } catch {
+      // Telemetry must never disrupt notification delivery or navigation
+    }
+  }
+
+  /**
    * Message metadata ONLY — NEVER collects message bodies, attachments, or contacts.
    */
   public trackMessageMetadata(

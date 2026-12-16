@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Lock, Delete, AlertCircle, Shield, X, Check, ArrowLeft } from 'lucide-react';
 import Spinner from '../ui/Spinner';
+import { OtpInput } from '../ui/OtpInput';
 import { appLockService } from '../../services/appLock.service';
 import api from '../../api/api';
 
@@ -29,6 +30,7 @@ export const AppLockOverlay: React.FC = () => {
   const [loadingFactors, setLoadingFactors] = useState(false);
   const [selectedFactor, setSelectedFactor] = useState<'email' | 'sms' | 'recovery_code' | 'password'>('email');
   const [activeTxId, setActiveTxId] = useState<string | null>(null);
+  const [destinationMasked, setDestinationMasked] = useState<string | null>(null);
   const [factorCode, setFactorCode] = useState('');
   const [resetError, setResetError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -55,7 +57,14 @@ export const AppLockOverlay: React.FC = () => {
         setError(null);
       }
     });
-    return () => unsubscribe();
+    const onOpenReset = () => {
+      void handleOpenReset();
+    };
+    window.addEventListener('sparkle:open_applock_reset', onOpenReset);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('sparkle:open_applock_reset', onOpenReset);
+    };
   }, [checkLockState]);
 
   // Lockout countdown timer
@@ -147,7 +156,9 @@ export const AppLockOverlay: React.FC = () => {
       });
       if (res.data?.status === 'success') {
         setActiveTxId(res.data.data.transaction_id);
+        setDestinationMasked(res.data.data.destination_masked || null);
         setSelectedFactor(factor);
+        setFactorCode('');
         setResetStep('verify');
       }
     } catch (err: unknown) {
@@ -452,16 +463,26 @@ export const AppLockOverlay: React.FC = () => {
                     ? 'Enter your account password to verify identity.'
                     : selectedFactor === 'recovery_code'
                     ? 'Enter one of your 10-character backup recovery codes.'
-                    : 'Enter the 6-digit verification code sent to your destination.'}
+                    : `Enter the 6-digit verification code sent to ${destinationMasked || 'your destination'}.`}
                 </p>
 
-                <input
-                  type={selectedFactor === 'password' ? 'password' : 'text'}
-                  value={factorCode}
-                  onChange={(e) => setFactorCode(e.target.value)}
-                  placeholder={selectedFactor === 'password' ? 'Account password' : selectedFactor === 'recovery_code' ? 'XXXXX-XXXXX' : '6-digit code'}
-                  className="w-full p-3 rounded-xl bg-zinc-800 border border-zinc-700 text-white placeholder-zinc-500 text-sm focus:outline-none focus:border-pink-500"
-                />
+                {selectedFactor === 'email' || selectedFactor === 'sms' ? (
+                  <OtpInput
+                    value={factorCode}
+                    onChange={setFactorCode}
+                    onSubmit={handleVerifyFactor}
+                    disabled={isSubmitting}
+                    autoFocus
+                  />
+                ) : (
+                  <input
+                    type={selectedFactor === 'password' ? 'password' : 'text'}
+                    value={factorCode}
+                    onChange={(e) => setFactorCode(e.target.value)}
+                    placeholder={selectedFactor === 'password' ? 'Account password' : 'XXXXX-XXXXX'}
+                    className="w-full p-3 rounded-xl bg-zinc-800 border border-zinc-700 text-white placeholder-zinc-500 text-sm focus:outline-none focus:border-pink-500"
+                  />
+                )}
 
                 <div className="pt-2 flex flex-col gap-2">
                   <button

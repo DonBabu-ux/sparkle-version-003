@@ -435,16 +435,30 @@ class AuthService {
                 }
 
                 const { sendEmail } = require('../config/email');
-                sendEmail({
-                    to: normEmail,
-                    subject: 'Verify Your Email - Sparkle ✨',
-                    templateName: 'verify-email',
-                    templateData: {
-                        name: name,
-                        code: verificationCode,
-                        verifyUrl: `${process.env.APP_URL || 'http://localhost:3000'}/auth/verify-email?code=${verificationCode}`
-                    }
-                }).catch(err => logger.error('Failed to send signup verification email:', err));
+                const appUrl = (process.env.APP_URL || 'https://sparklewebapp.vercel.app').replace(/[\r\n\s]+$/, '').trim();
+                let emailDispatch = { accepted: false, status: 'deferred' };
+                try {
+                    const sendRes = await sendEmail({
+                        to: normEmail,
+                        subject: 'Verify Your Email - Sparkle ✨',
+                        templateName: 'verify-email',
+                        userId,
+                        purpose: 'signup_verify_email',
+                        templateData: {
+                            name: name,
+                            code: verificationCode,
+                            verifyUrl: `${appUrl}/verify-email#email=${encodeURIComponent(normEmail)}&code=${verificationCode}`
+                        }
+                    });
+                    emailDispatch = {
+                        accepted: Boolean(sendRes?.accepted),
+                        provider: sendRes?.provider || null,
+                        requestId: sendRes?.requestId || null,
+                    };
+                } catch (err) {
+                    logger.error('Failed to send signup verification email:', err);
+                }
+                this._lastSignupEmailDispatch = emailDispatch;
 
             });
 
@@ -468,9 +482,11 @@ class AuthService {
             return {
                 success: true,
                 status: 'success',
-                message: 'Account created! Please verify your email.',
+                message: 'Account created! Verify your email now or skip and verify anytime from Settings.',
                 token: accessToken,
                 refreshToken,
+                verification_status: 'VERIFICATION_PENDING',
+                email_dispatch: this._lastSignupEmailDispatch || { accepted: false },
                 user: {
                     id: userId,
                     user_id: userId,

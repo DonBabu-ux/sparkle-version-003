@@ -1,5 +1,14 @@
 const pool = require('../config/database');
 const logger = require('../utils/logger');
+const {
+    CRITICAL_SECURITY_TYPES,
+    isDndActive,
+    isTypeEnabled,
+    isPushEnabled,
+    fetchUserNotificationPrefs,
+    isActorMutedOrBlocked,
+    isConversationMuted,
+} = require('../utils/notificationPreferences');
 
 /**
  * Shared notification delivery for a single user: bell row + FCM push.
@@ -33,13 +42,42 @@ async function deliverNotificationToUser(userId, { type, priority, data, eventId
     const shouldSend = await NotificationService.canSendToUser(userId, eventId, type);
     if (!shouldSend) return { skipped: true };
 
+    const isCritical = priority === 'critical' || CRITICAL_SECURITY_TYPES.has(String(type || '').toLowerCase());
+    const actorId = data && (data.actorId || data.actor_id || data.senderId || data.sender_id);
+    if (actorId && await isActorMutedOrBlocked(pool, userId, actorId)) {
+        return { skipped: true, reason: 'muted_or_blocked' };
+    }
+
+    const chatId = data && (data.chatId || data.chat_id || data.conversationId || data.conversation_id);
+    if (chatId && await isConversationMuted(pool, userId, chatId)) {
+        return { skipped: true, reason: 'conversation_muted' };
+    }
+
+    const userPrefs = await fetchUserNotificationPrefs(pool, userId);
+    if (!isCritical && userPrefs) {
+        if (!isTypeEnabled(userPrefs, type)) {
+            return { skipped: true, reason: 'type_disabled' };
+        }
+        if (isDndActive(userPrefs)) {
+            return { skipped: true, reason: 'dnd_active' };
+        }
+    }
+
+    const notifId = require('crypto').randomUUID();
     await pool.query(
         'INSERT INTO notifications (notification_id, user_id, type, title, content, action_url) VALUES (?, ?, ?, ?, ?, ?)',
-        [require('crypto').randomUUID(), userId, type, data.title, data.content, data.url || null]
+        [notifId, userId, type, data.title, data.content, data.url || null]
     );
 
-    await pushToUserDevices(userId, type, data, eventId);
-    return { skipped: false };
+    if (isCritical || isPushEnabled(userPrefs)) {
+        const pushData = { ...data };
+        if (userPrefs && userPrefs.auto_suppress_notifications === 1 && String(type || '').toLowerCase() === 'message') {
+            pushData.content = 'New message';
+            pushData.preview = 'New message';
+        }
+        await pushToUserDevices(userId, type, pushData, eventId || notifId);
+    }
+    return { skipped: false, notificationId: notifId };
 }
 
 async function pushToUserDevices(userId, type, data, eventId) {

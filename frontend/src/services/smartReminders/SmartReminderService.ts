@@ -16,6 +16,9 @@ import { notificationIntelligenceEngine } from '../intelligence/NotificationInte
 import { interactionTracker } from '../intelligence/InteractionTracker';
 import { localMomentsScheduler } from './LocalMomentsScheduler';
 import { seasonalMomentsEngine, DEFAULT_SEASONAL_SETTINGS } from './SeasonalMomentsEngine';
+import { sparkleNotificationSoundManager } from '../SparkleNotificationSoundManager';
+import { sparklePresenceEngine } from './SparklePresenceEngine';
+import { sparkleNotificationIntelligence } from './SparkleNotificationIntelligence';
 import type {
   ReminderCategory,
   ReminderFrequency,
@@ -225,6 +228,7 @@ class SmartReminderService {
    * Cancels inactivity reminders and reconciles resolved conditions.
    */
   public async onAppForeground(): Promise<void> {
+    sparklePresenceEngine.recordActivity(true);
     if (!this.settings.enabled) return;
     this.refreshDailyCounter();
 
@@ -240,13 +244,93 @@ class SmartReminderService {
    * Evaluates eligibility and schedules future smart reminders for inactivity, greetings, drafts, etc.
    */
   public async onAppBackground(): Promise<void> {
+    sparklePresenceEngine.setForeground(false);
     if (!this.settings.enabled) return;
     this.refreshDailyCounter();
     await localMomentsScheduler.scheduleNextRichMoment(this.settings).catch(() => false);
     await seasonalMomentsEngine.scheduleUpcomingCelebrations(this.settings).catch(() => 0);
+    await this.schedulePresenceOpportunity().catch(() => false);
 
     logger.log('[SmartReminders] App backgrounded — running schedule cycle');
     await this.runScheduleCycle();
+  }
+
+  /**
+   * Evaluates adaptive presence opportunities (1-2 per 2-hour window) using
+   * SparklePresenceEngine & SparkleNotificationIntelligence, only scheduling
+   * when a genuinely relevant reason exists.
+   */
+  public async schedulePresenceOpportunity(): Promise<boolean> {
+    if (!this.settings.enabled || this.settings.presenceEnabled === false) return false;
+    if (!Capacitor.isNativePlatform()) return false;
+
+    const nowMs = Date.now();
+    const recentDedupKeys = sparklePresenceEngine.getHistory().map((h) => h.dedupKey);
+    const candidates = await sparkleNotificationIntelligence.gatherCandidates({
+      nowMs,
+      settings: this.settings,
+      recentDedupKeys,
+    });
+
+    if (candidates.length === 0) return false;
+
+    const chosen = candidates[0];
+    const hasDistinctHighValue = candidates.some(
+      (c, idx) => idx > 0 && c.category !== chosen.category && c.isDistinctHighValue
+    );
+
+    const { decision } = sparklePresenceEngine.evaluateOpportunity({
+      nowMs,
+      settings: this.settings,
+      candidateCategory: chosen.category,
+      candidateDedupKey: chosen.dedupKey,
+      hasValidReason: true,
+      hasDistinctHighValueReason: hasDistinctHighValue || chosen.isDistinctHighValue,
+    });
+
+    if (!decision.allowed) return false;
+
+    const targetDate = this.adjustForQuietHours(new Date(nowMs + chosen.suggestedDelayMs));
+    const soundCfg = await sparkleNotificationSoundManager.resolveNotificationSound({
+      baseChannelId: 'engagement',
+      preferredCustomSound: 'notification',
+    });
+
+    const notifId = SMART_NOTIF_BASE_ID + 900 + chosen.idOffset;
+    try {
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id: notifId,
+            title: chosen.title,
+            body: chosen.body,
+            schedule: { at: targetDate, allowWhileIdle: true },
+            channelId: soundCfg.channelId,
+            ...(soundCfg.soundName ? { sound: soundCfg.soundName } : {}),
+            smallIcon: 'ic_notification',
+            iconColor: '#FF1493',
+            extra: {
+              url: chosen.deepLink,
+              category: chosen.category,
+              dedupKey: chosen.dedupKey,
+              soundMode: soundCfg.mode,
+              isPresenceNotification: true,
+            },
+          },
+        ],
+      });
+
+      sparklePresenceEngine.recordDeliveredPresence({
+        timestamp: targetDate.getTime(),
+        category: chosen.category,
+        dedupKey: chosen.dedupKey,
+      });
+      interactionTracker.trackNotificationOutcome('notif_delivered', chosen.category);
+      return true;
+    } catch (err) {
+      logger.warn('[SmartReminders] schedulePresenceOpportunity failed:', err);
+      return false;
+    }
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -582,6 +666,10 @@ class SmartReminderService {
     }
 
     try {
+      const soundCfg = await sparkleNotificationSoundManager.resolveNotificationSound({
+        baseChannelId: 'reminders',
+        preferredCustomSound: 'notification',
+      });
       await LocalNotifications.schedule({
         notifications: [
           {
@@ -589,13 +677,15 @@ class SmartReminderService {
             title: rec.title,
             body: rec.body,
             schedule: { at: new Date(rec.scheduledTime), allowWhileIdle: true },
-            channelId: 'reminders',
+            channelId: soundCfg.channelId,
+            ...(soundCfg.soundName ? { sound: soundCfg.soundName } : {}),
             smallIcon: 'ic_notification',
             iconColor: '#FF1493',
             extra: {
               url: rec.deepLink,
               category: rec.category,
               templateId: rec.templateId,
+              soundMode: soundCfg.mode,
               isSmartReminder: true,
               ...(rec.extra || {}),
             },
@@ -772,6 +862,11 @@ class SmartReminderService {
     const title = this.pickOne(randomTemplate.titles);
     const body = this.pickOne(randomTemplate.messages);
 
+    const soundCfg = await sparkleNotificationSoundManager.resolveNotificationSound({
+      baseChannelId: 'reminders',
+      preferredCustomSound: 'notification',
+    });
+
     await LocalNotifications.schedule({
       notifications: [
         {
@@ -779,10 +874,16 @@ class SmartReminderService {
           title,
           body,
           schedule: { at: testTime, allowWhileIdle: true },
-          channelId: 'reminders',
+          channelId: soundCfg.channelId,
+          ...(soundCfg.soundName ? { sound: soundCfg.soundName } : {}),
           smallIcon: 'ic_notification',
           iconColor: '#FF1493',
-          extra: { url: randomTemplate.defaultUrl, isSmartReminder: true, isTest: true },
+          extra: {
+            url: randomTemplate.defaultUrl,
+            soundMode: soundCfg.mode,
+            isSmartReminder: true,
+            isTest: true,
+          },
         },
       ],
     });

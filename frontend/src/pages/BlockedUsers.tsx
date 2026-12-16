@@ -54,7 +54,7 @@ export default function BlockedUsers() {
   );
 
   return (
-    <div className="min-h-dvh pb-20 lg:pb-0">
+    <div className="min-h-dvh pb-[calc(5rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] lg:pb-0 pt-[calc(1rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))]">
       
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header */}

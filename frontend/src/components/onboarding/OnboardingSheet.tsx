@@ -1,36 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useUserStore } from '../../store/userStore';
-import { Home, Sun, Clapperboard, Bell, Search, Zap, ShieldCheck, Shield, Lock, KeyRound, Ban } from 'lucide-react';
 
 interface OnboardingSheetProps {
   onGetStarted?: () => void;
   showDismiss?: boolean;
   onDismiss?: () => void;
 }
-
-// Demo media is served from the same R2 storage the app uploads to: real
-// moments videos from the feed and real user avatars, so the preview shows the
-// product's own media rather than stock imagery.
-const R2_MEDIA = 'https://pub-c4e59fbe4541454193123e8ba0730243.r2.dev/media';
-const MEDIA = {
-  ringFaces: [
-    `${R2_MEDIA}/avatar/3aad3d88-e5c9-4e7b-8ef8-3b0170545ba9.png`,
-    `${R2_MEDIA}/avatar/23af6ab4-4344-431b-ab1b-e706d47dd73c.png`,
-    `${R2_MEDIA}/avatar/9c2eda46-ac30-4bab-be86-0ea38c0e88da.png`,
-    `${R2_MEDIA}/avatar/73fd4da8-cc44-4799-b739-4ce63cfc2ca3.jpg`,
-  ],
-  discoverFaces: [
-    `${R2_MEDIA}/avatar/a843ccff-bf29-48fa-b4ad-1546c9c02a58.webp`,
-    `${R2_MEDIA}/avatar/5942db05-3b03-4de9-9aa7-21bebfbe2bf9.webp`,
-    `${R2_MEDIA}/avatar/3355bb9d-467e-46c4-8e31-dbfe59adfd8f.webp`,
-    `${R2_MEDIA}/avatar/766ddd1c-2396-4f41-ba07-65276ac602a4.webp`,
-  ],
-  momentsVideo: `${R2_MEDIA}/reel/2026/11/47bbf55f-133a-4e77-8263-e9217dd2250b.mp4`,
-  momentsVideoAlt: `${R2_MEDIA}/reel/2026/11/ceb31343-79b2-4bea-9d48-cf9f302a43a7.mp4`,
-  dashboardImage: `${R2_MEDIA}/post/2026/11/3bebc207-c9b5-4e4f-bd23-7ebc7c5a71e6.jpg`,
-  storyImage: `${R2_MEDIA}/story/2026/11/d44d50be-fac1-4912-a67a-e57e128c1809.jpg`,
-};
 
 export default function OnboardingSheet({
   onGetStarted,
@@ -41,36 +17,7 @@ export default function OnboardingSheet({
   const isAuthenticated = useUserStore((s) => s.isAuthenticated);
 
   // 1. Sparks Counter
-  const [sparksTarget, setSparksTarget] = useState<number>(284);
-  const [sparks, setSparks] = useState<number>(0);
-  const sparksRafRef = useRef<number | null>(null);
-
-  // Eased rAF count-up: the number rolls to its target (mount: 0 → 284; each
-  // spark sent rolls one more). prefers-reduced-motion snaps straight to it.
-  const animateSparks = (to: number, duration = 900) => {
-    if (sparksRafRef.current !== null) cancelAnimationFrame(sparksRafRef.current);
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setSparks(to);
-      return;
-    }
-    const from = sparks;
-    const startedAt = performance.now();
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - startedAt) / duration);
-      const eased = 1 - Math.pow(1 - t, 3);
-      setSparks(Math.round(from + (to - from) * eased));
-      if (t < 1) sparksRafRef.current = requestAnimationFrame(tick);
-    };
-    sparksRafRef.current = requestAnimationFrame(tick);
-  };
-
-  useEffect(() => {
-    animateSparks(sparksTarget);
-    return () => {
-      if (sparksRafRef.current !== null) cancelAnimationFrame(sparksRafRef.current);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const [sparks, setSparks] = useState<number>(284);
 
   // 2. Afterglow countdown timer
   const totalSeconds = 522; // 08:42
@@ -85,6 +32,7 @@ export default function OnboardingSheet({
   // 5. Simulated Live Chat Script
   const [messages, setMessages] = useState<Array<{ text: string; type: 'in' | 'out'; isTyping?: boolean }>>([]);
   const scriptIndexRef = useRef<number>(0);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // 6. 3D Phone Tilt
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -116,10 +64,6 @@ export default function OnboardingSheet({
     return () => clearInterval(timer);
   }, []);
 
-  // Time-of-day greeting for the phone mockup — no name on the demo device.
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-
   const minutes = Math.floor(timeLeft / 60);
   const seconds = timeLeft % 60;
   const timeFormatted = `${minutes < 10 ? '0' : ''}${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
@@ -127,7 +71,7 @@ export default function OnboardingSheet({
 
   // Simulated Chat Script Loop
   const chatScript = useRef<Array<{ type: 'in' | 'out'; text: string }>>([
-    { type: 'in', text: 'hey' },
+    { type: 'in', text: 'hey 👋' },
     { type: 'in', text: 'You coming to the event tonight?' },
     { type: 'out', text: 'definitely ✦' },
     { type: 'in', text: 'Save me a seat?' },
@@ -136,22 +80,11 @@ export default function OnboardingSheet({
 
   useEffect(() => {
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    // Every scheduled chained timer is tracked here so unmount can clear all of
-    // them, not just the most recent one.
-    const timers = new Set<ReturnType<typeof setTimeout>>();
-
-    const schedule = (fn: () => void, ms: number) => {
-      const id = setTimeout(() => {
-        timers.delete(id);
-        fn();
-      }, ms);
-      timers.add(id);
-    };
 
     const stepChat = () => {
       const idx = scriptIndexRef.current;
       if (idx >= chatScript.current.length) {
-        schedule(() => {
+        timeoutRef.current = setTimeout(() => {
           setMessages([]);
           scriptIndexRef.current = 0;
           stepChat();
@@ -166,7 +99,7 @@ export default function OnboardingSheet({
         return [...filtered, { text: '•••', type: nextMsg.type, isTyping: true }];
       });
 
-      schedule(() => {
+      timeoutRef.current = setTimeout(() => {
         setMessages((prev) => {
           const filtered = prev.filter((m) => !m.isTyping);
           const updated = [...filtered, { text: nextMsg.text, type: nextMsg.type }];
@@ -180,8 +113,7 @@ export default function OnboardingSheet({
     stepChat();
 
     return () => {
-      timers.forEach(clearTimeout);
-      timers.clear();
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
     };
   }, []);
 
@@ -210,27 +142,34 @@ export default function OnboardingSheet({
 
   // People data for connect section
   const people = [
-    { name: 'Brian', sub: 'CS · Year 2 · 0.8 km', tags: ['CS', 'on'], grad: 'radial-gradient(circle at 35% 30%,#ff9ed2,#c80e72)', face: MEDIA.discoverFaces[0] },
-    { name: 'Amina', sub: 'IT · Year 1 · 1.2 km', tags: ['IT', 'y1', 'on'], grad: 'radial-gradient(circle at 35% 30%,#ffc2e2,#ff1493)', face: MEDIA.discoverFaces[1] },
-    { name: 'Kevin', sub: 'Law · Year 3 · 1.8 km', tags: ['LAW'], grad: 'radial-gradient(circle at 35% 30%,#ffd6e8,#9e0b5a)', face: MEDIA.discoverFaces[2] },
-    { name: 'Wanjiru', sub: 'CS · Year 1 · 2.1 km', tags: ['CS', 'y1'], grad: 'radial-gradient(circle at 35% 30%,#ff80c4,#7a104a)', face: MEDIA.discoverFaces[3] },
+    { name: 'Brian', sub: 'CS · Year 2 · 0.8 km', tags: ['CS', 'on'], grad: 'radial-gradient(circle at 35% 30%,#ff9ed2,#c80e72)' },
+    { name: 'Amina', sub: 'IT · Year 1 · 1.2 km', tags: ['IT', 'y1', 'on'], grad: 'radial-gradient(circle at 35% 30%,#ffc2e2,#ff1493)' },
+    { name: 'Kevin', sub: 'Law · Year 3 · 1.8 km', tags: ['LAW'], grad: 'radial-gradient(circle at 35% 30%,#ffd6e8,#9e0b5a)' },
+    { name: 'Wanjiru', sub: 'CS · Year 1 · 2.1 km', tags: ['CS', 'y1'], grad: 'radial-gradient(circle at 35% 30%,#ff80c4,#7a104a)' },
   ];
 
   return (
-    <div className="sparkle-onboarding-sheet-root text-[#fdf4f8] min-h-dvh bg-[#0e0a0d] relative overflow-x-clip selection:bg-[#ff1493] selection:text-white pt-safe pb-safe pl-safe pr-safe">
+    <div className="sparkle-onboarding-sheet-root text-[#18181b] dark:text-[#fdf4f8] min-h-dvh bg-[#fdf8fa] dark:bg-[#0e0a0d] relative overflow-x-hidden selection:bg-[#ff1493] selection:text-white pt-safe pb-safe pl-safe pr-safe">
       <style>{`
 
         .sparkle-onboarding-sheet-root {
-          --bg: #0e0a0d;
-          --ink: #fdf4f8;
-          --mut: #b9a4b0;
+          --bg: #fdf8fa;
+          --ink: #18181b;
+          --mut: #52525b;
           --pink: #ff1493;
           --pur: #c80e72;
           --ind: #ff5ca8;
-          --edge: rgba(255,255,255,.12);
-          --ok: #00c9a7;
+          --edge: rgba(255,20,147,.16);
+          --ok: #16a34a;
           font-family: "DM Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
           line-height: 1.6;
+        }
+        .dark .sparkle-onboarding-sheet-root {
+          --bg: #0e0a0d;
+          --ink: #fdf4f8;
+          --mut: #b9a4b0;
+          --edge: rgba(255,255,255,.12);
+          --ok: #22c55e;
         }
 
         .sparkle-heading {
@@ -243,21 +182,27 @@ export default function OnboardingSheet({
           position: fixed;
           border-radius: 50%;
           filter: blur(110px);
-          opacity: .22;
+          opacity: .14;
           z-index: 0;
           pointer-events: none;
           animation: driftOrb 24s ease-in-out infinite alternate;
         }
+        .dark .orb { opacity: .22; }
         .o1 { width: 460px; height: 460px; background: #ff1493; top: -160px; left: -120px; }
-        .o2 { width: 420px; height: 420px; background: #c80e72; right: -160px; top: 35vh; animation-delay: -8s; }
-        .o3 { width: 360px; height: 360px; background: #ff5ca8; left: 25vw; bottom: -200px; animation-delay: -14s; }
+        .o2 { width: 420px; height: 420px; background: #ff85c8; right: -160px; top: 35vh; animation-delay: -8s; }
+        .o3 { width: 360px; height: 360px; background: #ffc2e2; left: 25vw; bottom: -200px; animation-delay: -14s; }
 
         .glass-sheet {
-          background: rgba(24, 18, 23, 0.82);
+          background: rgba(255, 255, 255, 0.88);
           backdrop-filter: blur(20px) saturate(140%);
           -webkit-backdrop-filter: blur(20px) saturate(140%);
           border: 1px solid rgba(255, 20, 147, 0.16);
           border-radius: 24px;
+          box-shadow: 0 18px 40px -22px rgba(255, 20, 147, 0.18), 0 8px 24px -12px rgba(15, 23, 42, 0.08);
+        }
+        .dark .glass-sheet {
+          background: rgba(24, 18, 23, 0.84);
+          border: 1px solid rgba(255, 20, 147, 0.2);
           box-shadow: 0 20px 45px -20px rgba(0,0,0,0.8);
         }
 
@@ -270,7 +215,7 @@ export default function OnboardingSheet({
           border-radius: 999px;
           padding: 13px 24px;
           cursor: pointer;
-          background: linear-gradient(180deg, #ff6aa9, #ff2d87 45%, #c80e72);
+          background: linear-gradient(180deg, #ff6aa9, #ff2d87 45%, #d4106a);
           box-shadow: inset 0 1px 0 rgba(255,255,255,.65), inset 0 -3px 6px rgba(120,0,50,.5), 0 10px 24px -6px rgba(255,45,135,.7), 0 2px 0 #9b0a4d;
           transition: transform .12s, box-shadow .12s;
           display: inline-flex;
@@ -313,8 +258,8 @@ export default function OnboardingSheet({
           position: relative;
           transform-style: preserve-3d;
           transition: transform .15s ease-out;
-          background: linear-gradient(145deg, #47323d, #17111a 40%, #372a39);
-          box-shadow: inset 0 0 0 2px #7a5a6c, inset 0 0 12px #000, 0 50px 80px -30px #000, 0 0 90px -20px rgba(255,45,135,.5);
+          background: linear-gradient(145deg, #4a3d5c, #15101d 40%, #3a2f49);
+          box-shadow: inset 0 0 0 2px #6a5b7e, inset 0 0 12px #000, 0 50px 80px -30px #000, 0 0 90px -20px rgba(255,45,135,.5);
           animation: riseMockup 1.1s cubic-bezier(.2,.8,.2,1) both;
         }
         .phone-mockup::before, .phone-mockup::after {
@@ -322,7 +267,7 @@ export default function OnboardingSheet({
           position: absolute;
           width: 4px;
           border-radius: 3px;
-          background: linear-gradient(90deg, #352430, #7a5a6c);
+          background: linear-gradient(90deg, #2a2236, #6a5b7e);
           left: -4px;
         }
         .phone-mockup::before { top: 110px; height: 44px; }
@@ -337,7 +282,7 @@ export default function OnboardingSheet({
           display: flex;
           flex-direction: column;
           gap: 12px;
-          background: radial-gradient(120% 70% at 20% 0%, #59123f, #1c0d18 60%, #120a12);
+          background: radial-gradient(120% 70% at 20% 0%, #4b1858, #1a0b27 60%, #0f0818);
         }
         .phone-screen::before {
           content: "";
@@ -365,16 +310,17 @@ export default function OnboardingSheet({
           height: 42px;
           border-radius: 50%;
           padding: 2.5px;
-          background: conic-gradient(#ff2d87, #ff6aa9, #ff2d87);
+          background: conic-gradient(#ff2d87, #6d5dfc, #ff2d87);
+          animation: spinRing 6s linear infinite;
         }
         .avatar-ring i {
           display: block;
           width: 100%;
           height: 100%;
           border-radius: 50%;
-          background: #1c0d18;
-          border: 2px solid #1c0d18;
-          background-image: radial-gradient(circle at 35% 30%, #ff9dc6, #c80e72);
+          background: #1a0b27;
+          border: 2px solid #1a0b27;
+          background-image: radial-gradient(circle at 35% 30%, #ff9dc6, #8134af);
         }
 
         .float-badge {
@@ -385,7 +331,7 @@ export default function OnboardingSheet({
           animation: riseMockup 1.3s .5s cubic-bezier(.2,.8,.2,1) both, bobBadge 6s 1.8s ease-in-out infinite;
           z-index: 2;
         }
-        .float-f1 { left: -4%; top: 31%; }
+        .float-f1 { left: -4%; top: 22%; }
         .float-f2 { right: -2%; bottom: 20%; animation-delay: .8s, 2s; }
 
         .flow-path {
@@ -400,8 +346,8 @@ export default function OnboardingSheet({
           width: 10px;
           height: 10px;
           border-radius: 50%;
-          background: #00c9a7;
-          box-shadow: 0 0 12px #00c9a7;
+          background: #46e6a0;
+          box-shadow: 0 0 12px #46e6a0;
           animation: pulseLive 2s infinite;
         }
 
@@ -423,52 +369,55 @@ export default function OnboardingSheet({
       {/* Top Floating Glass Navigation */}
       <div className="sticky top-[max(0.75rem,var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] z-40 px-3 sm:px-4 my-2">
       <nav
-        className="glass-sheet mx-auto max-w-[780px] w-full flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 sm:px-5 py-2.5 shadow-2xl"
+        className="glass-sheet mx-auto max-w-[680px] w-full flex items-center justify-between gap-2 px-3.5 sm:px-4 py-2 shadow-2xl"
         aria-label="Onboarding sheet navigation"
       >
         <div className="flex items-center gap-2 min-w-0">
-          <b className="sparkle-heading text-base sm:text-lg font-black tracking-tight text-white shrink-0">
-            Sparkle
+          <b className="sparkle-heading text-base sm:text-lg font-black tracking-tight text-[#18181b] dark:text-white flex items-center gap-1.5 shrink-0">
+            <span className="text-[#ff1493]">✦</span> Sparkle
           </b>
+          <span className="text-[11px] font-bold uppercase tracking-wider bg-[#ff1493]/10 text-[#c80e72] dark:bg-white/10 dark:text-[#b9a4b0] px-2 py-0.5 rounded-full ml-1 border border-[#ff1493]/20 dark:border-white/10 hidden sm:inline-block">
+            Get Started
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5 sm:gap-x-3 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <a
             href="#universe"
-            className="text-[#b9a8cc] hover:text-white text-sm font-medium transition-colors inline-block whitespace-nowrap"
+            className="text-zinc-600 dark:text-[#b9a4b0] hover:text-[#18181b] dark:hover:text-white text-sm font-medium transition-colors hidden md:inline-block"
           >
             Universe
           </a>
           <a
             href="#connect"
-            className="text-[#b9a8cc] hover:text-white text-sm font-medium transition-colors inline-block whitespace-nowrap"
+            className="text-zinc-600 dark:text-[#b9a4b0] hover:text-[#18181b] dark:hover:text-white text-sm font-medium transition-colors hidden md:inline-block"
           >
             Connect
           </a>
           <a
-            href="#anon"
-            className="text-[#b9a8cc] hover:text-white text-sm font-medium transition-colors inline-block whitespace-nowrap"
-          >
-            Anonymous
-          </a>
-          <a
             href="#safety"
-            className="text-[#b9a8cc] hover:text-white text-sm font-medium transition-colors inline-block whitespace-nowrap"
+            className="text-zinc-600 dark:text-[#b9a4b0] hover:text-[#18181b] dark:hover:text-white text-sm font-medium transition-colors hidden md:inline-block"
           >
             Safety
+          </a>
+          <a
+            href="#roadmap"
+            className="text-zinc-600 dark:text-[#b9a4b0] hover:text-[#18181b] dark:hover:text-white text-sm font-medium transition-colors hidden md:inline-block"
+          >
+            Roadmap
           </a>
 
           {!isAuthenticated && !onGetStarted && (
             <button
               onClick={handleLogin}
-              className="h-8 px-3.5 rounded-full border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 text-xs font-semibold transition-all active:scale-95 whitespace-nowrap"
+              className="h-8 px-3.5 rounded-full border border-[#ff1493]/30 bg-white hover:bg-[#fdf2f7] dark:border-white/15 dark:bg-white/[0.06] dark:hover:bg-white/[0.12] text-[#c80e72] dark:text-zinc-200 text-xs font-semibold transition-all active:scale-95 whitespace-nowrap"
             >
               Log in
             </button>
           )}
           <button
             onClick={handleStart}
-            className="h-10 px-5 rounded-full bg-[#ff1493] hover:bg-[#ff2d87] text-white text-xs sm:text-sm font-bold shadow-lg shadow-[#ff1493]/30 transition-all active:scale-95 whitespace-nowrap"
+            className="h-10 px-5 rounded-full bg-[#ff1493] hover:bg-[#e61284] text-white text-xs sm:text-sm font-bold shadow-lg shadow-[#ff1493]/30 transition-all active:scale-95 whitespace-nowrap"
           >
             Get started
           </button>
@@ -476,7 +425,7 @@ export default function OnboardingSheet({
           {showDismiss && onDismiss && (
             <button
               onClick={onDismiss}
-              className="text-[#b9a8cc] hover:text-white p-2 rounded-full hover:bg-white/10 transition-colors ml-1"
+              className="text-zinc-500 dark:text-[#b9a4b0] hover:text-[#18181b] dark:hover:text-white p-2 rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-colors ml-1"
               title="Close sheet"
               aria-label="Close"
             >
@@ -488,55 +437,55 @@ export default function OnboardingSheet({
       </div>
 
       {/* Main Container */}
-      <main className="max-w-[1140px] mx-auto px-5 sm:px-6 relative z-10 pb-24">
+      <main className="max-w-[1140px] mx-auto px-5 sm:px-6 relative z-10 pb-24 pt-6 sm:pt-10">
         {/* HERO SECTION */}
-        <section className="grid grid-cols-1 lg:grid-cols-[1.1fr_.9fr] gap-8 lg:gap-12 items-center pt-8 md:pt-14 pb-12">
+        <section className="grid grid-cols-1 lg:grid-cols-[1.1fr_.9fr] gap-8 lg:gap-12 items-center pt-6 md:pt-12 pb-12">
           <div className="flex flex-col gap-6">
-            <h1 className="sparkle-heading text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-white leading-[1.04]">
+            <h1 className="sparkle-heading text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-[#18181b] dark:text-white leading-[1.04]">
               Presence over performance.
-              <span className="block text-[#ff2d87]">
+              <span className="block text-[#ff1493]">
                 Connection over clout.
               </span>
             </h1>
 
-            <p className="text-base sm:text-lg text-[#b9a8cc] max-w-[58ch] leading-relaxed">
+            <p className="text-base sm:text-lg text-zinc-600 dark:text-[#b9a4b0] max-w-[58ch] leading-relaxed">
               Sparkle is a social app built around your campus: the people near you, what's happening today, and what you want to share, without a follower count in sight.
             </p>
 
             <div className="flex flex-wrap gap-2.5">
-              <span className="text-xs font-bold py-1.5 px-3.5 rounded-full border border-white/15 bg-white/10 text-white backdrop-blur shadow-sm flex items-center gap-1.5">
-                <i className="not-italic text-[#ff2d87]">✦</i> Campus first
+              <span className="text-xs font-bold py-1.5 px-3.5 rounded-full border border-[#ff1493]/20 bg-[#f8e7ed] dark:border-white/15 dark:bg-white/10 text-[#18181b] dark:text-white shadow-sm flex items-center gap-1.5">
+                <i className="not-italic text-[#ff1493]">✦</i> Campus first
               </span>
-              <span className="text-xs font-bold py-1.5 px-3.5 rounded-full border border-white/15 bg-white/10 text-white backdrop-blur shadow-sm flex items-center gap-1.5">
-                <i className="not-italic text-[#ff2d87]">◉</i> Privacy first
+              <span className="text-xs font-bold py-1.5 px-3.5 rounded-full border border-[#ff1493]/20 bg-[#f8e7ed] dark:border-white/15 dark:bg-white/10 text-[#18181b] dark:text-white shadow-sm flex items-center gap-1.5">
+                <i className="not-italic text-[#ff1493]">◉</i> Privacy first
               </span>
-              <span className="text-xs font-bold py-1.5 px-3.5 rounded-full border border-white/15 bg-white/10 text-white backdrop-blur shadow-sm flex items-center gap-1.5">
-                <i className="not-italic text-[#ff2d87] flex items-center"><Zap size={14} strokeWidth={2.5} /></i> Real time
+              <span className="text-xs font-bold py-1.5 px-3.5 rounded-full border border-[#ff1493]/20 bg-[#f8e7ed] dark:border-white/15 dark:bg-white/10 text-[#18181b] dark:text-white shadow-sm flex items-center gap-1.5">
+                <i className="not-italic text-[#ff1493]">⚡</i> Real time
               </span>
-              <span className="text-xs font-bold py-1.5 px-3.5 rounded-full border border-white/15 bg-white/10 text-white backdrop-blur shadow-sm flex items-center gap-1.5">
-                <i className="not-italic text-[#ff2d87]">◈</i> Community
+              <span className="text-xs font-bold py-1.5 px-3.5 rounded-full border border-[#ff1493]/20 bg-[#f8e7ed] dark:border-white/15 dark:bg-white/10 text-[#18181b] dark:text-white shadow-sm flex items-center gap-1.5">
+                <i className="not-italic text-[#ff1493]">◈</i> Community
               </span>
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 pt-2 animate-cta-rise motion-reduce:animate-none">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 pt-2">
               <button
                 onClick={handleStart}
-                className="group h-12 px-7 rounded-full bg-[#ff1493] hover:bg-[#ff2d87] text-white font-bold text-base shadow-xl shadow-[#ff1493]/35 hover:ring-4 hover:ring-[#ff2d87]/30 hover:shadow-[0_0_30px_6px_rgba(255,20,147,0.55)] flex items-center justify-center gap-2 transition-all hover:-translate-y-0.5 active:scale-95"
+                className="h-14 px-8 rounded-full bg-[#ff1493] hover:bg-[#e61284] text-white font-bold text-base shadow-xl shadow-[#ff1493]/30 flex items-center justify-center gap-2 transition-all active:scale-95"
               >
                 <span>{isAuthenticated ? 'Start Campus Setup' : 'Get Started'}</span>
-                <span className="text-lg leading-none transition-transform duration-300 group-hover:translate-x-1">→</span>
+                <span className="text-lg leading-none">→</span>
               </button>
               {!isAuthenticated && !onGetStarted && (
                 <button
                   onClick={handleLogin}
-                  className="h-12 px-6 rounded-full bg-[#ff1493]/10 hover:bg-[#ff1493]/20 border border-[#ff2d87]/40 text-[#ff85c8] font-semibold text-sm flex items-center justify-center transition-all hover:-translate-y-0.5 active:scale-95"
+                  className="h-10 px-6 rounded-full bg-white hover:bg-[#fdf2f7] dark:bg-[#ff1493]/10 dark:hover:bg-[#ff1493]/20 border border-[#ff1493]/35 text-[#c80e72] dark:text-[#ff85c8] font-semibold text-sm flex items-center justify-center transition-all active:scale-95"
                 >
                   Log in
                 </button>
               )}
               <a
                 href="#universe"
-                className="h-12 px-3 inline-flex items-center justify-center text-xs font-medium text-zinc-400 hover:text-white underline-offset-4 hover:underline transition-colors"
+                className="h-8 px-2 inline-flex items-center justify-center text-xs font-medium text-zinc-500 dark:text-zinc-400 hover:text-[#18181b] dark:hover:text-white underline-offset-4 hover:underline transition-colors"
               >
                 Explore Sparkle ↓
               </a>
@@ -548,7 +497,7 @@ export default function OnboardingSheet({
             ref={stageRef}
             onPointerMove={handlePointerMove}
             onPointerLeave={handlePointerLeave}
-            className="perspective-[1200px] grid place-items-center min-h-[580px] sm:min-h-[620px] relative mt-6 lg:mt-0 w-full max-w-[620px] mx-auto"
+            className="perspective-[1200px] grid place-items-center min-h-[580px] sm:min-h-[620px] relative mt-6 lg:mt-0"
           >
             {/* Floating Glass Pill 1 */}
             <div className="float-badge float-f1 glass-sheet">
@@ -563,28 +512,25 @@ export default function OnboardingSheet({
               <div className="phone-screen">
                 <div className="flex items-center justify-between text-white">
                   <span className="sparkle-heading font-extrabold text-lg text-white">
-                    {greeting}
+                    Good evening, Don
                   </span>
-                  <span className="text-sm flex items-center"><Bell size={14} /></span>
+                  <span className="text-sm">🔔</span>
                 </div>
 
-                {/* Story rings — real avatars from media storage */}
+                {/* Animated Dynamic Rings */}
                 <div className="flex gap-2.5 my-1">
-                  {MEDIA.ringFaces.map((face) => (
-                    <div className="avatar-ring" key={face}>
-                      <i className="overflow-hidden">
-                        <img
-                          src={face}
-                          alt=""
-                          loading="lazy"
-                          className="w-full h-full object-cover"
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).src = '/uploads/avatars/no-profile.png';
-                          }}
-                        />
-                      </i>
-                    </div>
-                  ))}
+                  <div className="avatar-ring">
+                    <i />
+                  </div>
+                  <div className="avatar-ring">
+                    <i />
+                  </div>
+                  <div className="avatar-ring">
+                    <i />
+                  </div>
+                  <div className="avatar-ring">
+                    <i />
+                  </div>
                 </div>
 
                 {/* Campus Pulse Mini Card */}
@@ -592,19 +538,13 @@ export default function OnboardingSheet({
                   <b className="sparkle-heading block text-sm font-extrabold text-white">
                     Campus pulse
                   </b>
-                  <span className="text-[#b9a8cc]">{sparks} sparks · 31 online</span>
+                  <span className="text-[#b9a8cc]">284 sparks · 31 online</span>
                 </div>
 
-                {/* Video Stage — a real moments clip from media storage */}
-                <video
-                  src={MEDIA.momentsVideo}
-                  className="flex-1 w-full min-h-0 rounded-[20px] object-cover shadow-inner"
-                  muted
-                  loop
-                  autoPlay
-                  playsInline
-                  preload="metadata"
-                />
+                {/* Video Stage */}
+                <div className="flex-1 rounded-[20px] bg-[radial-gradient(circle_at_30%_20%,#ff5fa5,transparent_50%),radial-gradient(circle_at_80%_80%,#6d5dfc,transparent_55%),#2a1040] grid place-items-center text-3xl shadow-inner text-white/80">
+                  🎬
+                </div>
 
                 {/* Bottom App Tabs */}
                 <div className="flex justify-around pt-2.5 pb-1 text-[11px] text-[#b9a8cc] border-t border-white/10 font-medium">
@@ -619,10 +559,10 @@ export default function OnboardingSheet({
 
             {/* Floating Glass Pill 2 */}
             <div className="float-badge float-f2 glass-sheet">
-              <b className="sparkle-heading block text-sm font-extrabold text-white">
-                Afterglow ends in {timeFormatted}
+              <b className="sparkle-heading block text-sm font-extrabold text-[#18181b] dark:text-white">
+                Afterglow ends in 08:42
               </b>
-              <span className="text-xs text-[#b9a8cc]">Share, glow, disappear</span>
+              <span className="text-xs text-zinc-600 dark:text-[#b9a4b0]">Share, glow, disappear</span>
             </div>
           </div>
         </section>
@@ -630,141 +570,91 @@ export default function OnboardingSheet({
         {/* SECTION 1: UNIVERSE */}
         <section id="universe" className="pt-20 pb-8">
           <div className="mb-9 flex flex-col gap-3">
-            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-white">
+            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-[#18181b] dark:text-white">
               Three places to spend an evening
             </h2>
-            <p className="text-base text-[#b9a8cc] max-w-[62ch]">
+            <p className="text-base text-zinc-600 dark:text-[#b9a4b0] max-w-[62ch]">
               Home shows your campus today. Afterglow is for stories that fade. Moments is short video without a scoreboard. Try the controls.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {/* Card 1: Home — feed photo fills the card, text on a blurred glass strip */}
-            <article className="glass-sheet overflow-hidden flex flex-col">
-              <div className="relative flex-1 min-h-[260px]">
-                <img
-                  src={MEDIA.dashboardImage}
-                  alt=""
-                  loading="lazy"
-                  className="absolute inset-0 w-full h-full object-cover"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = '/uploads/avatars/no-profile.png';
-                  }}
-                />
-                <div className="absolute inset-x-0 bottom-0 p-4 flex flex-col gap-1.5 bg-gradient-to-t from-black/85 via-black/55 to-transparent backdrop-blur-[6px]">
-                  <div className="flex items-center gap-2">
-                    <span className="w-8 h-8 rounded-xl grid place-items-center bg-gradient-to-br from-[#ff6aa9] to-[#c80e72] text-white shadow-md shadow-[#ff2d87]/30">
-                      <Home size={16} />
-                    </span>
-                    <h3 className="sparkle-heading text-base font-bold text-white">Home</h3>
-                  </div>
-                  <p className="text-xs text-white/80 leading-relaxed">
-                    Your campus, your people, your pulse. Tap the button to send a spark.
-                  </p>
-                  <div className="flex items-center gap-3.5 pt-1">
-                    <button
-                      onClick={() => {
-                        const next = sparksTarget + 1;
-                        setSparksTarget(next);
-                        animateSparks(next, 260);
-                      }}
-                      className="sparkle-btn text-xs !py-2.5 !px-4"
-                    >
-                      ✦ Send a spark
-                    </button>
-                    <output className="sparkle-heading text-2xl font-extrabold text-white tabular-nums">
-                      {sparks}
-                    </output>
-                  </div>
+            {/* Card 1: Home */}
+            <article className="glass-sheet p-7 flex flex-col gap-4">
+              <div className="w-14 h-14 rounded-2xl grid place-items-center text-2xl bg-[#ff1493] shadow-lg shadow-[#ff1493]/25 text-white">
+                🏠
+              </div>
+              <h3 className="sparkle-heading text-xl font-bold text-[#18181b] dark:text-white">Home</h3>
+              <p className="text-sm text-zinc-600 dark:text-[#b9a4b0]">
+                Your campus, your people, your pulse. Tap the button to send a spark.
+              </p>
+              <div className="flex items-center gap-3.5 mt-auto pt-4">
+                <button
+                  onClick={() => setSparks((prev) => prev + 1)}
+                  className="h-9 px-4 rounded-full bg-[#ff1493] hover:bg-[#e61284] text-white text-xs font-bold shadow-md shadow-[#ff1493]/25 transition-all active:scale-95"
+                >
+                  ✦ Send a spark
+                </button>
+                <output className="sparkle-heading text-2xl font-extrabold text-[#18181b] dark:text-white tabular-nums">
+                  {sparks}
+                </output>
+              </div>
+            </article>
+
+            {/* Card 2: Afterglow */}
+            <article className="glass-sheet p-7 flex flex-col gap-4 text-center items-center">
+              <div className="w-14 h-14 rounded-2xl grid place-items-center text-2xl bg-[#ff1493] shadow-lg shadow-[#ff1493]/25 text-white">
+                🌤
+              </div>
+              <h3 className="sparkle-heading text-xl font-bold text-[#18181b] dark:text-white">Afterglow</h3>
+              <p className="text-sm text-zinc-600 dark:text-[#b9a4b0]">
+                Stories without the pressure. Everything fades when the ring runs out.
+              </p>
+              <div className="relative w-[132px] height-[132px] mt-2 flex items-center justify-center">
+                <svg width="132" height="132" viewBox="0 0 132 132" className="-rotate-90">
+                  <circle
+                    cx="66"
+                    cy="66"
+                    r="58"
+                    fill="none"
+                    stroke="rgba(255,20,147,.16)"
+                    strokeWidth="10"
+                  />
+                  <circle
+                    cx="66"
+                    cy="66"
+                    r="58"
+                    fill="none"
+                    stroke="url(#gradientStroke)"
+                    strokeWidth="10"
+                    strokeLinecap="round"
+                    strokeDasharray="364.4"
+                    strokeDashoffset={strokeDashoffset}
+                  />
+                  <defs>
+                    <linearGradient id="gradientStroke">
+                      <stop offset="0%" stopColor="#ff1493" />
+                      <stop offset="100%" stopColor="#ff6aa9" />
+                    </linearGradient>
+                  </defs>
+                </svg>
+                <div className="sparkle-heading absolute inset-0 grid place-items-center text-2xl font-black text-[#18181b] dark:text-white tabular-nums">
+                  {timeFormatted}
                 </div>
               </div>
             </article>
 
-            {/* Card 2: Afterglow — story photo fills the card, ring on a soft scrim */}
-            <article className="glass-sheet overflow-hidden flex flex-col">
-              <div className="relative flex-1 min-h-[260px]">
-                <img
-                  src={MEDIA.storyImage}
-                  alt=""
-                  loading="lazy"
-                  className="absolute inset-0 w-full h-full object-cover"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = '/uploads/avatars/no-profile.png';
-                  }}
-                />
-                <div className="absolute inset-0 grid place-items-center pb-24">
-                  <div className="rounded-full bg-black/30 backdrop-blur-[2px]">
-                    <div className="relative w-[132px] h-[132px] flex items-center justify-center">
-                      <svg width="132" height="132" viewBox="0 0 132 132" className="-rotate-90">
-                        <circle
-                          cx="66"
-                          cy="66"
-                          r="58"
-                          fill="none"
-                          stroke="rgba(255,255,255,.1)"
-                          strokeWidth="10"
-                        />
-                        <circle
-                          cx="66"
-                          cy="66"
-                          r="58"
-                          fill="none"
-                          stroke="url(#gradientStroke)"
-                          strokeWidth="10"
-                          strokeLinecap="round"
-                          strokeDasharray="364.4"
-                          strokeDashoffset={strokeDashoffset}
-                        />
-                        <defs>
-                          <linearGradient id="gradientStroke">
-                            <stop offset="0%" stopColor="#ff2d87" />
-                            <stop offset="100%" stopColor="#ff6aa9" />
-                          </linearGradient>
-                        </defs>
-                      </svg>
-                      <div className="sparkle-heading absolute inset-0 grid place-items-center text-2xl font-black text-white tabular-nums">
-                        {timeFormatted}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="absolute inset-x-0 bottom-0 p-4 flex flex-col gap-1.5 bg-gradient-to-t from-black/85 via-black/55 to-transparent backdrop-blur-[6px]">
-                  <div className="flex items-center gap-2">
-                    <span className="w-8 h-8 rounded-xl grid place-items-center bg-gradient-to-br from-[#ff6aa9] to-[#c80e72] text-white shadow-md shadow-[#ff2d87]/30">
-                      <Sun size={16} />
-                    </span>
-                    <h3 className="sparkle-heading text-base font-bold text-white">Afterglow</h3>
-                  </div>
-                  <p className="text-xs text-white/80 leading-relaxed">
-                    Stories without the pressure. Everything fades when the ring runs out.
-                  </p>
-                </div>
+            {/* Card 3: Moments */}
+            <article className="glass-sheet p-7 flex flex-col gap-4">
+              <div className="w-14 h-14 rounded-2xl grid place-items-center text-2xl bg-[#ff1493] shadow-lg shadow-[#ff1493]/25 text-white">
+                🎬
               </div>
-            </article>
-
-{/* Card 3: Moments — video fills the card, text sits on a blurred glass strip */}
-            <article className="glass-sheet overflow-hidden flex flex-col">
-              <div className="relative flex-1 min-h-[260px]">
-                <video
-                  src={MEDIA.momentsVideoAlt}
-                  className="absolute inset-0 w-full h-full object-cover"
-                  muted
-                  loop
-                  autoPlay
-                  playsInline
-                  preload="metadata"
-                />
-                <div className="absolute inset-x-0 bottom-0 p-4 flex flex-col gap-1.5 bg-gradient-to-t from-black/85 via-black/55 to-transparent backdrop-blur-[6px]">
-                  <div className="flex items-center gap-2">
-                    <span className="w-8 h-8 rounded-xl grid place-items-center bg-gradient-to-br from-[#ff6aa9] to-[#c80e72] text-white shadow-md shadow-[#ff2d87]/30">
-                      <Clapperboard size={16} />
-                    </span>
-                    <h3 className="sparkle-heading text-base font-bold text-white">Moments</h3>
-                  </div>
-                  <p className="text-xs text-white/80 leading-relaxed">
-                    Short video from campus life. Swipe to the next one; nobody sees a like count.
-                  </p>
-                </div>
+              <h3 className="sparkle-heading text-xl font-bold text-[#18181b] dark:text-white">Moments</h3>
+              <p className="text-sm text-zinc-600 dark:text-[#b9a4b0]">
+                Short video from campus life. Swipe to the next one; nobody sees a like count.
+              </p>
+              <div className="flex-1 min-h-[130px] rounded-2xl bg-[#f8e7ed] dark:bg-[#22121b] border border-[#ff1493]/20 dark:border-white/10 grid place-items-center text-3xl text-[#ff1493] shadow-inner mt-2">
+                ✦
               </div>
             </article>
           </div>
@@ -773,17 +663,17 @@ export default function OnboardingSheet({
         {/* SECTION 2: CONNECT */}
         <section id="connect" className="pt-20 pb-8">
           <div className="mb-9 flex flex-col gap-3">
-            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-white">
+            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-[#18181b] dark:text-white">
               Discover people, not followers
             </h2>
-            <p className="text-base text-[#b9a8cc] max-w-[62ch]">
+            <p className="text-base text-zinc-600 dark:text-[#b9a4b0] max-w-[62ch]">
               Sparkle treats closeness as more meaningful than popularity. Filter the people near you.
             </p>
           </div>
 
           <div className="glass-sheet p-6 sm:p-8 flex flex-col gap-6">
-            <div className="py-3.5 px-5 rounded-2xl bg-black/35 shadow-inner border border-white/10 text-sm text-[#b9a8cc] flex items-center gap-2">
-              <span className="flex items-center"><Search size={16} /></span> Search your campus
+            <div className="py-3.5 px-5 rounded-2xl bg-[#f8e7ed]/70 dark:bg-black/35 shadow-inner border border-[#e6d8e1] dark:border-white/10 text-sm text-zinc-600 dark:text-[#b9a4b0] flex items-center gap-2">
+              <span>🔍</span> Search your campus
             </div>
 
             {/* Filter Chips */}
@@ -801,8 +691,8 @@ export default function OnboardingSheet({
                     onClick={() => setActiveChip(chip.key)}
                     className={`font-medium text-sm px-4 py-2 rounded-full border transition-all ${
                       isSelected
-                        ? 'bg-gradient-to-r from-[#ff6aa9] to-[#c80e72] text-white border-transparent shadow-md shadow-[#ff2d87]/40'
-                        : 'bg-white/10 hover:bg-white/15 text-[#f6eefc] border-white/15'
+                        ? 'bg-[#ff1493] text-white border-transparent shadow-md shadow-[#ff1493]/30'
+                        : 'bg-[#f8e7ed] hover:bg-[#f2dbe4] dark:bg-white/10 dark:hover:bg-white/15 text-[#18181b] dark:text-[#f6eefc] border-[#e6d8e1] dark:border-white/15'
                     }`}
                   >
                     {chip.label}
@@ -823,23 +713,13 @@ export default function OnboardingSheet({
                     }`}
                   >
                     <div
-                      className="w-14 h-14 rounded-full mx-auto mb-2.5 shadow-md shadow-black/40 overflow-hidden"
+                      className="w-14 h-14 rounded-full mx-auto mb-2.5 shadow-md shadow-[#ff1493]/20"
                       style={{ background: person.grad }}
-                    >
-                      <img
-                        src={person.face}
-                        alt={person.name}
-                        loading="lazy"
-                        className="w-full h-full object-cover"
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).src = '/uploads/avatars/no-profile.png';
-                        }}
-                      />
-                    </div>
-                    <b className="sparkle-heading block text-base font-bold text-white">
+                    />
+                    <b className="sparkle-heading block text-base font-bold text-[#18181b] dark:text-white">
                       {person.name}
                     </b>
-                    <small className="text-xs text-[#b9a8cc]">{person.sub}</small>
+                    <small className="text-xs text-zinc-600 dark:text-[#b9a4b0]">{person.sub}</small>
                   </div>
                 );
               })}
@@ -850,10 +730,10 @@ export default function OnboardingSheet({
         {/* SECTION 3: ANONYMOUS & CHAT */}
         <section id="anon" className="pt-20 pb-8">
           <div className="mb-9 flex flex-col gap-3">
-            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-white">
+            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-[#18181b] dark:text-white">
               Say it without your name on it
             </h2>
-            <p className="text-base text-[#b9a8cc] max-w-[62ch]">
+            <p className="text-base text-zinc-600 dark:text-[#b9a4b0] max-w-[62ch]">
               Anonymous does not mean unmoderated. Confessions stay inside your campus and every post can be reported and reviewed.
             </p>
           </div>
@@ -868,49 +748,49 @@ export default function OnboardingSheet({
                   aria-checked={isAnon}
                   onClick={() => setIsAnon(!isAnon)}
                   className={`w-[74px] h-[40px] rounded-full p-1 cursor-pointer relative transition-colors border-0 ${
-                    isAnon ? 'bg-gradient-to-r from-[#ff6aa9] to-[#ff2d87]' : 'bg-[#1b1228]'
+                    isAnon ? 'bg-[#ff1493]' : 'bg-zinc-300 dark:bg-[#1b1228]'
                   }`}
                 >
                   <span
-                    className={`block w-8 h-8 rounded-full bg-gradient-to-b from-white to-[#e6d3de] shadow-md transition-transform duration-300 ${
+                    className={`block w-8 h-8 rounded-full bg-white shadow-md transition-transform duration-300 ${
                       isAnon ? 'translate-x-[34px]' : 'translate-x-0'
                     }`}
                   />
                 </button>
-                <span className="text-white">
+                <span className="text-[#18181b] dark:text-white">
                   {isAnon ? 'Anonymous mode on' : 'Anonymous mode off'}
                 </span>
               </div>
 
-              <blockquote className="sparkle-heading text-xl sm:text-2xl font-medium leading-relaxed text-white/95 my-2">
+              <blockquote className="sparkle-heading text-xl sm:text-2xl font-medium leading-relaxed text-[#18181b] dark:text-white/95 my-2">
                 “I accidentally attended the wrong lecture for 40 minutes…”
               </blockquote>
 
-              <div className="flex items-center justify-between border-t border-white/10 pt-4">
+              <div className="flex items-center justify-between border-t border-[#e6d8e1] dark:border-white/10 pt-4">
                 <span
-                  className={`text-sm text-[#b9a8cc] transition-all duration-300 ${
+                  className={`text-sm text-zinc-600 dark:text-[#b9a4b0] transition-all duration-300 ${
                     isAnon ? 'blur-sm select-none opacity-40' : 'blur-0 opacity-100'
                   }`}
                 >
                   Posted by Brian
                 </span>
-                <b className="sparkle-heading font-extrabold text-white text-sm">✦ 842 sparks</b>
+                <b className="sparkle-heading font-extrabold text-[#18181b] dark:text-white text-sm">✦ 842 sparks</b>
               </div>
 
-<div className="inline-flex items-center gap-2 text-xs font-semibold text-[#00c9a7] bg-[#00c9a7]/10 px-3 py-1.5 rounded-full border border-[#00c9a7]/20 w-fit">
-              <ShieldCheck size={14} /> Abuse detection · Blocking · Reporting · Moderation
-            </div>
+              <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#46e6a0] bg-[#46e6a0]/10 px-3 py-1.5 rounded-full border border-[#46e6a0]/20 w-fit">
+                🛡 Abuse detection · Blocking · Reporting · Moderation
+              </div>
             </div>
 
             {/* Simulated Live Chat */}
             <div className="glass-sheet p-5 sm:p-6 h-[390px] flex flex-col">
-              <header className="flex items-center gap-3 pb-3 border-b border-white/10">
+              <header className="flex items-center gap-3 pb-3 border-b border-[#e6d8e1] dark:border-white/10">
                 <div className="live-dot" />
                 <div>
-                  <b className="sparkle-heading block text-sm font-extrabold text-white leading-tight">
+                  <b className="sparkle-heading block text-sm font-extrabold text-[#18181b] dark:text-white leading-tight">
                     Amina
                   </b>
-                  <small className="text-xs text-[#b9a8cc]">online</small>
+                  <small className="text-xs text-zinc-500 dark:text-[#b9a4b0]">online</small>
                 </div>
               </header>
 
@@ -920,16 +800,16 @@ export default function OnboardingSheet({
                     key={i}
                     className={`chat-bubble ${
                       m.type === 'in'
-                        ? 'bg-white/10 text-white rounded-bl-md self-start border border-white/10 shadow-sm'
-                        : 'bg-gradient-to-r from-[#ff6aa9] to-[#c80e72] text-white rounded-br-md self-end shadow-md shadow-[#ff2d87]/30'
-                    } ${m.isTyping ? 'tracking-widest text-[#b9a8cc]' : ''}`}
+                        ? 'bg-[#f8e7ed] dark:bg-white/10 text-[#18181b] dark:text-white rounded-bl-md self-start border border-[#e6d8e1] dark:border-white/10 shadow-sm'
+                        : 'bg-[#ff1493] text-white rounded-br-md self-end shadow-md shadow-[#ff1493]/25'
+                    } ${m.isTyping ? 'tracking-widest text-zinc-500 dark:text-[#b9a4b0]' : ''}`}
                   >
                     {m.text}
                   </div>
                 ))}
               </div>
 
-              <div className="py-2.5 px-4 rounded-full bg-black/35 text-xs text-[#b9a8cc] border border-white/10">
+              <div className="py-2.5 px-4 rounded-full bg-[#f8e7ed]/70 dark:bg-black/35 text-xs text-zinc-500 dark:text-[#b9a4b0] border border-[#e6d8e1] dark:border-white/10">
                 ＋ Type a message…
               </div>
             </div>
@@ -939,56 +819,147 @@ export default function OnboardingSheet({
         {/* SECTION 4: SAFETY */}
         <section id="safety" className="pt-20 pb-8">
           <div className="mb-9 flex flex-col gap-3">
-            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-white">
+            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-[#18181b] dark:text-white">
               Built around trust
             </h2>
-            <p className="text-base text-[#b9a8cc] max-w-[62ch]">
+            <p className="text-base text-zinc-600 dark:text-[#b9a4b0] max-w-[62ch]">
               Moderation, privacy and security run through the whole app instead of sitting in a settings page.
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="glass-sheet p-6">
-              <h3 className="sparkle-heading text-lg font-bold text-white mb-2 flex items-center gap-2"><Shield size={18} /> Moderation</h3>
-              <p className="text-sm text-[#b9a8cc]">
+              <h3 className="sparkle-heading text-lg font-bold text-[#18181b] dark:text-white mb-2">🧹 Moderation</h3>
+              <p className="text-sm text-zinc-600 dark:text-[#b9a4b0]">
                 Content review, anonymous confession review, and community moderation for groups.
               </p>
             </div>
             <div className="glass-sheet p-6">
-              <h3 className="sparkle-heading text-lg font-bold text-white mb-2 flex items-center gap-2"><Lock size={18} /> Privacy</h3>
-              <p className="text-sm text-[#b9a8cc]">
+              <h3 className="sparkle-heading text-lg font-bold text-[#18181b] dark:text-white mb-2">🔒 Privacy</h3>
+              <p className="text-sm text-zinc-600 dark:text-[#b9a4b0]">
                 Blocking, visibility controls, and campus-scoped identity.
               </p>
             </div>
             <div className="glass-sheet p-6">
-              <h3 className="sparkle-heading text-lg font-bold text-white mb-2 flex items-center gap-2"><KeyRound size={18} /> Security</h3>
-              <p className="text-sm text-[#b9a8cc]">
+              <h3 className="sparkle-heading text-lg font-bold text-[#18181b] dark:text-white mb-2">🔐 Security</h3>
+              <p className="text-sm text-zinc-600 dark:text-[#b9a4b0]">
                 JWT sessions, hashed passwords, one-time codes and two-factor sign-in.
               </p>
             </div>
             <div className="glass-sheet p-6">
-              <h3 className="sparkle-heading text-lg font-bold text-white mb-2 flex items-center gap-2"><Ban size={18} /> Enforcement</h3>
-              <p className="text-sm text-[#b9a8cc]">
+              <h3 className="sparkle-heading text-lg font-bold text-[#18181b] dark:text-white mb-2">🚫 Enforcement</h3>
+              <p className="text-sm text-zinc-600 dark:text-[#b9a4b0]">
                 Ban, mute and reach control, plus verification and campus administration.
               </p>
             </div>
           </div>
         </section>
 
+        {/* SECTION 5: REAL-TIME ARCHITECTURE */}
+        <section id="stack" className="pt-20 pb-8">
+          <div className="mb-9 flex flex-col gap-3">
+            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-[#18181b] dark:text-white">
+              One interface, several real-time systems
+            </h2>
+            <p className="text-base text-zinc-600 dark:text-[#b9a4b0] max-w-[62ch]">
+              React and Capacitor on the front; Node, MySQL, Redis and Cloudinary behind it.
+            </p>
+          </div>
+
+          <div className="glass-sheet p-6 overflow-x-auto text-[#18181b] dark:text-[#f6eefc]">
+            <svg
+              viewBox="0 0 760 400"
+              className="min-w-[640px] w-full h-auto"
+              role="img"
+              aria-label="Sparkle architecture diagram"
+            >
+              {/* Nodes */}
+              <g className="fill-[#f8e7ed] dark:fill-white/10 stroke-[#ff1493]/30 dark:stroke-white/25">
+                <rect x="290" y="10" width="180" height="46" rx="14" />
+                <text x="380" y="38" fill="currentColor" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
+                  Sparkle client
+                </text>
+              </g>
+
+              <g className="fill-[#f8e7ed] dark:fill-white/10 stroke-[#ff1493]/30 dark:stroke-white/25">
+                <rect x="150" y="100" width="150" height="42" rx="14" />
+                <text x="225" y="126" fill="currentColor" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
+                  REST API
+                </text>
+              </g>
+
+              <g className="fill-[#f8e7ed] dark:fill-white/10 stroke-[#ff1493]/30 dark:stroke-white/25">
+                <rect x="460" y="100" width="150" height="42" rx="14" />
+                <text x="535" y="126" fill="currentColor" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
+                  Socket.IO
+                </text>
+              </g>
+
+              <g className="fill-[#f8e7ed] dark:fill-white/10 stroke-[#ff1493]/30 dark:stroke-white/25">
+                <rect x="290" y="186" width="180" height="46" rx="14" />
+                <text x="380" y="215" fill="currentColor" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
+                  Node + Express
+                </text>
+              </g>
+
+              <g className="fill-[#f8e7ed] dark:fill-white/10 stroke-[#ff1493]/30 dark:stroke-white/25">
+                <rect x="90" y="272" width="140" height="42" rx="14" />
+                <text x="160" y="298" fill="currentColor" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
+                  MySQL
+                </text>
+              </g>
+
+              <g className="fill-[#f8e7ed] dark:fill-white/10 stroke-[#ff1493]/30 dark:stroke-white/25">
+                <rect x="310" y="272" width="140" height="42" rx="14" />
+                <text x="380" y="298" fill="currentColor" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
+                  Redis
+                </text>
+              </g>
+
+              <g className="fill-[#f8e7ed] dark:fill-white/10 stroke-[#ff1493]/30 dark:stroke-white/25">
+                <rect x="530" y="272" width="140" height="42" rx="14" />
+                <text x="600" y="298" fill="currentColor" fontWeight="700" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
+                  Cloudinary
+                </text>
+              </g>
+
+              {/* Core Node */}
+              <g>
+                <rect x="290" y="346" width="180" height="46" rx="14" fill="#ff1493" stroke="#ff1493" strokeWidth="1.5" />
+                <text x="380" y="375" fill="#fff" fontWeight="800" fontSize="14" textAnchor="middle" fontFamily="DM Sans">
+                  ✦ Sparkle core
+                </text>
+              </g>
+
+              {/* Animated Flow Connectors */}
+              <path className="flow-path" d="M340 56 C340 80 240 80 225 100" />
+              <path className="flow-path" d="M420 56 C420 80 520 80 535 100" />
+              <path className="flow-path" d="M225 142 C225 170 340 160 345 186" />
+              <path className="flow-path" d="M535 142 C535 170 420 160 415 186" />
+              <path className="flow-path" d="M340 232 C300 250 200 250 160 272" />
+              <path className="flow-path" d="M380 232 V272" />
+              <path className="flow-path" d="M420 232 C460 250 560 250 600 272" />
+              <path className="flow-path" d="M160 314 C180 335 320 330 340 346" />
+              <path className="flow-path" d="M380 314 V346" />
+              <path className="flow-path" d="M600 314 C580 335 440 330 420 346" />
+            </svg>
+          </div>
+        </section>
+
         {/* SECTION 6: ROADMAP */}
         <section id="roadmap" className="pt-20 pb-8">
           <div className="mb-9 flex flex-col gap-3">
-            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-white">
+            <h2 className="sparkle-heading text-3xl sm:text-4xl md:text-5xl font-extrabold text-[#18181b] dark:text-white">
               From one campus to many communities
             </h2>
-            <p className="text-base text-[#b9a8cc] max-w-[62ch]">
+            <p className="text-base text-zinc-600 dark:text-[#b9a4b0] max-w-[62ch]">
               The long-term idea is bigger than a feed: shared infrastructure for real-world communities.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="glass-sheet p-7">
-              <h3 className="sparkle-heading text-xl font-bold text-white mb-4">Live today</h3>
+              <h3 className="sparkle-heading text-xl font-bold text-[#18181b] dark:text-white mb-4">Live today</h3>
               <ul className="space-y-3">
                 {[
                   'Authentication and profiles',
@@ -998,8 +969,8 @@ export default function OnboardingSheet({
                   'Notifications and security',
                   'Mobile app',
                 ].map((item, i) => (
-                  <li key={i} className="flex items-center gap-3 text-sm text-[#f6eefc]">
-                    <span className="w-5 h-5 rounded-md flex-none bg-gradient-to-b from-[#3ee6c4] to-[#00c9a7] shadow-sm shadow-[#00c9a7]/40 flex items-center justify-center text-[10px] text-[#18181b] dark:text-white font-bold">
+                  <li key={i} className="flex items-center gap-3 text-sm text-zinc-700 dark:text-[#f6eefc]">
+                    <span className="w-5 h-5 rounded-md flex-none bg-emerald-500 shadow-sm shadow-emerald-500/30 flex items-center justify-center text-[10px] text-white font-bold">
                       ✓
                     </span>
                     {item}
@@ -1009,7 +980,7 @@ export default function OnboardingSheet({
             </div>
 
             <div className="glass-sheet p-7">
-              <h3 className="sparkle-heading text-xl font-bold text-white mb-4">Growing</h3>
+              <h3 className="sparkle-heading text-xl font-bold text-[#18181b] dark:text-white mb-4">Growing</h3>
               <ul className="space-y-3">
                 {[
                   'Advanced campus discovery',
@@ -1018,8 +989,8 @@ export default function OnboardingSheet({
                   'Creator ecosystem',
                   'Sparkle connectivity',
                 ].map((item, i) => (
-                  <li key={i} className="flex items-center gap-3 text-sm text-[#f6eefc]">
-                    <span className="w-5 h-5 rounded-md flex-none bg-gradient-to-b from-[#ff6aa9] to-[#c80e72] shadow-sm shadow-[#ff2d87]/40 flex items-center justify-center text-[10px] text-white font-bold">
+                  <li key={i} className="flex items-center gap-3 text-sm text-zinc-700 dark:text-[#f6eefc]">
+                    <span className="w-5 h-5 rounded-md flex-none bg-[#ff1493] shadow-sm shadow-[#ff1493]/30 flex items-center justify-center text-[10px] text-white font-bold">
                       ✦
                     </span>
                     {item}
@@ -1032,47 +1003,39 @@ export default function OnboardingSheet({
 
         {/* FOOTER */}
         <footer className="pt-24 text-center flex flex-col items-center gap-6">
-          <h2 className="sparkle-heading text-3xl sm:text-4xl font-extrabold text-white">
+          <h2 className="sparkle-heading text-3xl sm:text-4xl font-extrabold text-[#18181b] dark:text-white">
             Who's around you?
           </h2>
-          <p className="text-base text-[#b9a8cc] max-w-[50ch]">
+          <p className="text-base text-zinc-600 dark:text-[#b9a4b0] max-w-[50ch]">
             A social network that doesn't ask how popular you are. Presence, privacy, connection, community.
           </p>
-          <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3 w-full max-w-md sm:max-w-none animate-cta-rise motion-reduce:animate-none">
+          <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3 w-full max-w-md sm:max-w-none">
             <button
               onClick={handleStart}
-className="w-full sm:w-auto group h-12 px-7 rounded-full bg-[#ff1493] hover:bg-[#ff2d87] text-white font-bold text-base shadow-xl shadow-[#ff1493]/35 hover:ring-4 hover:ring-[#ff2d87]/30 hover:shadow-[0_0_30px_6px_rgba(255,20,147,0.55)] flex items-center justify-center gap-2 transition-all hover:-translate-y-0.5 active:scale-95"
-              >
+              className="w-full sm:w-auto h-14 px-8 rounded-full bg-[#ff1493] hover:bg-[#e61284] text-white font-bold text-base shadow-xl shadow-[#ff1493]/30 transition-all active:scale-95"
+            >
               Get Started
             </button>
             {!isAuthenticated && !onGetStarted && (
               <button
                 onClick={handleLogin}
-                className="h-12 px-6 rounded-full bg-[#ff1493]/10 hover:bg-[#ff1493]/20 border border-[#ff2d87]/40 text-[#ff85c8] font-semibold text-sm flex items-center justify-center transition-all hover:-translate-y-0.5 active:scale-95"
+                className="h-10 px-6 rounded-full bg-white hover:bg-[#fdf2f7] dark:bg-[#ff1493]/10 dark:hover:bg-[#ff1493]/20 border border-[#ff1493]/35 text-[#c80e72] dark:text-[#ff85c8] font-semibold text-sm transition-all active:scale-95"
               >
                 Log in
               </button>
             )}
+            <a
+              href="#universe"
+              className="h-8 px-2 inline-flex items-center justify-center text-xs font-medium text-zinc-500 dark:text-zinc-400 hover:text-[#18181b] dark:hover:text-white underline-offset-4 hover:underline transition-colors"
+            >
+              Back to top ↑
+            </a>
           </div>
-          <small className="text-xs text-[#b9a8cc]/80 mt-4">
+          <small className="text-xs text-zinc-500 dark:text-[#b9a4b0]/60 mt-4">
             © Sparkle · Campus-first social technology
           </small>
         </footer>
       </main>
-
-      {/* Floating back-to-top */}
-      <button
-        onClick={() =>
-          window.scrollTo({
-            top: 0,
-            behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-          })
-        }
-        aria-label="Back to top"
-        className="fixed bottom-6 right-6 z-40 h-11 px-4 rounded-full glass-sheet text-xs font-semibold text-[#b9a8cc] hover:text-white flex items-center gap-1.5 transition-colors"
-      >
-        Back to top <span aria-hidden="true">↑</span>
-      </button>
     </div>
   );
 }

@@ -433,42 +433,25 @@ const notificationController = {
             // Don't notify users about their own actions
             if (data.user_id === data.actor_id) return null;
 
+            const {
+                isDndActive,
+                isTypeEnabled,
+                isPushEnabled,
+                fetchUserNotificationPrefs,
+                isActorMutedOrBlocked,
+            } = require('../utils/notificationPreferences');
+
+            // Respect user_mutes and user_blocks
+            if (data.actor_id && await isActorMutedOrBlocked(connection, data.user_id, data.actor_id)) {
+                return null;
+            }
+
             // 0. Fetch user preferences (DND and type toggles)
-            const [[userPrefs]] = await connection.query(
-                `SELECT dnd_enabled, dnd_start_time, dnd_end_time, push_notifications_enabled,
-                 notifications_likes, notifications_comments, notifications_follows, notifications_messages,
-                 notifications_story_likes, notifications_story_shares, notifications_story_replies
-                 FROM users WHERE user_id = ?`,
-                [data.user_id]
-            );
+            const userPrefs = await fetchUserNotificationPrefs(connection, data.user_id);
 
             if (userPrefs) {
-                // Check Type Toggles (Total suppression if off)
-                if ((data.type === 'spark' || data.type === 'like' || data.type === 'spark_post') && userPrefs.notifications_likes === 0) return null;
-                if ((data.type === 'comment' || data.type === 'reply') && userPrefs.notifications_comments === 0) return null;
-                if (data.type === 'follow' && userPrefs.notifications_follows === 0) return null;
-                if (data.type === 'message' && userPrefs.notifications_messages === 0) return null;
-                if (data.type === 'story_like' && userPrefs.notifications_story_likes === 0) return null;
-                if (data.type === 'story_share' && userPrefs.notifications_story_shares === 0) return null;
-                if (data.type === 'story_reply' && userPrefs.notifications_story_replies === 0) return null;
-
-                // Check DND (Total suppression)
-                if (userPrefs.dnd_enabled === 1) {
-                    const now = new Date();
-                    const currentTime = now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0');
-                    const startRaw = (userPrefs.dnd_start_time || '22:00').toString();
-                    const endRaw = (userPrefs.dnd_end_time || '07:00').toString();
-                    const start = startRaw.length > 5 ? startRaw.substring(0, 5) : startRaw;
-                    const end = endRaw.length > 5 ? endRaw.substring(0, 5) : endRaw;
-
-                    let isDndActive = false;
-                    if (start <= end) {
-                        isDndActive = currentTime >= start && currentTime <= end;
-                    } else {
-                        isDndActive = currentTime >= start || currentTime <= end;
-                    }
-                    if (isDndActive) return null;
-                }
+                if (!isTypeEnabled(userPrefs, data.type)) return null;
+                if (isDndActive(userPrefs)) return null;
             }
 
             // --- AGGREGATION LOGIC ---
@@ -621,7 +604,13 @@ const notificationController = {
                                 fcmRows.map(r => r.token),
                                 data.title || 'Sparkle Notification',
                                 data.content || '',
-                                { type: data.type || 'system', url: data.action_url || '/' }
+                                {
+                                    type: data.type || 'system',
+                                    url: data.action_url || '/',
+                                    eventId: notificationId,
+                                    ...(data.related_id ? { related_id: String(data.related_id) } : {}),
+                                    ...(data.actor_id ? { actor_id: String(data.actor_id) } : {}),
+                                }
                             );
                         }
                     } catch (fcmErr) {
@@ -674,6 +663,30 @@ const notificationController = {
                     is_read: false,
                     created_at: new Date().toISOString()
                 });
+            }
+
+            // Also deliver to Android via FCM (respecting user push & DND prefs)
+            try {
+                const { fetchUserNotificationPrefs, isPushEnabled, isDndActive } = require('../utils/notificationPreferences');
+                const prefs = await fetchUserNotificationPrefs(pool, userId);
+                if (isPushEnabled(prefs) && !isDndActive(prefs)) {
+                    const [fcmRows] = await pool.query('SELECT token FROM fcm_tokens WHERE user_id = ?', [userId]);
+                    if (fcmRows.length > 0) {
+                        const { sendFcmNotification } = require('../utils/fcm');
+                        await sendFcmNotification(
+                            fcmRows.map(r => r.token),
+                            category || 'Sparkle Notification',
+                            message || '',
+                            {
+                                type: type || 'confession',
+                                url: actionUrl || '/confessions',
+                                eventId: notificationId,
+                            }
+                        );
+                    }
+                }
+            } catch (fcmErr) {
+                console.error('Internal notification FCM push failed:', fcmErr.message);
             }
             return notificationId;
         } catch (error) {

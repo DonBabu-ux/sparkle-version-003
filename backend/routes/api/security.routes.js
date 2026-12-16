@@ -63,5 +63,6 @@ router.post('/2fa/disable-all', authMiddleware, securityRateLimiter, securityCon
 
 // Recovery Codes
 router.post('/recovery-codes/generate', authMiddleware, securityRateLimiter, securityController.generateRecoveryCodes);
+router.post('/recovery-codes/revoke', authMiddleware, securityRateLimiter, securityController.revokeRecoveryCodes);
 
 module.exports = router;

@@ -2,11 +2,13 @@ import { Capacitor } from '@capacitor/core';
 import { PushNotifications } from '@capacitor/push-notifications';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { useUserStore } from '../store/userStore';
+import { useChatStore } from '../store/chatStore';
 import api from '../api/api';
 import { logger } from '../utils/logger';
 import { setupNativeNotificationChannels, channelForType } from './notificationChannels';
 import { smartReminderService } from './smartReminders/SmartReminderService';
 import { interactionTracker } from './intelligence/InteractionTracker';
+import { isActivelyViewingChat } from '../utils/activeChatContext';
 
 const FCM_TOKEN_KEY = 'sparkle_fcm_token';
 
@@ -165,27 +167,46 @@ function urlFromData(data: unknown): string | null {
 
   const momentId = d.momentId || d.moment_id;
   if ((type === 'moment' || type === 'moment_like' || type === 'moment_comment' || type === 'moment_spark') && (momentId || d.related_id)) {
-    return `/moment/${String(momentId || d.related_id)}`;
+    return `/moments/${String(momentId || d.related_id)}`;
   }
 
   const storyId = d.storyId || d.story_id;
-  if ((type === 'story' || type === 'story_like' || type === 'story_reply' || type === 'story_share') && (storyId || d.related_id)) {
+  if ((type === 'story' || type === 'story_like' || type === 'story_reply' || type === 'story_share' || type === 'story_reaction') && (storyId || d.related_id)) {
     return `/story/${String(storyId || d.related_id)}`;
   }
 
   const userId = d.userId || d.user_id || d.actor_id || d.actor_username;
-  if ((type === 'follow' || type === 'follow_request' || type === 'poke' || type === 'profile') && userId) {
+  if ((type === 'follow' || type === 'follower' || type === 'follow_request' || type === 'poke' || type === 'profile') && userId) {
     return `/profile/${String(userId)}`;
   }
 
   const listingId = d.listingId || d.listing_id || d.item_id;
-  if (type === 'marketplace' && (listingId || d.related_id)) {
-    return `/marketplace/listing/${String(listingId || d.related_id)}`;
+  if ((type === 'marketplace' || type === 'marketplace_like' || type === 'marketplace_view' || type === 'marketplace_share' || type === 'marketplace_seller_alert' || type === 'listing' || type === 'wishlist') && (listingId || d.related_id)) {
+    return `/marketplace/listings/${String(listingId || d.related_id)}`;
+  }
+  if (type === 'marketplace_contact' && d.conversationId) {
+    return `/marketplace/messages/${String(d.conversationId)}`;
   }
 
   const orderId = d.orderId || d.order_id;
-  if (type === 'order' && (orderId || d.related_id)) {
-    return `/orders/${String(orderId || d.related_id)}`;
+  if ((type === 'order' || type === 'offer' || type === 'sale') && (orderId || d.related_id)) {
+    return `/marketplace/orders/${String(orderId || d.related_id)}`;
+  }
+
+  if (type === 'security' || type === 'security_alert' || type === 'password_changed' || type === 'login_alert' || type === 'verification') {
+    return '/settings/security';
+  }
+
+  if (type === 'live_stream') {
+    return '/streams';
+  }
+
+  if (type === 'announcement' || type === 'welcome' || type === 'feature_update' || type === 'BOOST_ACTIVATED' || type === 'system') {
+    return '/notifications';
+  }
+
+  if (type === 'call' || type === 'missed_call') {
+    return '/messages';
   }
 
   const groupId = d.groupId || d.group_id;
@@ -246,7 +267,10 @@ export async function deregisterPushToken(authToken?: string | null): Promise<vo
   }
 }
 
-async function showForegroundHeadsUp(title: string | undefined, body: string | undefined, data: unknown): Promise<void> {
+const MESSAGE_TYPES = new Set(['message', 'new_message', 'chat', 'chat_message', 'group_message']);
+
+export async function showForegroundHeadsUp(title: string | undefined, body: string | undefined, data: unknown): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
   const d = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
   const type = String(d.type || '');
   if (type === 'incoming_call') {
@@ -254,19 +278,36 @@ async function showForegroundHeadsUp(title: string | undefined, body: string | u
     return;
   }
 
-  // Deduplicate by messageId / eventId so FCM + sync never stack duplicate cards
-  const dedupId = String(d.messageId || d.message_id || d.eventId || d.id || '');
-  if (dedupId && markNotificationKeySeen(`${type || 'msg'}:${dedupId}`)) {
+  const chatId = String(d.chatId || d.chat_id || d.conversationId || d.conversation_id || '');
+  const isChatMessage = MESSAGE_TYPES.has(type);
+
+  // Batch 2A: Never create an Android notification when the user is actively viewing this exact chat.
+  if (isChatMessage && chatId && isActivelyViewingChat(chatId)) {
+    return;
+  }
+
+  // Respect conversation-level mute when in foreground.
+  if (isChatMessage && chatId) {
+    const conv = useChatStore.getState().conversations.find((c) => c.chat_id === chatId);
+    if (conv?.is_muted) {
+      return;
+    }
+  }
+
+  // Deduplicate by messageId / eventId / notification_id so FCM + Socket.IO never stack duplicate cards.
+  const dedupId = String(d.messageId || d.message_id || d.eventId || d.notification_id || d.id || '');
+  if (dedupId && markNotificationKeySeen(`${isChatMessage ? 'msg' : (type || 'notif')}:${dedupId}`)) {
     return;
   }
   const extra: Record<string, unknown> = { ...d };
   extra.url = urlFromData(data) || '';
 
-  const chatId = String(d.chatId || d.conversationId || '');
+  const hidePreview = Boolean(useUserStore.getState().user?.auto_suppress_notifications);
   const senderName = String(d.senderName || title || 'Sparkle');
-  const preview = String(d.preview || body || '');
+  const rawPreview = String(d.preview || body || '');
+  const preview = isChatMessage && hidePreview ? 'New message' : rawPreview;
   const senderAvatar = typeof d.senderAvatar === 'string' ? d.senderAvatar : undefined;
-  const mediaImage = typeof d.image === 'string' ? d.image : undefined;
+  const mediaImage = !hidePreview && typeof d.image === 'string' ? d.image : undefined;
 
   // Track recent messages for this chat (keep up to 5)
   if (chatId) {
@@ -296,7 +337,7 @@ async function showForegroundHeadsUp(title: string | undefined, body: string | u
   if (socialKey) socialNotifId = trackSocialTrayKey(socialKey);
 
   try {
-    const isChatMessage = type === 'message' || type === 'chat_message' || !type;
+    const isChatActionable = isChatMessage || !type;
     const notificationsToSchedule: any[] = [
       {
         id: socialNotifId ?? notificationId,
@@ -306,11 +347,14 @@ async function showForegroundHeadsUp(title: string | undefined, body: string | u
         smallIcon: 'ic_notification',
         iconColor: '#FF1493',
         largeIcon: senderAvatar || 'https://sparkleweb.app.vercel.app/logo.png',
-        actionTypeId: isChatMessage ? 'SPARKLE_CHAT_ACTIONS' : undefined,
-        group: 'sparkle_messages',
+        actionTypeId: isChatActionable ? 'SPARKLE_CHAT_ACTIONS' : undefined,
+        group: isChatActionable ? 'sparkle_messages' : undefined,
         inboxList: inboxList.length > 1 ? inboxList : undefined,
         attachments: mediaImage ? [{ id: 'media_preview', url: mediaImage }] : undefined,
-        extra,
+        extra: {
+          ...extra,
+          postedAtUtc: new Date().toISOString(),
+        },
       }
     ];
 
@@ -323,7 +367,7 @@ async function showForegroundHeadsUp(title: string | undefined, body: string | u
         id: SUMMARY_NOTIFICATION_ID,
         title: 'Sparkle Messages',
         body: `${totalMsgs} new messages from ${totalChats} chats`,
-        channelId: 'messages',
+        channelId: 'messages_v2',
         smallIcon: 'ic_notification',
         iconColor: '#FF1493',
         group: 'sparkle_messages',
@@ -332,12 +376,56 @@ async function showForegroundHeadsUp(title: string | undefined, body: string | u
       });
     }
 
+    const postedAtUtc = new Date().toISOString();
     await LocalNotifications.schedule({
       notifications: notificationsToSchedule
+    });
+    void interactionTracker.trackNotificationInteraction({
+      notificationId: String(d.notification_id || d.eventId || d.messageId || notificationId),
+      eventType: type || 'general',
+      category: channelForType(type),
+      interactionType: 'android_posted',
+      interactionSurface: 'heads_up',
+      destinationType: extra.url ? String(extra.url) : null,
+      postedTimestampUtc: postedAtUtc,
+      appState: 'FOREGROUND',
+      deliveryMethod: 'local_notification',
+      deliveryOutcome: 'posted',
     });
   } catch (err) {
     logger.warn('[Push] Foreground heads-up failed:', err);
   }
+}
+
+/**
+ * Called by useMessageSocket when a Socket.IO `new-message` arrives while the
+ * app is in the foreground on native Android and the user is NOT actively
+ * viewing that exact conversation (e.g. Messages list, Home, Stories, Settings).
+ */
+export async function showForegroundMessageNotification(msg: Record<string, any>, chatId: string): Promise<void> {
+  if (!Capacitor.isNativePlatform() || !chatId) return;
+  if (isActivelyViewingChat(chatId)) return;
+
+  const senderName = String(msg.sender_name || msg.senderName || msg.username || 'Sparkle');
+  const msgType = String(msg.type || 'text');
+  let preview = String(msg.content || '');
+  if (!preview) {
+    if (msgType === 'image') preview = 'Sent a photo';
+    else if (msgType === 'video') preview = 'Sent a video';
+    else if (msgType === 'audio' || msgType === 'voice') preview = 'Sent a voice message';
+    else preview = 'New message';
+  }
+
+  await showForegroundHeadsUp(senderName, preview, {
+    type: 'message',
+    chatId,
+    messageId: msg.message_id || msg.id,
+    senderId: msg.sender_id,
+    senderName,
+    senderAvatar: msg.sender_avatar || msg.avatar_url,
+    preview,
+    url: `/messages?chat=${chatId}`,
+  });
 }
 
 async function showIncomingCallNotification(d: Record<string, unknown>): Promise<void> {
@@ -482,7 +570,20 @@ export async function initPushNotifications(): Promise<void> {
         const chatId = String(data.chatId || data.conversationId || '');
         const callId = String(data.callId || data.call_id || '');
         const callType = String(data.type || '');
+        const postedAtUtc = typeof data.postedAtUtc === 'string' ? data.postedAtUtc : null;
         interactionTracker.trackNotificationOutcome('notif_opened', callType || 'general');
+        void interactionTracker.trackNotificationInteraction({
+          notificationId: String(data.notification_id || data.eventId || data.messageId || ''),
+          eventType: callType || 'general',
+          category: channelForType(callType),
+          interactionType: actionId === 'reply' ? 'inline_reply' : 'tapped',
+          interactionSurface: 'notification_shade',
+          destinationType: urlFromData(data),
+          postedTimestampUtc: postedAtUtc,
+          appState: 'BACKGROUND',
+          deliveryMethod: 'fcm',
+          deliveryOutcome: 'posted',
+        });
         if (chatId) {
           interactionTracker.trackMessageMetadata('message_notif_open', chatId);
         }
@@ -529,10 +630,24 @@ export async function initPushNotifications(): Promise<void> {
         const actionId = n.actionId;
         const inputValue = (n as any).inputValue;
         const chatId = String(extra.chatId || extra.conversationId || '');
+        const notifType = String(extra.category || extra.type || 'local');
+        const postedAtUtc = typeof extra.postedAtUtc === 'string' ? extra.postedAtUtc : null;
         interactionTracker.trackNotificationOutcome(
           'notif_opened',
-          String(extra.category || extra.type || 'local')
+          notifType
         );
+        void interactionTracker.trackNotificationInteraction({
+          notificationId: String(extra.notification_id || extra.eventId || extra.messageId || ''),
+          eventType: String(extra.type || 'local'),
+          category: channelForType(String(extra.type || '')),
+          interactionType: actionId === 'reply' ? 'inline_reply' : 'tapped',
+          interactionSurface: 'heads_up',
+          destinationType: urlFromData(extra),
+          postedTimestampUtc: postedAtUtc,
+          appState: 'FOREGROUND',
+          deliveryMethod: 'local_notification',
+          deliveryOutcome: 'posted',
+        });
 
         if (extra.type === 'incoming_call' && extra.callId) {
           const callId = String(extra.callId);

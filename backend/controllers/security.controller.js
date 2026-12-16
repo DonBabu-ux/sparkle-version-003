@@ -671,6 +671,42 @@ const generateRecoveryCodes = async (req, res) => {
 };
 
 /**
+ * POST /api/security/recovery-codes/revoke
+ * Revokes all active backup recovery codes after password verification.
+ */
+const revokeRecoveryCodes = async (req, res) => {
+    try {
+        const userId = req.user.userId || req.user.user_id;
+        const { password } = req.body || {};
+        if (!password) {
+            return res.status(400).json({ status: 'error', message: 'Your account password is required to revoke recovery codes.' });
+        }
+        const user = await User.findById(userId);
+        if (!user) return res.status(404).json({ status: 'error', message: 'User not found' });
+
+        const bcryptModule = require('bcrypt');
+        const passwordMatch = await bcryptModule.compare(password, user.password_hash);
+        if (!passwordMatch) {
+            return res.status(401).json({ status: 'error', message: 'Incorrect password.' });
+        }
+
+        await pool.query('UPDATE users SET two_factor_backup_codes = NULL WHERE user_id = ?', [userId]);
+        await recordSecurityEvent(userId, 'recovery_codes_revoked', {}, req);
+        await sendSecurityNotification(
+            userId,
+            'Recovery codes revoked',
+            'All existing backup recovery codes have been revoked for your account.',
+            '/settings/security'
+        );
+
+        res.json({ status: 'success', message: 'All backup recovery codes have been revoked.' });
+    } catch (err) {
+        logger.error('Revoke recovery codes error:', err);
+        res.status(500).json({ status: 'error', message: 'Failed to revoke recovery codes.' });
+    }
+};
+
+/**
  * POST /api/security/2fa/disable-all
  * Disables all active 2FA methods (email, SMS, authenticator) after password confirmation.
  */
@@ -916,7 +952,7 @@ const initiateSecurityTransaction = async (req, res) => {
                 [txId, userId, purpose, finalDestination, codeHash, actorSessionId]
             );
 
-            logger.info(`[SECURITY TX] Email OTP for tx ${txId} (${finalDestination}): ${code}`);
+            logger.info(`[SECURITY TX] Email OTP issued for tx ${txId} (user ${userId})`);
 
             // Send Email OTP
             let purposeDesc = 'Use the code below to complete your security verification.';
@@ -925,16 +961,26 @@ const initiateSecurityTransaction = async (req, res) => {
             if (purpose === 'pin_reset') purposeDesc = 'Use the code below to verify your identity to reset your App Lock PIN.';
             if (purpose === '2fa_email_alternate') purposeDesc = 'Use the code below to verify this email address for Sparkle two-factor authentication.';
 
-            await emailService.send({
+            const sendRes = await emailService.send({
                 to: finalDestination,
                 subject: 'Sparkle Security Verification Code',
                 templateName: '2fa-otp',
+                userId,
+                purpose: `security_tx_${purpose}`,
                 templateData: {
                     name: user.name || 'Sparkle User',
                     code: code,
                     purpose: purposeDesc
                 }
             });
+
+            if (sendRes?.allProvidersFailed || sendRes?.templateFailed) {
+                await pool.query("UPDATE security_transactions SET status = 'cancelled' WHERE transaction_id = ?", [txId]);
+                return res.status(503).json({
+                    status: 'error',
+                    message: 'Unable to send security verification email right now. Please try another method or try again shortly.'
+                });
+            }
 
         } else if (factor_type === 'sms') {
             if (!user.phone_number) {
@@ -957,7 +1003,7 @@ const initiateSecurityTransaction = async (req, res) => {
                 [txId, userId, purpose, finalDestination, codeHash, actorSessionId]
             );
 
-            logger.info(`[SECURITY TX] SMS OTP for tx ${txId} (${finalDestination}): ${code}`);
+            logger.info(`[SECURITY TX] SMS OTP issued for tx ${txId} (user ${userId})`);
             await sendSMS(user.phone_number, code);
 
         } else if (factor_type === 'recovery_code') {
@@ -1641,6 +1687,7 @@ module.exports = {
     verifySMS2FA,
     disableSMS2FA,
     disableAll2FA,
-    generateRecoveryCodes
+    generateRecoveryCodes,
+    revokeRecoveryCodes
 };
 

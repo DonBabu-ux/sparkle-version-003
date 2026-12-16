@@ -3,8 +3,17 @@ const nodemailer = require('nodemailer');
 const path = require('path');
 const fs = require('fs');
 const axios = require('axios');
+const crypto = require('crypto');
 const { renderTemplate } = require('./email-templates');
 const logger = require('../utils/logger');
+
+function maskEmail(email) {
+  if (!email || typeof email !== 'string') return '***';
+  const [local, domain] = email.split('@');
+  if (!domain) return '***';
+  const head = local.slice(0, Math.min(2, local.length));
+  return `${head}***@${domain}`;
+}
 
 // ---------------------------------------------------------------------------
 // Error classification helpers
@@ -405,14 +414,28 @@ class EmailService {
    *   All failed:{ error, allProvidersFailed: true }
    *   Template:  { error, templateFailed: true }
    */
-  async send({ to, subject, templateName, templateData = {} }) {
+  async send({ to, subject, templateName, templateData = {}, userId = null, purpose = null }) {
+    const requestId = crypto.randomUUID();
+    const attemptTimestamp = new Date().toISOString();
+    const maskedRecipient = maskEmail(to);
+
     // --- Render template once ---
     let html;
     try {
       html = renderTemplate(templateName, templateData || {});
     } catch (tplErr) {
-      logger.error(`[EMAIL] Template render failed for "${templateName}": ${tplErr.message}`);
-      return { error: tplErr.message, templateFailed: true };
+      logger.error(`[EMAIL] Template render failed (${requestId}) for "${templateName}": ${tplErr.message}`);
+      return {
+        requestId,
+        userId,
+        purpose,
+        maskedRecipient,
+        attemptTimestamp,
+        accepted: false,
+        failureCategory: 'template_render_failed',
+        error: tplErr.message,
+        templateFailed: true,
+      };
     }
 
     // --- Build plain-text alternative (for accessibility & older clients) ---
@@ -422,32 +445,71 @@ class EmailService {
     const primary   = this.primaryProvider;
     const secondary = this.secondaryProvider;
 
-    logger.info(`[EMAIL] Sending "${subject}" to ${to} — primary: ${primary.toUpperCase()}, secondary: ${secondary.toUpperCase()}`);
+    logger.info(`[EMAIL] Sending "${subject}" (${requestId}) to ${maskedRecipient} — primary: ${primary.toUpperCase()}, secondary: ${secondary.toUpperCase()}`);
 
     // ---- Try primary provider ----
     try {
       const result = await this._sendWithProvider(primary, payload);
-      logger.info(`[EMAIL] ✓ Email delivered via ${primary} to ${to}`);
-      return { ...result, fallbackUsed: false };
+      logger.info(`[EMAIL] ✓ Provider accepted (${requestId}) via ${primary} for ${maskedRecipient} (messageId: ${result.messageId})`);
+      return {
+        ...result,
+        requestId,
+        userId,
+        purpose,
+        maskedRecipient,
+        attemptTimestamp,
+        accepted: true,
+        fallbackUsed: false,
+      };
     } catch (primaryErr) {
       if (!primaryErr.definitive) {
         // The primary may have already queued the message.
         // Do NOT send via the secondary — that risks a duplicate OTP.
-        logger.warn(`[EMAIL] ⚠ Primary "${primary}" ambiguous failure — NOT falling back to avoid duplicate. Error: ${primaryErr.message}`);
-        return { uncertain: true, provider: primary, error: primaryErr.message };
+        logger.warn(`[EMAIL] ⚠ Primary "${primary}" ambiguous failure (${requestId}) — NOT falling back to avoid duplicate. Error: ${primaryErr.message}`);
+        return {
+          requestId,
+          userId,
+          purpose,
+          maskedRecipient,
+          attemptTimestamp,
+          accepted: false,
+          uncertain: true,
+          provider: primary,
+          failureCategory: primaryErr.code || 'ambiguous_provider_failure',
+          error: primaryErr.message,
+        };
       }
-      logger.warn(`[EMAIL] ✗ Primary "${primary}" definitive failure — trying secondary "${secondary}"`);
+      logger.warn(`[EMAIL] ✗ Primary "${primary}" definitive failure (${requestId}) — trying secondary "${secondary}"`);
     }
 
     // ---- Try secondary provider (same payload — same OTP in body) ----
     try {
       const result = await this._sendWithProvider(secondary, payload);
-      logger.info(`[EMAIL] ✓ Email delivered via ${secondary} (fallback) to ${to}`);
-      return { ...result, fallbackUsed: true };
+      logger.info(`[EMAIL] ✓ Provider accepted (${requestId}) via ${secondary} (fallback) for ${maskedRecipient} (messageId: ${result.messageId})`);
+      return {
+        ...result,
+        requestId,
+        userId,
+        purpose,
+        maskedRecipient,
+        attemptTimestamp,
+        accepted: true,
+        fallbackUsed: true,
+      };
     } catch (secondaryErr) {
-      logger.error(`[EMAIL] ✗ ALL providers failed for ${to}`);
+      logger.error(`[EMAIL] ✗ ALL providers failed (${requestId}) for ${maskedRecipient}`);
       logger.error(`[EMAIL]   Secondary "${secondary}" error: ${secondaryErr.message}`);
-      return { error: secondaryErr.message, allProvidersFailed: true };
+      return {
+        requestId,
+        userId,
+        purpose,
+        maskedRecipient,
+        attemptTimestamp,
+        accepted: false,
+        failureCategory: secondaryErr.code || (secondaryErr.response?.status ? `http_${secondaryErr.response.status}` : 'all_providers_failed'),
+        error: secondaryErr.message,
+        allProvidersFailed: true,
+      };
     }
   }
 

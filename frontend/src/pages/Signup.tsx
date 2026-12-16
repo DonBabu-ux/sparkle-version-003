@@ -6,6 +6,7 @@ import {
   Sparkles, Users, Heart, Play, ShoppingBag, ShieldCheck,
 } from 'lucide-react';
 import Spinner from '../components/ui/Spinner';
+import { OtpInput } from '../components/ui/OtpInput';
 import api from '../api/api';
 import { useUniversities } from '../hooks/useUniversities';
 import { useUserStore } from '../store/userStore';
@@ -26,7 +27,7 @@ const AFFILIATION_TYPES = [
   { id: 'Business', icon: Briefcase, label: 'Business' },
 ];
 
-const HERO_IMAGE = 'https://pub-c4e59fbe4541454193123e8ba0730243.r2.dev/media/story/2026/11/9de8e7c9-6d15-449d-9e86-be7766f4b26f.jpg';
+const HERO_IMAGE = 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?w=640&q=80&auto=format';
 
 function GlossyIcon({
   children,
@@ -295,6 +296,24 @@ export default function Signup() {
     } finally {
       setVerifying(false);
     }
+  };
+
+  const handleSkipVerification = () => {
+    const signupToken = localStorage.getItem('sparkle_signup_token');
+    const signupRefresh = localStorage.getItem('sparkle_signup_refresh') || '';
+    const rawUser = localStorage.getItem('sparkle_signup_user');
+    if (signupToken && rawUser) {
+      try {
+        const parsedUser = JSON.parse(rawUser);
+        login(signupToken, signupRefresh, { ...parsedUser, email_verified: false });
+        localStorage.removeItem('sparkle_signup_token');
+        localStorage.removeItem('sparkle_signup_refresh');
+        localStorage.removeItem('sparkle_signup_user');
+      } catch {
+        // ignore parse errors
+      }
+    }
+    navigate('/onboarding', { replace: true });
   };
 
   const handleResendOtp = async () => {
@@ -589,7 +608,7 @@ export default function Signup() {
           <div className="relative overflow-hidden rounded-3xl border border-[#e6d8e1] shadow-sm dark:border-zinc-700">
             <img
               src={HERO_IMAGE}
-              alt="Friends' hands joined together in unity"
+              alt="Students connecting on campus"
               className="h-72 w-full object-cover"
             />
             <div className="absolute inset-0 bg-[#18181b]/60 dark:bg-zinc-900/70" />
@@ -667,17 +686,17 @@ export default function Signup() {
               <div className="flex flex-col gap-4">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="flex flex-col gap-1.5">
-                    <label htmlFor="signup-name" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">Full name</label>
-                    <input id="signup-name" type="text" name="name" autoComplete="name" value={form.name} onChange={(e) => update('name', e.target.value)} className="w-full rounded-2xl border border-[#e6d8e1] bg-[#f6eef3] px-4 py-3 text-sm text-[#18181b] outline-none transition-colors placeholder:text-slate-600 focus:border-[#ff1493] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-300" placeholder="Jane Doe" />
+                    <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">Full name</label>
+                    <input type="text" name="name" autoComplete="name" value={form.name} onChange={(e) => update('name', e.target.value)} className="w-full rounded-2xl border border-[#e6d8e1] bg-[#f6eef3] px-4 py-3 text-sm text-[#18181b] outline-none transition-colors placeholder:text-slate-600 focus:border-[#ff1493] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-300" placeholder="Jane Doe" />
                   </div>
                   <div className="flex flex-col gap-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <label htmlFor="signup-username" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">Username</label>
+                      <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">Username</label>
                       {checkingUsername && <span className="text-xs font-semibold text-slate-600 dark:text-zinc-300">Checking...</span>}
                       {!checkingUsername && usernameAvailable === true && <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">✓ Available</span>}
                       {!checkingUsername && usernameAvailable === false && <span className="text-xs font-semibold text-rose-600 dark:text-rose-400">✖ Taken</span>}
                     </div>
-                    <input id="signup-username" type="text" name="username" autoComplete="username" value={form.username} onChange={(e) => update('username', e.target.value.toLowerCase().replace(/[^a-z0-9._]/g, ''))} className="w-full rounded-2xl border border-[#e6d8e1] bg-[#f6eef3] px-4 py-3 text-sm text-[#18181b] outline-none transition-colors placeholder:text-slate-600 focus:border-[#ff1493] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-300" placeholder="janedoe" />
+                    <input type="text" name="username" autoComplete="username" value={form.username} onChange={(e) => update('username', e.target.value.toLowerCase().replace(/[^a-z0-9._]/g, ''))} className="w-full rounded-2xl border border-[#e6d8e1] bg-[#f6eef3] px-4 py-3 text-sm text-[#18181b] outline-none transition-colors placeholder:text-slate-600 focus:border-[#ff1493] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-300" placeholder="janedoe" />
                   </div>
                 </div>
 
@@ -699,19 +718,18 @@ export default function Signup() {
 
                 <div className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <label htmlFor="signup-email" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">Email address</label>
+                    <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">Email address</label>
                     {checkingEmail && <span className="text-xs font-semibold text-slate-600 dark:text-zinc-300">Checking...</span>}
                     {!checkingEmail && emailAvailable === true && <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">✓ Available</span>}
                     {!checkingEmail && emailAvailable === false && <span className="text-xs font-semibold text-rose-600 dark:text-rose-400">✖ Registered</span>}
                   </div>
-                  <input id="signup-email" type="email" name="email" autoComplete="email" autoCapitalize="none" spellCheck={false} value={form.email} onChange={(e) => update('email', e.target.value)} className="w-full rounded-2xl border border-[#e6d8e1] bg-[#f6eef3] px-4 py-3 text-sm text-[#18181b] outline-none transition-colors placeholder:text-slate-600 focus:border-[#ff1493] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-300" placeholder="you@university.edu" />
+                  <input type="email" name="email" autoComplete="username" autoCapitalize="none" spellCheck={false} value={form.email} onChange={(e) => update('email', e.target.value)} className="w-full rounded-2xl border border-[#e6d8e1] bg-[#f6eef3] px-4 py-3 text-sm text-[#18181b] outline-none transition-colors placeholder:text-slate-600 focus:border-[#ff1493] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-300" placeholder="you@university.edu" />
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="signup-password" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">Password</label>
+                  <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">Password</label>
                   <div className="relative">
                     <input
-                      id="signup-password"
                       type={showPassword ? "text" : "password"}
                       name="password"
                       autoComplete="new-password"
@@ -794,16 +812,16 @@ export default function Signup() {
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="signup-campus" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">Sparkle Region</label>
-                  <select id="signup-campus" value={form.campus} onChange={(e) => update('campus', e.target.value)} className="w-full rounded-2xl border border-[#e6d8e1] bg-[#f6eef3] px-4 py-3 text-sm text-[#18181b] outline-none transition-colors focus:border-[#ff1493] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">Sparkle Region</label>
+                  <select value={form.campus} onChange={(e) => update('campus', e.target.value)} className="w-full rounded-2xl border border-[#e6d8e1] bg-[#f6eef3] px-4 py-3 text-sm text-[#18181b] outline-none transition-colors focus:border-[#ff1493] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100">
                     <option value="">Select your Sparkle region...</option>
                     {universities.map((u) => <option key={u.name} value={u.name}>{u.name}</option>)}
                   </select>
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="signup-major" className="text-xs font-semibold text-slate-700 dark:text-zinc-300">Major</label>
-                  <input id="signup-major" type="text" value={form.major} onChange={(e) => update('major', e.target.value)} className="w-full rounded-2xl border border-[#e6d8e1] bg-[#f6eef3] px-4 py-3 text-sm text-[#18181b] outline-none transition-colors placeholder:text-slate-600 focus:border-[#ff1493] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-300" placeholder="Computer Science" />
+                  <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">Major</label>
+                  <input type="text" value={form.major} onChange={(e) => update('major', e.target.value)} className="w-full rounded-2xl border border-[#e6d8e1] bg-[#f6eef3] px-4 py-3 text-sm text-[#18181b] outline-none transition-colors placeholder:text-slate-600 focus:border-[#ff1493] dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-300" placeholder="Computer Science" />
                 </div>
 
                 <div className="flex items-center gap-3 pt-1">
@@ -857,7 +875,6 @@ export default function Signup() {
                         <div className="flex items-center gap-2">
                           <input
                             type="text"
-                            aria-label="Referral code"
                             value={referralCode}
                             onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
                             placeholder="Enter referral code"
@@ -909,24 +926,35 @@ export default function Signup() {
                   Code sent to <strong className="font-semibold text-[#ff1493]">{form.email}</strong>
                 </p>
 
-                <input
-                  type="text" name="otp" aria-label="Verification code" inputMode="numeric" autoComplete="one-time-code" value={otpCode} maxLength={6}
-                  onChange={(e) => setOtpCode(e.target.value.replace(/[^0-9]/g, ''))}
-                  className="h-14 w-44 rounded-2xl border border-[#e6d8e1] bg-[#f6eef3] text-center text-2xl font-bold tracking-[0.2em] text-[#ff1493] outline-none transition-colors focus:border-[#ff1493] dark:border-zinc-700 dark:bg-zinc-900"
-                  placeholder="000000"
+                <OtpInput
+                  value={otpCode}
+                  onChange={setOtpCode}
+                  onSubmit={handleVerifyOTP}
+                  disabled={verifying}
+                  autoFocus
                 />
 
                 <button onClick={handleVerifyOTP} disabled={verifying} className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#ff1493] text-sm font-bold text-white transition-colors hover:bg-[#ff2d87] disabled:opacity-60" type="button">
-                  {verifying ? <Spinner size="small" color="#fff" /> : 'Complete signup'}
+                  {verifying ? <Spinner size="small" color="#fff" /> : 'Verify email & continue'}
                 </button>
-                <button
-                  className="text-xs font-semibold text-slate-600 transition-colors hover:text-[#18181b] disabled:opacity-50 dark:text-zinc-300 dark:hover:text-zinc-100"
-                  type="button"
-                  onClick={handleResendOtp}
-                  disabled={resendingOtp || otpCooldown > 0}
-                >
-                  {resendingOtp ? 'Sending…' : otpCooldown > 0 ? `Resend code (${otpCooldown}s)` : 'Resend code'}
-                </button>
+                <div className="flex items-center justify-center gap-4">
+                  <button
+                    className="text-xs font-semibold text-slate-600 transition-colors hover:text-[#18181b] disabled:opacity-50 dark:text-zinc-300 dark:hover:text-zinc-100"
+                    type="button"
+                    onClick={handleResendOtp}
+                    disabled={resendingOtp || otpCooldown > 0}
+                  >
+                    {resendingOtp ? 'Sending…' : otpCooldown > 0 ? `Resend code (${otpCooldown}s)` : 'Resend code'}
+                  </button>
+                  <span className="text-slate-300 dark:text-zinc-600">•</span>
+                  <button
+                    className="text-xs font-bold text-[#ff1493] transition-colors hover:underline"
+                    type="button"
+                    onClick={handleSkipVerification}
+                  >
+                    Skip for now
+                  </button>
+                </div>
               </div>
             ) : null}
           </div>

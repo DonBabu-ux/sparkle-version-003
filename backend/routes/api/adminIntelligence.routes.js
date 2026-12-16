@@ -322,6 +322,39 @@ router.get(
     }
 );
 
+router.get(
+    '/sic/notifications',
+    requireAnalyticsRole(['super_admin', 'analytics_admin', 'security_auditor']),
+    async (req, res) => {
+        try {
+            const days = Math.min(90, Math.max(1, Number(req.query.days) || 14));
+            const telemetryService = require('../../services/sic/NotificationTelemetryService');
+            const summary = await telemetryService.getNotificationAnalyticsSummary({ days });
+
+            // Audit administrative access to SIC notification telemetry
+            try {
+                const pool = require('../../config/database');
+                const crypto = require('crypto');
+                await pool.query(
+                    `INSERT INTO analytics_decryption_audit_log (audit_id, actor_id, actor_role, operation, target_id, purpose, status, reason)
+                     VALUES (?, ?, ?, 'sic_notification_telemetry_view', 'aggregate', ?, 'allowed', 'Aggregated cohort >= 5 view')`,
+                    [
+                        crypto.randomUUID(),
+                        String(req.user.userId || req.user.user_id),
+                        String(req.analyticsRole || 'analytics_admin'),
+                        String(req.query.purpose || 'SIC notification effectiveness & reliability review').slice(0, 200),
+                    ]
+                );
+            } catch (_) { /* non-blocking audit log */ }
+
+            res.json(summary);
+        } catch (err) {
+            logger.error('[AdminIntelligence] SIC notification telemetry failed:', err.message);
+            res.status(500).json({ error: 'Failed to load SIC notification telemetry' });
+        }
+    }
+);
+
 router.post(
     '/sic/insights/generate',
     requireAnalyticsRole(['super_admin', 'analytics_admin']),

@@ -132,8 +132,8 @@ useEffect(() => {
 
   if (!settings) {
     return (
-      <div className="min-h-dvh bg-gray-50 dark:bg-zinc-800 pb-[env(safe-area-inset-bottom)]">
-        <div className="bg-white dark:bg-zinc-800 border-b sticky top-0 z-10 px-4 py-4 flex items-center gap-4">
+      <div className="min-h-dvh bg-gray-50 dark:bg-zinc-800 pb-[calc(5rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))]">
+        <div className="bg-white dark:bg-zinc-800 border-b sticky top-0 z-10 px-4 pb-4 pt-[calc(1rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] flex items-center gap-4">
           <button onClick={() => navigate(-1)} className="p-2 hover:bg-gray-100 rounded-full transition-colors">
             <ArrowLeft size={20} />
           </button>
@@ -156,9 +156,9 @@ useEffect(() => {
   }
 
   return (
-    <div className="min-h-dvh bg-gray-50 dark:bg-zinc-800 pb-[env(safe-area-inset-bottom)]">
+    <div className="min-h-dvh bg-gray-50 dark:bg-zinc-800 pb-[calc(5rem+var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))]">
       {/* Header */}
-      <div className="bg-white dark:bg-zinc-800 border-b sticky top-0 z-10 px-4 py-4 flex items-center gap-4">
+      <div className="bg-white dark:bg-zinc-800 border-b sticky top-0 z-10 px-4 pb-4 pt-[calc(1rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] flex items-center gap-4">
         <button
           onClick={() => (activeView !== 'main' ? setActiveView('main') : navigate(-1))}
           className="p-2 hover:bg-gray-100 rounded-full transition-colors"

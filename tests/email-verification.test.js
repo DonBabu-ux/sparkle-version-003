@@ -269,21 +269,32 @@ describe('resendVerification', () => {
     const db = { elapsed: 120, resendCount: 1 };
     fake = installFakePool(makeRouter(db));
 
-    const res = mockRes();
-    await authController.resendVerification({ body: { email: USER.email }, user: null }, res);
+    // This suite asserts the production fallback APP_URL
+    // (auth.controller.js: `process.env.APP_URL || 'https://sparklewebapp.vercel.app'`),
+    // so pin the variable: a developer's backend/.env sets APP_URL to the local
+    // dev origin, and the test must not care which machine runs it.
+    const appUrlBackup = process.env.APP_URL;
+    delete process.env.APP_URL;
+    try {
+      const res = mockRes();
+      await authController.resendVerification({ body: { email: USER.email }, user: null }, res);
 
-    assert.equal(res.statusCode, 200);
-    assert.equal(res.body.cooldown, 60);
-    assert.equal(db.requestLogged, true);
-    assert.equal(db.verification.user_id, USER.user_id);
-    assert.equal(db.resendCode.length, 6, 'a fresh 6-digit code was stored');
-    assert.equal(sentEmails.length, 1);
-    assert.equal(sentEmails[0].templateName, 'verify-email');
-    // The link the user clicks must carry the address and the code.
-    assert.equal(
-      sentEmails[0].templateData.verifyUrl,
-      `https://sparklewebapp.vercel.app/verify-email#email=${encodeURIComponent(USER.email)}&code=${db.resendCode}`,
-    );
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body.cooldown, 60);
+      assert.equal(db.requestLogged, true);
+      assert.equal(db.verification.user_id, USER.user_id);
+      assert.equal(db.resendCode.length, 6, 'a fresh 6-digit code was stored');
+      assert.equal(sentEmails.length, 1);
+      assert.equal(sentEmails[0].templateName, 'verify-email');
+      // The link the user clicks must carry the address and the code.
+      assert.equal(
+        sentEmails[0].templateData.verifyUrl,
+        `https://sparklewebapp.vercel.app/verify-email#email=${encodeURIComponent(USER.email)}&code=${db.resendCode}`,
+      );
+    } finally {
+      if (appUrlBackup === undefined) delete process.env.APP_URL;
+      else process.env.APP_URL = appUrlBackup;
+    }
   });
 
   it('refuses to resend to an already verified address', async () => {

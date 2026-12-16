@@ -1,4 +1,9 @@
-require('dotenv').config();
+// The app's env lives at backend/.env. dotenv's default path is the process
+// cwd, which is the repo root for `npm test` and CI (and the root has no
+// .env), so the plain call left JWT_SECRET unset and every backend module
+// refused to load. Resolve relative to this file so it is found from any cwd.
+// Same convention as backend/scripts and the later migrations.
+require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
 
 // Fail fast: a missing/empty JWT_SECRET would otherwise silently fall back to a
 // guessable literal, making issued tokens forgeable. Refuse to boot instead.

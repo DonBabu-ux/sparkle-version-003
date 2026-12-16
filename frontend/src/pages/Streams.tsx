@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Eye, Video, ArrowLeft, Radio, Award, AlertCircle,
   Mic, MicOff, VideoOff, Users, Clock, WifiOff, X, PhoneOff,
-  Settings, Pin, Trash2, VolumeX,
+  Settings, Pin, Trash2, VolumeX, Star,
   Search, Camera, Check, RefreshCw
 } from 'lucide-react';
 import { useUserStore } from '../store/userStore';
@@ -25,6 +25,8 @@ import { LivePrivacySheet } from '../components/live/LivePrivacySheet';
 import { StarCommentSheet } from '../components/live/StarCommentSheet';
 import { GiftPanelSheet } from '../components/live/GiftPanelSheet';
 import { CoinRechargeSheet } from '../components/live/CoinRechargeSheet';
+import { EmoteTraySheet } from '../components/live/EmoteTraySheet';
+import { SparkleCoinIcon, GiftArtwork } from '../components/live/SparkleLiveArtwork';
 import { PKBattleOverlay, type PkBattleData } from '../components/live/PKBattleOverlay';
 import type {
   LiveStream,
@@ -137,6 +139,7 @@ export default function Streams() {
   const [sendingStarComment, setSendingStarComment] = useState(false);
   const [activeStarComment, setActiveStarComment] = useState<StarCommentItem | null>(null);
   const [showRechargeSheet, setShowRechargeSheet] = useState(false);
+  const [showEmoteTray, setShowEmoteTray] = useState(false);
   const [showEndConfirmModal, setShowEndConfirmModal] = useState(false);
   const [showSummaryModal, setShowSummaryModal] = useState(false);
   const [summaryStats, setSummaryStats] = useState<StreamSummaryStats | null>(null);
@@ -1788,11 +1791,12 @@ export default function Streams() {
           )}
 
           {viewerState === 'reconnecting' && (
-            <div className="absolute top-20 left-1/2 -translate-x-1/2 z-35 bg-black/80 backdrop-blur-md border border-amber-400/50 rounded-full px-4 py-1.5 flex items-center gap-2 shadow-xl">
-              <Spinner size="small" color="text-amber-400" />
-              <span className="text-xs font-bold text-amber-200">
-                {hostReconnectingNotice ? 'Host reconnecting...' : 'Reconnecting stream...'}
-              </span>
+            <div className="absolute top-20 right-3 w-44 h-60 rounded-2xl bg-[#1e1e2e]/95 border border-white/15 backdrop-blur-md z-35 flex flex-col items-center justify-center text-center p-4 shadow-2xl">
+              <Spinner size="small" color="text-white/70" />
+              <p className="text-xs font-bold text-white mt-3">Waiting to reconnect...</p>
+              <p className="text-[10px] text-white/60 mt-1">
+                {hostReconnectingNotice ? 'The creator will be back soon.' : 'Restoring your connection...'}
+              </p>
             </div>
           )}
 
@@ -1861,14 +1865,14 @@ export default function Streams() {
                     : 'bg-[#141420]/90 border-amber-400/70'
                 }`}
               >
-                <span className="text-lg shrink-0">⭐</span>
+                <Star size={16} className="text-amber-400 shrink-0 mt-0.5" fill="currentColor" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-black text-[#ff70b8] truncate">
                       @{activeStarComment.username}
                     </span>
-                    <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-white/10 text-amber-300">
-                      {activeStarComment.tier} • 🪙 {activeStarComment.coins}
+                    <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-white/10 text-amber-300 flex items-center gap-1">
+                      {activeStarComment.tier} &bull; <SparkleCoinIcon size={10} /> {activeStarComment.coins}
                     </span>
                   </div>
                   <p className="text-xs font-semibold text-white break-words mt-0.5">
@@ -1882,14 +1886,14 @@ export default function Streams() {
           {/* Big Animated Gift Toast Celebration Overlay */}
           {recentGiftAnnouncement && (
             <div className="absolute top-24 inset-x-4 z-40 flex justify-center animate-bounce">
-              <div className="bg-[#141420]/95 border-2 border-[#ff1493] px-5 py-3 rounded-full flex items-center gap-3 shadow-2xl backdrop-blur-md">
-                <span className="text-3xl">{recentGiftAnnouncement.icon}</span>
+              <div className="bg-[#141420]/95 border-2 border-[#ff1493] px-5 py-2.5 rounded-full flex items-center gap-3 shadow-2xl backdrop-blur-md">
+                <GiftArtwork giftId={recentGiftAnnouncement.giftName.toLowerCase().replace(/\s+/g, '_')} size={30} />
                 <div>
                   <p className="text-xs font-black text-[#ff1493] uppercase tracking-wider">
                     {recentGiftAnnouncement.senderName} sent a {recentGiftAnnouncement.giftName}!
                   </p>
-                  <p className="text-[10px] font-bold text-white/70">
-                    +{recentGiftAnnouncement.coins} Sparkle Coins
+                  <p className="text-[10px] font-bold text-white/70 flex items-center gap-1">
+                    +<SparkleCoinIcon size={10} /> {recentGiftAnnouncement.coins} Sparkle Coins
                   </p>
                 </div>
               </div>
@@ -1923,6 +1927,7 @@ export default function Streams() {
             onSend={sendComment}
             onLike={sendLike}
             onOpenGifts={() => setShowGiftsDrawer(true)}
+            onOpenEmotes={() => setShowEmoteTray(true)}
             onOpenStarComment={() => setShowStarCommentSheet(true)}
             onRequestGuest={() => setShowGuestRequestSheet(true)}
             showGuestButton={isGuest || allowGuestRequests}
@@ -1978,6 +1983,17 @@ export default function Streams() {
             setShowRechargeSheet(true);
           }}
           onClose={() => setShowGiftsDrawer(false)}
+        />
+
+        {/* ── EMOTE TRAY SHEET ── */}
+        <EmoteTraySheet
+          open={showEmoteTray}
+          onSelectEmote={(txt) => sendComment(txt)}
+          onUnlock={() => {
+            setShowEmoteTray(false);
+            setShowGiftsDrawer(true);
+          }}
+          onClose={() => setShowEmoteTray(false)}
         />
 
         {/* ── COIN RECHARGE SHEET ── */}
@@ -2081,14 +2097,14 @@ export default function Streams() {
                     : 'bg-[#141420]/90 border-amber-400/70'
                 }`}
               >
-                <span className="text-lg shrink-0">⭐</span>
+                <Star size={16} className="text-amber-400 shrink-0 mt-0.5" fill="currentColor" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-black text-[#ff70b8] truncate">
                       @{activeStarComment.username}
                     </span>
-                    <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-white/10 text-amber-300">
-                      {activeStarComment.tier} • 🪙 {activeStarComment.coins}
+                    <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-white/10 text-amber-300 flex items-center gap-1">
+                      {activeStarComment.tier} &bull; <SparkleCoinIcon size={10} /> {activeStarComment.coins}
                     </span>
                   </div>
                   <p className="text-xs font-semibold text-white break-words mt-0.5">

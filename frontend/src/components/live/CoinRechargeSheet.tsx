@@ -1,22 +1,22 @@
 import React, { useState } from 'react';
-import { X, Coins, Smartphone, CreditCard, CheckCircle2, RefreshCw } from 'lucide-react';
+import { X, HelpCircle, Smartphone, CreditCard, CheckCircle2, RefreshCw } from 'lucide-react';
 import api from '../../api/api';
 import { showError, showInfo, showSuccess } from '../../utils/toast';
 import Spinner from '../ui/Spinner';
+import { SparkleCoinIcon } from './SparkleLiveArtwork';
 
 interface CoinPackage {
   id: string;
   coins: number;
   kes: number;
-  badge?: string;
 }
 
 const COIN_PACKAGES: CoinPackage[] = [
   { id: 'pkg_50', coins: 50, kes: 50 },
   { id: 'pkg_150', coins: 150, kes: 150 },
-  { id: 'pkg_350', coins: 350, kes: 350, badge: 'Popular' },
+  { id: 'pkg_350', coins: 350, kes: 350 },
   { id: 'pkg_700', coins: 700, kes: 700 },
-  { id: 'pkg_1500', coins: 1500, kes: 1500, badge: 'Best Value' },
+  { id: 'pkg_1500', coins: 1500, kes: 1500 },
   { id: 'pkg_3500', coins: 3500, kes: 3500 },
 ];
 
@@ -102,38 +102,38 @@ export const CoinRechargeSheet: React.FC<CoinRechargeSheetProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[65] bg-black/75 backdrop-blur-sm flex items-end justify-center"
+      className="fixed inset-0 z-[65] bg-black/55 backdrop-blur-xs flex items-end justify-center"
       onClick={onClose}
     >
       <div
-        className="bg-[#141420] border-t border-white/10 rounded-t-3xl w-full max-w-lg p-5 pb-[calc(var(--safe-area-inset-bottom,0px)+20px)] space-y-4 shadow-2xl"
+        className="bg-white text-gray-900 rounded-t-3xl w-full max-w-lg p-5 pb-[calc(var(--safe-area-inset-bottom,0px)+20px)] space-y-4 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-[#ff1493]/20 flex items-center justify-center text-[#ff1493]">
-              <Coins size={16} />
-            </div>
-            <div>
-              <h3 className="text-base font-black text-white">Recharge Coins</h3>
-              <p className="text-[11px] text-white/50">
-                Current balance: <strong className="text-white">{coinsBalance.toLocaleString()} Coins</strong>
-              </p>
-            </div>
+        {/* Header (Reference 1000500306) */}
+        <div className="relative flex items-center justify-center">
+          <h3 className="text-base font-extrabold text-gray-900">Recharge</h3>
+          <div className="absolute right-0 flex items-center gap-2">
+            <HelpCircle size={17} className="text-gray-400" />
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-7 h-7 rounded-full bg-gray-100 flex items-center justify-center text-gray-500 hover:text-gray-900"
+              aria-label="Close Recharge"
+            >
+              <X size={15} />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-white/60 hover:text-white"
-            aria-label="Close Recharge"
-          >
-            <X size={16} />
-          </button>
         </div>
 
-        {/* Coin Packages Grid */}
-        <div className="grid grid-cols-3 gap-2">
+        {/* Balance Row */}
+        <div className="flex items-center gap-1.5 text-xs text-gray-600 font-semibold">
+          <span>Balance:</span>
+          <SparkleCoinIcon size={14} />
+          <span className="font-extrabold text-gray-900">{coinsBalance.toLocaleString()}</span>
+        </div>
+
+        {/* 3-Column Coin Packages Grid */}
+        <div className="grid grid-cols-3 gap-2.5">
           {COIN_PACKAGES.map((pkg) => {
             const active = selectedPkg.id === pkg.id;
             return (
@@ -141,19 +141,17 @@ export const CoinRechargeSheet: React.FC<CoinRechargeSheetProps> = ({
                 key={pkg.id}
                 type="button"
                 onClick={() => setSelectedPkg(pkg)}
-                className={`relative p-3 rounded-2xl border text-center transition-all ${
+                className={`py-3 px-2 rounded-xl border text-center transition-all ${
                   active
-                    ? 'bg-[#ff1493]/15 border-[#ff1493]'
-                    : 'bg-white/5 border-white/5 hover:border-white/15'
+                    ? 'bg-[#ff1493]/[0.06] border-[#ff1493]'
+                    : 'bg-gray-50 border-gray-200 hover:border-gray-300'
                 }`}
               >
-                {pkg.badge && (
-                  <span className="absolute -top-2 left-1/2 -translate-x-1/2 bg-[#ff1493] text-white text-[8px] font-black uppercase px-1.5 py-0.5 rounded-full whitespace-nowrap">
-                    {pkg.badge}
-                  </span>
-                )}
-                <p className="text-sm font-black text-white">🪙 {pkg.coins.toLocaleString()}</p>
-                <p className="text-[11px] font-bold text-[#ff70b8] mt-0.5">
+                <p className="text-sm font-extrabold text-gray-900 flex items-center justify-center gap-1">
+                  <SparkleCoinIcon size={14} />
+                  <span>{pkg.coins.toLocaleString()}</span>
+                </p>
+                <p className="text-[11px] font-semibold text-gray-500 mt-0.5">
                   KSh {pkg.kes.toLocaleString()}
                 </p>
               </button>
@@ -166,10 +164,10 @@ export const CoinRechargeSheet: React.FC<CoinRechargeSheetProps> = ({
           <button
             type="button"
             onClick={() => setMethod('mpesa')}
-            className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 ${
+            className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 ${
               method === 'mpesa'
-                ? 'bg-[#ff1493]/15 border-[#ff1493] text-white'
-                : 'bg-white/5 border-white/10 text-white/60'
+                ? 'bg-[#ff1493]/10 border-[#ff1493] text-[#ff1493]'
+                : 'bg-gray-50 border-gray-200 text-gray-600'
             }`}
           >
             <Smartphone size={14} />
@@ -178,10 +176,10 @@ export const CoinRechargeSheet: React.FC<CoinRechargeSheetProps> = ({
           <button
             type="button"
             onClick={() => setMethod('card')}
-            className={`py-2.5 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 ${
+            className={`py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 ${
               method === 'card'
-                ? 'bg-[#ff1493]/15 border-[#ff1493] text-white'
-                : 'bg-white/5 border-white/10 text-white/60'
+                ? 'bg-[#ff1493]/10 border-[#ff1493] text-[#ff1493]'
+                : 'bg-gray-50 border-gray-200 text-gray-600'
             }`}
           >
             <CreditCard size={14} />
@@ -195,14 +193,14 @@ export const CoinRechargeSheet: React.FC<CoinRechargeSheetProps> = ({
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="M-Pesa Phone (e.g. 0712345678)"
-            className="w-full bg-white/5 border border-white/10 rounded-xl py-2.5 px-3.5 text-sm text-white placeholder-white/40 outline-none focus:border-[#ff1493]"
+            className="w-full bg-gray-50 border border-gray-200 rounded-xl py-2.5 px-3.5 text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#ff1493]"
           />
         )}
 
-        {/* Action Buttons */}
+        {/* Action Button */}
         {pendingRef ? (
           <div className="space-y-2">
-            <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-2.5 text-[11px] text-emerald-300 flex items-center gap-2">
+            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 text-[11px] text-emerald-700 flex items-center gap-2">
               <CheckCircle2 size={14} className="shrink-0" />
               <span>Ref: {pendingRef}. Confirm once payment is approved.</span>
             </div>
@@ -210,7 +208,7 @@ export const CoinRechargeSheet: React.FC<CoinRechargeSheetProps> = ({
               type="button"
               onClick={handleVerifyPayment}
               disabled={verifying}
-              className="w-full py-3.5 rounded-2xl bg-[#ff1493] hover:bg-[#ff2d87] disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-95 transition-all"
+              className="w-full py-3 rounded-full bg-[#ff1493] hover:bg-[#e6007e] disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-95 transition-all"
             >
               {verifying ? <Spinner size="small" /> : <><RefreshCw size={15} /> Verify Payment</>}
             </button>
@@ -220,12 +218,12 @@ export const CoinRechargeSheet: React.FC<CoinRechargeSheetProps> = ({
             type="button"
             onClick={handleRecharge}
             disabled={loading}
-            className="w-full py-3.5 rounded-2xl bg-[#ff1493] hover:bg-[#ff2d87] disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#ff1493]/25 active:scale-95 transition-all"
+            className="w-full py-3 rounded-full bg-[#ff1493] hover:bg-[#e6007e] disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md shadow-[#ff1493]/25 active:scale-95 transition-all"
           >
             {loading ? (
               <Spinner size="small" />
             ) : (
-              <span>Recharge KSh {selectedPkg.kes.toLocaleString()}</span>
+              <span>Recharge (KSh {selectedPkg.kes.toLocaleString()})</span>
             )}
           </button>
         )}

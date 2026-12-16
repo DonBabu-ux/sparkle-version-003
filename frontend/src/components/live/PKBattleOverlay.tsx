@@ -47,19 +47,32 @@ export const PKBattleOverlay: React.FC<PKBattleOverlayProps> = ({
 
   return (
     <div className="pointer-events-none">
-      {/* Opponent Split-Screen Half (Right Side) */}
+      {/* Opponent Split-Screen Half (Right Side — Reference 1000500298) */}
       {(battle.state === 'ACTIVE' || battle.state === 'COUNTDOWN' || battle.state === 'FINALISING') && (
-        <div className="absolute top-16 right-2 w-[47%] h-[42%] rounded-2xl overflow-hidden border-2 border-cyan-400/80 shadow-2xl bg-zinc-950 z-15 pointer-events-auto">
-          <video
-            ref={opponentVideoRef}
-            autoPlay
-            playsInline
-            className="w-full h-full object-cover"
-          />
-          <div className="absolute bottom-1.5 left-2 bg-black/65 px-2 py-0.5 rounded-full text-[10px] font-bold text-white truncate max-w-[85%]">
-            @{battle.hostB.username}
+        <>
+          <div className="absolute top-[96px] right-0 w-1/2 h-[44%] overflow-hidden border-l border-white/20 bg-[#1e1e2e] z-15 pointer-events-auto">
+            <video
+              ref={opponentVideoRef}
+              autoPlay
+              playsInline
+              className="w-full h-full object-cover"
+            />
+            {!opponentVideoRef.current?.srcObject && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-3 bg-[#1e1e2e]/95">
+                <p className="text-xs font-bold text-white/90">Waiting to reconnect...</p>
+                <p className="text-[10px] text-white/55 mt-0.5">The creator will be back soon.</p>
+              </div>
+            )}
+            <div className="absolute bottom-1.5 right-2 bg-black/65 px-2 py-0.5 rounded-full text-[10px] font-bold text-white truncate max-w-[85%]">
+              @{battle.hostB.username}
+            </div>
           </div>
-        </div>
+
+          {/* Center VS Badge */}
+          <div className="absolute top-[28%] left-1/2 -translate-x-1/2 -translate-y-1/2 z-25 w-10 h-10 rounded-full bg-[#ff1493] border-2 border-white flex items-center justify-center shadow-xl">
+            <Swords size={18} className="text-white" />
+          </div>
+        </>
       )}
 
       {/* Top PK Score Bar & Countdown */}

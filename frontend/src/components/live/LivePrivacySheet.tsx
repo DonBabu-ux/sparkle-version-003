@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Globe, Users, Lock, Check } from 'lucide-react';
+import { ChevronLeft } from 'lucide-react';
 import type { LiveVisibility } from './types';
 
 interface LivePrivacySheetProps {
@@ -15,25 +15,21 @@ const OPTIONS: {
   id: LiveVisibility;
   label: string;
   description: string;
-  icon: React.FC<{ size?: number; className?: string }>;
 }[] = [
   {
     id: 'everyone',
     label: 'Everyone',
     description: 'Anyone on Sparkle can discover and watch your LIVE activity.',
-    icon: Globe,
   },
   {
     id: 'followers',
     label: 'Followers',
     description: 'Only people who follow you can see and join your LIVE stream.',
-    icon: Users,
   },
   {
     id: 'nobody',
     label: 'Nobody',
     description: 'Hide your LIVE activity from discovery and prevent others from joining.',
-    icon: Lock,
   },
 ];
 
@@ -59,64 +55,49 @@ export const LivePrivacySheet: React.FC<LivePrivacySheetProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-end justify-center"
+      className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-end justify-center"
       onClick={onClose}
     >
       <div
-        className="bg-[#141420] border-t border-white/10 rounded-t-3xl w-full max-w-lg p-5 pb-[calc(var(--safe-area-inset-bottom,0px)+20px)] space-y-4 shadow-2xl"
+        className="bg-white text-gray-900 rounded-t-3xl w-full max-w-lg p-5 pb-[calc(var(--safe-area-inset-bottom,0px)+20px)] space-y-4 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header with Back Navigation */}
-        <div className="flex items-center gap-3">
+        {/* Header with Back Arrow (Reference 1000500304) */}
+        <div className="relative flex items-center justify-center pb-1">
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-white/70 hover:text-white"
+            className="absolute left-0 w-8 h-8 rounded-full flex items-center justify-center text-gray-700 hover:bg-gray-100"
             aria-label="Back"
           >
-            <ArrowLeft size={16} />
+            <ChevronLeft size={20} />
           </button>
-          <div>
-            <h3 className="text-base font-black text-white">LIVE activity visibility</h3>
-            <p className="text-[11px] text-white/50">Control who can see and join your LIVE</p>
-          </div>
+          <h3 className="text-base font-extrabold text-gray-900">LIVE activity visibility</h3>
         </div>
 
-        {/* Visibility Options */}
-        <div className="space-y-2">
+        <p className="text-xs font-semibold text-gray-500">Select who can see you are LIVE</p>
+
+        {/* Visibility Radio Rows */}
+        <div className="divide-y divide-gray-100">
           {OPTIONS.map((opt) => {
-            const Icon = opt.icon;
             const isSelected = selected === opt.id;
             return (
               <button
                 key={opt.id}
                 type="button"
                 onClick={() => setSelected(opt.id)}
-                className={`w-full p-3.5 rounded-2xl border text-left flex items-start gap-3 transition-all ${
-                  isSelected
-                    ? 'bg-[#ff1493]/12 border-[#ff1493]'
-                    : 'bg-white/5 border-white/5 hover:border-white/15'
-                }`}
+                className="w-full py-3.5 text-left flex items-center justify-between gap-4"
               >
-                <div
-                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
-                    isSelected ? 'bg-[#ff1493] text-white' : 'bg-white/10 text-white/70'
-                  }`}
-                >
-                  <Icon size={16} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-bold text-white">{opt.label}</p>
-                  <p className="text-[11px] text-white/55 leading-snug mt-0.5">{opt.description}</p>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-gray-900">{opt.label}</p>
+                  <p className="text-xs text-gray-500 mt-0.5 leading-snug">{opt.description}</p>
                 </div>
                 <div
-                  className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-2 ${
-                    isSelected
-                      ? 'bg-[#ff1493] border-[#ff1493] text-white'
-                      : 'border-white/25'
+                  className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                    isSelected ? 'border-[#ff1493]' : 'border-gray-300'
                   }`}
                 >
-                  {isSelected && <Check size={12} strokeWidth={3} />}
+                  {isSelected && <div className="w-2.5 h-2.5 rounded-full bg-[#ff1493]" />}
                 </div>
               </button>
             );
@@ -124,12 +105,10 @@ export const LivePrivacySheet: React.FC<LivePrivacySheetProps> = ({
         </div>
 
         {/* Apply to future LIVE sessions toggle */}
-        <label className="flex items-center justify-between p-3.5 rounded-2xl bg-white/5 border border-white/10 cursor-pointer">
+        <label className="border-t border-gray-100 pt-3.5 flex items-center justify-between cursor-pointer">
           <div className="pr-3">
-            <p className="text-sm font-bold text-white">Apply to future LIVE sessions</p>
-            <p className="text-[11px] text-white/50">
-              Use this visibility setting automatically next time you go LIVE
-            </p>
+            <p className="text-sm font-bold text-gray-900">Apply to future LIVE sessions</p>
+            <p className="text-xs text-gray-500">This and future LIVE sessions</p>
           </div>
           <input
             type="checkbox"
@@ -144,7 +123,7 @@ export const LivePrivacySheet: React.FC<LivePrivacySheetProps> = ({
           type="button"
           disabled={saving}
           onClick={() => onSave(selected, applyFuture)}
-          className="w-full py-3.5 rounded-2xl bg-[#ff1493] hover:bg-[#ff2d87] disabled:opacity-50 text-white font-bold text-sm shadow-lg shadow-[#ff1493]/25 active:scale-95 transition-all"
+          className="w-full py-3 rounded-full bg-[#ff1493] hover:bg-[#e6007e] disabled:opacity-50 text-white font-bold text-sm shadow-md shadow-[#ff1493]/25 active:scale-95 transition-all"
         >
           {saving ? 'Saving...' : 'Save visibility'}
         </button>

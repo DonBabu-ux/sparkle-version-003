@@ -29,15 +29,14 @@ describe('Batches 5-7 Monetization & Gifting Sheets', () => {
 
     const input = screen.getByPlaceholderText('Write a highlighted Star Comment...');
     fireEvent.change(input, { target: { value: 'Shoutout from Nairobi!' } });
-    fireEvent.click(screen.getByText('Premium'));
+    fireEvent.click(screen.getByText(/Premium · 90s/));
     fireEvent.click(screen.getByText('Send Star Comment (50 Coins)'));
 
     expect(onSend).toHaveBeenCalledWith('Shoutout from Nairobi!', 'premium');
   });
 
-  it('GiftPanelSheet filters by category/frequent and triggers Heart Me & Send', () => {
+  it('GiftPanelSheet shows Frequently used and triggers Send', () => {
     const onSendGift = vi.fn();
-    const onSendEmote = vi.fn();
 
     render(
       <GiftPanelSheet
@@ -49,17 +48,13 @@ describe('Batches 5-7 Monetization & Gifting Sheets', () => {
         sending={false}
         onSelectGift={vi.fn()}
         onSendGift={onSendGift}
-        onSendEmote={onSendEmote}
         onOpenRecharge={vi.fn()}
         onClose={vi.fn()}
       />
     );
 
     expect(screen.getByText('Frequently used')).toBeTruthy();
-    fireEvent.click(screen.getByText('Heart Me'));
-    expect(onSendEmote).toHaveBeenCalledWith('💖 Heart Me!');
-
-    fireEvent.click(screen.getByText('Send Heart (10 Coins)'));
+    fireEvent.click(screen.getByText('Send Heart (10)'));
     expect(onSendGift).toHaveBeenCalledTimes(1);
   });
 
@@ -73,7 +68,7 @@ describe('Batches 5-7 Monetization & Gifting Sheets', () => {
       />
     );
 
-    expect(screen.getByText('Recharge Coins')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Recharge' })).toBeTruthy();
     expect(screen.getByText('KSh 350')).toBeTruthy();
     expect(screen.getByText('M-Pesa')).toBeTruthy();
     expect(screen.getByText('Card / Bank')).toBeTruthy();

@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Users, Mic, MicOff, Video, VideoOff, PhoneOff, Sparkles } from 'lucide-react';
+import { X, Users, Mic, MicOff, Video, VideoOff, PhoneOff, ChevronRight, UserPlus } from 'lucide-react';
 import type { ActiveGuestInfo, GuestState, LiveStream } from './types';
 
 interface GuestRequestSheetProps {
@@ -48,7 +48,7 @@ export const GuestRequestSheet: React.FC<GuestRequestSheetProps> = ({
   const requesterAvatar =
     currentUser?.avatar_url ||
     currentUser?.avatar ||
-    `https://ui-avatars.com/api/?name=${encodeURIComponent(requesterName)}&background=27272a&color=fff`;
+    `https://ui-avatars.com/api/?name=${encodeURIComponent(requesterName)}&background=1f2937&color=fff`;
 
   const isSlotTakenByOther =
     Boolean(activeGuest) &&
@@ -57,81 +57,63 @@ export const GuestRequestSheet: React.FC<GuestRequestSheetProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end justify-center"
+      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end justify-center"
       onClick={onClose}
     >
       <div
-        className="bg-[#141420] border-t border-white/10 rounded-t-3xl w-full max-w-lg p-5 pb-[calc(var(--safe-area-inset-bottom,0px)+20px)] space-y-4 shadow-2xl"
+        className="bg-white text-gray-900 rounded-t-3xl w-full max-w-lg p-5 pb-[calc(var(--safe-area-inset-bottom,0px)+18px)] space-y-4 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
+        {/* Top Row (Reference 1000500303) */}
         <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-base font-black text-white flex items-center gap-2">
-              Join LIVE as Guest <Users size={16} className="text-[#ff1493]" />
-            </h3>
-            <p className="text-[11px] text-white/50">
-              {activeGuest ? '1/1 guest slot active' : '1 guest slot available'}
-            </p>
-          </div>
+          <span className="text-[11px] font-semibold text-gray-500 flex items-center gap-1">
+            <Users size={13} className="text-[#ff1493]" />
+            <span>{activeGuest ? '1/1 guest active' : 'Open guest slot'}</span>
+          </span>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-white/60 hover:text-white"
+            className="w-7 h-7 rounded-full bg-gray-100 flex items-center justify-center text-gray-500 hover:text-gray-900"
             aria-label="Close guest sheet"
           >
-            <X size={16} />
+            <X size={15} />
           </button>
         </div>
 
-        {/* Host & Requester Profile Cards (Reference 1000500303) */}
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-4 flex items-center justify-center gap-4">
-          {/* Host */}
-          <div className="flex flex-col items-center gap-1.5 w-28">
-            <div className="relative">
-              <img
-                src={hostAvatar}
-                alt={stream.username}
-                className="w-14 h-14 rounded-full object-cover border-2 border-[#ff1493]"
-              />
-              <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 bg-[#ff1493] text-white text-[8px] font-black uppercase px-1.5 rounded">
-                HOST
-              </span>
-            </div>
-            <span className="text-xs font-bold text-white truncate w-full text-center">
-              @{stream.username}
-            </span>
-          </div>
-
-          <div className="flex flex-col items-center gap-1 text-[#ff1493]">
-            <Sparkles size={18} />
-            <span className="text-[9px] font-black uppercase tracking-wider text-white/40">Co-Host</span>
-          </div>
-
-          {/* Requesting User */}
-          <div className="flex flex-col items-center gap-1.5 w-28">
+        {/* Overlapping Host & Requester Avatars */}
+        <div className="flex flex-col items-center text-center space-y-2 pt-1">
+          <div className="flex items-center justify-center -space-x-3">
+            <img
+              src={hostAvatar}
+              alt={stream.username}
+              className="w-14 h-14 rounded-full object-cover border-2 border-white shadow-md z-10"
+            />
             <img
               src={requesterAvatar}
               alt={requesterName}
-              className="w-14 h-14 rounded-full object-cover border-2 border-white/25"
+              className="w-14 h-14 rounded-full object-cover border-2 border-white shadow-md"
             />
-            <span className="text-xs font-bold text-white truncate w-full text-center">
-              {requesterName}
-            </span>
           </div>
+
+          <h3 className="text-base font-extrabold text-gray-900 pt-1">
+            Request to join as a guest
+          </h3>
+          <p className="text-xs text-gray-500">
+            @{stream.username} &bull; {requesterName} &mdash; Grab your chance to be the next guest!
+          </p>
         </div>
 
-        {/* Status & Controls */}
+        {/* Action Controls */}
         {guestState === 'CONNECTED' || guestState === 'CONNECTING' ? (
-          <div className="space-y-3">
-            <div className="flex items-center justify-center gap-3">
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={onToggleGuestMic}
                 className={`flex-1 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 border ${
                   guestMicOn
-                    ? 'bg-white/10 border-white/15 text-white'
-                    : 'bg-red-500/20 border-red-400/40 text-red-300'
+                    ? 'bg-gray-100 border-gray-200 text-gray-900'
+                    : 'bg-red-50 border-red-200 text-red-600'
                 }`}
               >
                 {guestMicOn ? <Mic size={14} /> : <MicOff size={14} />}
@@ -142,8 +124,8 @@ export const GuestRequestSheet: React.FC<GuestRequestSheetProps> = ({
                 onClick={onToggleGuestCam}
                 className={`flex-1 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 border ${
                   guestCamOn
-                    ? 'bg-white/10 border-white/15 text-white'
-                    : 'bg-red-500/20 border-red-400/40 text-red-300'
+                    ? 'bg-gray-100 border-gray-200 text-gray-900'
+                    : 'bg-red-50 border-red-200 text-red-600'
                 }`}
               >
                 {guestCamOn ? <Video size={14} /> : <VideoOff size={14} />}
@@ -154,42 +136,46 @@ export const GuestRequestSheet: React.FC<GuestRequestSheetProps> = ({
             <button
               type="button"
               onClick={onLeaveGuest}
-              className="w-full py-3.5 rounded-2xl bg-red-500 hover:bg-red-600 text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-95 transition-all"
+              className="w-full py-3 rounded-full bg-red-500 hover:bg-red-600 text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-95 transition-all"
             >
-              <PhoneOff size={16} />
+              <PhoneOff size={15} />
               <span>Leave Guest Seat</span>
             </button>
           </div>
         ) : guestState === 'REQUESTED' ? (
-          <div className="space-y-2.5 text-center">
-            <p className="text-xs text-white/70">
+          <div className="space-y-2 text-center">
+            <p className="text-xs text-gray-500">
               Waiting for @{stream.username} to accept your request...
             </p>
             <button
               type="button"
               onClick={onCancelRequest}
-              className="w-full py-3.5 rounded-2xl bg-white/10 hover:bg-white/15 text-white font-bold text-sm active:scale-95 transition-all"
+              className="w-full py-3 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-900 font-bold text-sm active:scale-95 transition-all"
             >
               Cancel Request
             </button>
           </div>
         ) : (
-          <div className="space-y-2.5">
-            <p className="text-xs text-white/60 text-center">
-              {isSlotTakenByOther
-                ? `A guest (@${activeGuest?.username}) is currently in this seat.`
-                : 'Your camera and microphone will turn on once the host accepts your request.'}
-            </p>
-            <button
-              type="button"
-              onClick={onRequestJoin}
-              disabled={isSlotTakenByOther}
-              className="w-full py-3.5 rounded-2xl bg-[#ff1493] hover:bg-[#ff2d87] disabled:opacity-40 text-white font-bold text-sm shadow-lg shadow-[#ff1493]/25 active:scale-95 transition-all"
-            >
-              {isSlotTakenByOther ? 'Guest Seat Occupied' : 'Request'}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onRequestJoin}
+            disabled={isSlotTakenByOther}
+            className="w-full py-3 rounded-full bg-[#ff1493] hover:bg-[#e6007e] disabled:opacity-40 text-white font-bold text-sm shadow-md shadow-[#ff1493]/25 active:scale-95 transition-all"
+          >
+            {isSlotTakenByOther ? 'Guest Seat Occupied' : 'Request'}
+          </button>
         )}
+
+        {/* Footer Info Row */}
+        <div className="border-t border-gray-100 pt-3 flex items-center justify-between text-xs text-gray-700">
+          <div className="flex items-center gap-2">
+            <UserPlus size={15} className="text-[#ff1493]" />
+            <span className="font-semibold">
+              {activeGuest ? `Current guest: @${activeGuest.username}` : 'Find an open guest spot'}
+            </span>
+          </div>
+          <ChevronRight size={15} className="text-gray-400" />
+        </div>
       </div>
     </div>
   );

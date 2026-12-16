@@ -34,8 +34,8 @@ describe('Batch 3 GuestRequestSheet', () => {
       />
     );
 
-    expect(screen.getByText('@hostuser')).toBeTruthy();
-    expect(screen.getByText('Viewer One')).toBeTruthy();
+    expect(screen.getByText(/@hostuser/)).toBeTruthy();
+    expect(screen.getByText(/Viewer One/)).toBeTruthy();
     fireEvent.click(screen.getByText('Request'));
     expect(onRequestJoin).toHaveBeenCalledTimes(1);
   });

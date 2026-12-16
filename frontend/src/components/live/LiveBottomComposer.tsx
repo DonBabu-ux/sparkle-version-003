@@ -39,6 +39,7 @@ interface LiveBottomComposerProps {
   onSend: (overrideText?: string) => void;
   onLike: () => void;
   onOpenGifts: () => void;
+  onOpenEmotes?: () => void;
   onOpenStarComment?: () => void;
   onRequestGuest?: () => void;
   showGuestButton?: boolean;
@@ -52,6 +53,7 @@ export const LiveBottomComposer: React.FC<LiveBottomComposerProps> = React.memo(
   onSend,
   onLike,
   onOpenGifts,
+  onOpenEmotes,
   onOpenStarComment,
   onRequestGuest,
   showGuestButton = true,
@@ -90,38 +92,53 @@ export const LiveBottomComposer: React.FC<LiveBottomComposerProps> = React.memo(
 
   return (
     <div className="absolute bottom-[calc(var(--ime-height,0px)+var(--safe-area-inset-bottom,0px)+10px)] left-3 right-3 z-30 flex flex-col gap-2 transition-[bottom] duration-150">
-      {/* Categorized Emoji Picker Drawer */}
+      {/* Categorized Emoji Picker Drawer (Reference 1000500299) */}
       {showEmojiPicker && allowComments && (
-        <div className="bg-[#141420]/95 backdrop-blur-xl border border-white/10 rounded-2xl p-3 space-y-2.5 shadow-2xl">
-          {/* Recent Row */}
+        <div className="bg-white text-gray-900 border border-gray-200 rounded-2xl p-3 space-y-2.5 shadow-2xl">
+          {/* Recents Row */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-              <span className="text-[10px] font-bold text-white/40 uppercase mr-1">Recent</span>
+              <span className="text-[10px] font-bold text-gray-400 uppercase mr-1">Recents</span>
               {recentEmojis.map((emoji) => (
                 <button
                   key={`rec_${emoji}`}
                   type="button"
                   onClick={() => insertEmoji(emoji)}
-                  className="w-7 h-7 rounded-lg hover:bg-white/10 flex items-center justify-center text-base active:scale-90 transition-transform"
+                  className="w-7 h-7 rounded-lg hover:bg-gray-100 flex items-center justify-center text-base active:scale-90 transition-transform"
                   aria-label={`Insert ${emoji}`}
                 >
                   {emoji}
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={handleBackspace}
-              className="w-8 h-7 rounded-lg bg-white/10 hover:bg-white/15 flex items-center justify-center text-white/80 shrink-0"
-              aria-label="Backspace"
-              title="Delete"
-            >
-              <Delete size={14} />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleBackspace}
+                className="w-8 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-700"
+                aria-label="Backspace"
+                title="Delete"
+              >
+                <Delete size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (value.trim()) {
+                    onSend();
+                    setShowEmojiPicker(false);
+                  }
+                }}
+                disabled={!value.trim()}
+                className="px-3 h-7 rounded-lg bg-[#ff1493] disabled:opacity-40 text-white text-[11px] font-bold"
+              >
+                Send
+              </button>
+            </div>
           </div>
 
           {/* Category Tabs */}
-          <div className="flex items-center gap-1.5 border-b border-white/10 pb-1.5">
+          <div className="flex items-center gap-1.5 border-b border-gray-100 pb-1.5">
             {EMOJI_CATEGORIES.map((cat) => (
               <button
                 key={cat.id}
@@ -130,7 +147,7 @@ export const LiveBottomComposer: React.FC<LiveBottomComposerProps> = React.memo(
                 className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold transition-colors ${
                   emojiCategory === cat.id
                     ? 'bg-[#ff1493] text-white'
-                    : 'text-white/55 hover:text-white bg-white/5'
+                    : 'text-gray-500 hover:text-gray-900 bg-gray-100'
                 }`}
               >
                 {cat.label}
@@ -145,7 +162,7 @@ export const LiveBottomComposer: React.FC<LiveBottomComposerProps> = React.memo(
                 key={emoji}
                 type="button"
                 onClick={() => insertEmoji(emoji)}
-                className="h-8 rounded-lg hover:bg-white/10 flex items-center justify-center text-lg active:scale-90 transition-transform"
+                className="h-8 rounded-lg hover:bg-gray-100 flex items-center justify-center text-lg active:scale-90 transition-transform"
                 aria-label={`Emoji ${emoji}`}
               >
                 {emoji}
@@ -211,6 +228,18 @@ export const LiveBottomComposer: React.FC<LiveBottomComposerProps> = React.memo(
             aria-label="Request to join as Guest"
           >
             <Users size={17} />
+          </button>
+        )}
+
+        {onOpenEmotes && (
+          <button
+            type="button"
+            onClick={onOpenEmotes}
+            className="w-10 h-10 shrink-0 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-[#ff70b8] flex items-center justify-center hover:border-[#ff1493] active:scale-95 transition-all"
+            title="LIVE Emotes"
+            aria-label="Open LIVE Emotes"
+          >
+            <Heart size={16} />
           </button>
         )}
 

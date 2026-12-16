@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { X, Star, Eye, Sparkles } from 'lucide-react';
+import { X, HelpCircle } from 'lucide-react';
 import Spinner from '../ui/Spinner';
+import { SparkleCoinIcon } from './SparkleLiveArtwork';
 
 interface StarCommentSheetProps {
   open: boolean;
@@ -16,22 +17,22 @@ const TIERS: {
   id: 'standard' | 'premium';
   label: string;
   durationLabel: string;
+  description: string;
   coins: number;
-  badge: string;
 }[] = [
   {
     id: 'standard',
     label: 'Standard',
-    durationLabel: 'Pinned for 30s',
+    durationLabel: '30s',
+    description: 'Displaying your comment now.',
     coins: 15,
-    badge: 'Highlighted card',
   },
   {
     id: 'premium',
     label: 'Premium',
-    durationLabel: 'Pinned for 90s',
+    durationLabel: '90s',
+    description: 'Highlighted Sparkle glow at the top.',
     coins: 50,
-    badge: 'Sparkle glow',
   },
 ];
 
@@ -60,67 +61,65 @@ export const StarCommentSheet: React.FC<StarCommentSheetProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[55] bg-black/75 backdrop-blur-sm flex items-end justify-center"
+      className="fixed inset-0 z-[55] bg-black/65 backdrop-blur-sm flex items-end justify-center"
       onClick={onClose}
     >
       <div
-        className="bg-[#141420] border-t border-white/10 rounded-t-3xl w-full max-w-lg p-5 pb-[calc(var(--safe-area-inset-bottom,0px)+20px)] space-y-4 shadow-2xl"
+        className="bg-[#16161e] border-t border-white/10 rounded-t-3xl w-full max-w-lg p-5 pb-[calc(var(--safe-area-inset-bottom,0px)+18px)] space-y-3.5 shadow-2xl text-white"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-[#ff1493]/20 flex items-center justify-center text-[#ff1493]">
-              <Star size={16} fill="#ff1493" />
-            </div>
-            <div>
-              <h3 className="text-base font-black text-white">Star Comment</h3>
-              <p className="text-[11px] text-white/50 flex items-center gap-1">
-                <Eye size={11} className="text-[#ff1493]" />
-                <span>Visible to {viewerCount.toLocaleString()} viewers</span>
-              </p>
-            </div>
+        {/* Header (Reference 1000500302) */}
+        <div className="relative flex items-center justify-center">
+          <h3 className="text-base font-bold text-white">Star Comment</h3>
+          <div className="absolute right-0 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenRecharge}
+              className="w-7 h-7 rounded-full flex items-center justify-center text-white/60 hover:text-white"
+              title="Balance & Recharge"
+              aria-label="Recharge"
+            >
+              <HelpCircle size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-7 h-7 rounded-full flex items-center justify-center text-white/60 hover:text-white"
+              aria-label="Close Star Comment"
+            >
+              <X size={18} />
+            </button>
           </div>
+        </div>
 
+        {/* Input Box */}
+        <div className="bg-white/[0.06] border border-white/10 rounded-xl px-3.5 py-2.5 flex items-center gap-2">
+          <input
+            type="text"
+            value={text}
+            maxLength={150}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Write a highlighted Star Comment..."
+            className="flex-1 bg-transparent text-sm text-white placeholder-white/40 outline-none"
+          />
+          <span className="text-[11px] text-white/40 font-mono shrink-0">{text.length}/150</span>
+        </div>
+
+        {/* Viewer count & Balance line */}
+        <div className="flex items-center justify-between text-xs text-white/55 px-0.5">
+          <span>{viewerCount.toLocaleString()} viewers are watching the LIVE now</span>
           <button
             type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-white/60 hover:text-white"
-            aria-label="Close Star Comment"
+            onClick={onOpenRecharge}
+            className="flex items-center gap-1 text-white/85 font-semibold hover:text-[#ff70b8]"
           >
-            <X size={16} />
+            <SparkleCoinIcon size={13} />
+            <span>{coinsBalance.toLocaleString()}</span>
           </button>
         </div>
 
-        {/* Input & Counter */}
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-3">
-          <textarea
-            value={text}
-            maxLength={150}
-            rows={2}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Write a highlighted Star Comment..."
-            className="w-full bg-transparent text-sm text-white placeholder-white/40 outline-none resize-none"
-          />
-          <div className="flex items-center justify-between pt-1 border-t border-white/5 text-[10px]">
-            <span className="text-white/45">
-              Balance: <strong className="text-white">{coinsBalance.toLocaleString()} Coins</strong>
-              {insufficient && (
-                <button
-                  type="button"
-                  onClick={onOpenRecharge}
-                  className="ml-2 text-[#ff1493] font-bold underline"
-                >
-                  Recharge
-                </button>
-              )}
-            </span>
-            <span className="text-white/45 font-mono">{text.length}/150</span>
-          </div>
-        </div>
-
-        {/* Standard vs Premium Options */}
-        <div className="grid grid-cols-2 gap-2.5">
+        {/* Stacked Standard & Premium Radio Cards */}
+        <div className="space-y-2.5">
           {TIERS.map((opt) => {
             const active = tier === opt.id;
             return (
@@ -128,43 +127,55 @@ export const StarCommentSheet: React.FC<StarCommentSheetProps> = ({
                 key={opt.id}
                 type="button"
                 onClick={() => setTier(opt.id)}
-                className={`p-3.5 rounded-2xl border text-left transition-all ${
+                className={`w-full px-4 py-3.5 rounded-2xl border text-left flex items-center justify-between transition-all ${
                   active
-                    ? 'bg-[#ff1493]/15 border-[#ff1493]'
-                    : 'bg-white/5 border-white/5 hover:border-white/15'
+                    ? 'bg-white/[0.08] border-[#ff1493]'
+                    : 'bg-white/[0.03] border-white/10 hover:border-white/20'
                 }`}
               >
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-black text-white flex items-center gap-1">
-                    {opt.id === 'premium' && <Sparkles size={13} className="text-[#ff1493]" />}
-                    {opt.label}
-                  </span>
-                  <span className="text-xs font-black text-[#ff1493]">🪙 {opt.coins}</span>
+                <div className="flex items-start gap-3">
+                  <div
+                    className={`w-4 h-4 rounded-full border-2 mt-0.5 flex items-center justify-center shrink-0 ${
+                      active ? 'border-[#ff1493]' : 'border-white/35'
+                    }`}
+                  >
+                    {active && <div className="w-2 h-2 rounded-full bg-[#ff1493]" />}
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-white">
+                      {opt.label} · {opt.durationLabel}
+                    </p>
+                    <p className="text-[11px] text-white/50 mt-0.5">{opt.description}</p>
+                  </div>
                 </div>
-                <p className="text-[11px] text-white/65 mt-1">{opt.durationLabel}</p>
-                <p className="text-[10px] text-white/40 mt-0.5">{opt.badge}</p>
+                <div className="flex items-center gap-1 text-sm font-bold text-white shrink-0">
+                  <SparkleCoinIcon size={14} />
+                  <span>{opt.coins}</span>
+                </div>
               </button>
             );
           })}
         </div>
+
+        <p className="text-[11px] text-white/45 px-0.5">
+          By continuing, you agree to the Sparkle Virtual Item Policy.
+        </p>
 
         {/* Send Button */}
         <button
           type="button"
           onClick={handleSubmit}
           disabled={sending || !text.trim() || insufficient}
-          className="w-full py-3.5 rounded-2xl bg-[#ff1493] hover:bg-[#ff2d87] disabled:opacity-45 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#ff1493]/25 active:scale-95 transition-all"
+          className="w-full py-3 rounded-xl bg-[#ff1493] hover:bg-[#ff2d87] disabled:bg-white/10 disabled:text-white/35 text-white font-bold text-sm flex items-center justify-center gap-2 transition-all"
         >
           {sending ? (
             <Spinner size="small" />
+          ) : insufficient ? (
+            <span>Insufficient Coins ({selectedTier.coins} needed)</span>
           ) : (
             <span>Send Star Comment ({selectedTier.coins} Coins)</span>
           )}
         </button>
-
-        <p className="text-[10px] text-center text-white/40">
-          Star Comments follow Sparkle&apos;s Virtual Items &amp; Community Guidelines.
-        </p>
       </div>
     </div>
   );
